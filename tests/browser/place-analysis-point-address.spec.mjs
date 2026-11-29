@@ -1,6 +1,9 @@
+import { enableVegetation } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { switchAddressMode, fixtures, point } from './support/geocoding.mjs'
 import { candidate, envelope } from '../frontend/fixtures/geocoding.mjs'
+
+test.beforeEach(async ({ page }) => enableVegetation(page))
 
 for (const reason of ['NO_RESULTS', 'OUTSIDE_SCOPE', 'NO_NEARBY_RESULTS']) {
     test(`${reason}: explicit empty reverse preserves point and ready analysis`, async ({ page }) => {
@@ -24,7 +27,7 @@ test('confirm failure preserves the point without exposing private error bodies'
     const f = await fixtures(page, { confirmError: 'INVALID_SELECTION' }); await page.goto('/'); await switchAddressMode(page); await point(page)
     await page.getByRole('button', { name: 'Найти адрес поблизости', exact: true }).click()
     await page.getByRole('listbox').getByRole('option').first().click()
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     await expect(page.getByText('Не удалось подтвердить адрес. Выберите его заново.', { exact: true })).toBeVisible()
     await expect(page.locator('body')).not.toContainText('PRIVATE_CANARY')
     await expect(page.locator('[data-analysis-block="poi"]').getByRole('status')).toHaveText('Готово')

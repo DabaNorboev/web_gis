@@ -41,7 +41,7 @@ export async function switchAddressMode(page) {
 export async function point(page) {
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).click()
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
 }
 export async function preview(page) {
     const input = page.getByRole('combobox', { name: 'Поиск адреса' })

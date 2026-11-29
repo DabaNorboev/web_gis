@@ -124,7 +124,7 @@ defineExpose({ clearSelection: geo.clearSelection, clearDraft: geo.resetDraft, f
             <strong>{{ geo.lookup.value?.point ? 'Адрес поблизости: ' : '' }}{{ previewLabel }}</strong>
             <p class="pa-note">Проверьте метку на карте.</p>
             <p v-if="preview.precision.level === 'street' && previewLabel !== 'Улица'" class="pa-note">Улица</p>
-            <button v-if="preview.can_confirm" ref="confirmButton" type="button" class="pa-primary" :disabled="confirming" @click="geo.confirm()">{{ confirming ? 'Подтверждение…' : 'Анализировать по этому адресу' }}</button>
+            <button v-if="preview.can_confirm" ref="confirmButton" type="button" class="pa-primary" :disabled="confirming" @click="geo.confirm()">{{ confirming ? 'Подтверждение…' : 'Подтвердить адрес' }}</button>
             <button v-if="preview.point" ref="pointButton" type="button" class="pa-outline" @click="pointInstead">Уточнить свободную точку</button>
             <button type="button" class="pa-outline" @click="cancelPreview">Отмена выбора адреса</button>
         </section>

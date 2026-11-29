@@ -20,6 +20,7 @@ import { useImageryBasemap } from '@/composables/useImageryBasemap'
 import { useMapTheme } from '@/composables/useMapTheme'
 import { applyBasemapTheme, themedBasemap } from '@/utils/mapTheme'
 import {
+    categoryMeta,
     type AnalysisLayer,
     type AnalysisTab,
     type AnalysisPoint,
@@ -37,6 +38,8 @@ const props = withDefaults(defineProps<{
     showPlacePin?: boolean
     geometryStale?: boolean
     center: AnalysisPoint
+    bottomInset?: () => number
+    coveredBottom?: number
     radius: number
     pois: { id: string; category: PoiCategory; name: string; lon: number; lat: number; distance_m: number; geometry?: Point | Polygon | MultiPolygon }[]
     analysisArea?: Polygon | null
@@ -57,10 +60,15 @@ const props = withDefaults(defineProps<{
     satelliteLayers: Partial<Record<SatelliteLayerKey, SatelliteRasterSource>> | null
     categoryFilter: PoiCategory | null
     selectedPoi: string | null
+    highlightedPoi: string | null
+    poiNumbers: ReadonlyMap<string, number>
     selectedStation: string | null
     stationContext: AnalysisPoint | null
     pendingDraggable?: boolean
     pendingStreet?: boolean
+    draftArea?: Polygon | null
+    draftMode?: boolean
+    moveMode?: boolean
     pendingPoint: AnalysisPoint | null
     pickMode: boolean
     checkingSelection: boolean
@@ -69,7 +77,7 @@ const props = withDefaults(defineProps<{
 const stations = computed(() => props.stations)
 const poiCategory = computed(() => props.tab === 'objects' ? props.categoryFilter : null)
 
-const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': [] }>()
+const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': [] }>()
 const { theme } = useMapTheme()
 const categoryIcons: Record<PoiCategory, Component> = {
     grocery: ShoppingBasket, pharmacy: Pill, official_stop: BusFront, park: Trees, school: GraduationCap, kindergarten: Baby,
@@ -85,9 +93,11 @@ const serviceBoundaryLayers = ['pa-service-boundary-casing', 'pa-service-boundar
 const terrainSourceId = 'pa-terrain'
 const buildingsLayerId = 'pa-buildings-3d'
 const buildingsMinZoom = 15
-const buildingsColors = { light: '#a0aba4', streets: '#aea396', dark: '#657589' }
+const buildingsColors = { light: '#a0aba4', streets: '#aea396', bright: '#aea396', dark: '#657589' }
 const terrainEnabled = ref(false)
 const terrainError = ref(false)
+const visibleStationIds = ref<string[]>([])
+const visiblePoiIds = ref<string[]>([])
 const mapReady = computed(() => mapStatus.value === 'ready')
 const canZoomIn = ref(false)
 const canZoomOut = ref(false)
@@ -168,11 +178,17 @@ function addLayers() {
         paint: { 'circle-color': ['case', ['get', 'highlighted'], '#d18c24', '#387d91'], 'circle-radius': 9, 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } })
     map.addSource('pa-poi', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
     map.addLayer({ id: 'pa-poi-fill', type: 'fill', source: 'pa-poi', paint: {
-        'fill-color': '#7c3aed', 'fill-opacity': ['case', ['get', 'selected'], .35, .14],
+        'fill-color': ['get', 'color'], 'fill-opacity': ['case', ['get', 'selected'], .28, .08],
     } })
     map.addLayer({ id: 'pa-poi-outline', type: 'line', source: 'pa-poi', paint: {
-        'line-color': '#7c3aed', 'line-width': ['case', ['get', 'selected'], 4, 2],
+        'line-color': ['get', 'color'], 'line-opacity': ['case', ['get', 'selected'], 1, .45],
+        'line-width': ['case', ['get', 'selected'], 3, 1],
     } })
+    map.addSource('pa-draft-radius', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({ id: 'pa-draft-radius-fill', type: 'fill', source: 'pa-draft-radius',
+        paint: { 'fill-color': '#b86a18', 'fill-opacity': .1 } })
+    map.addLayer({ id: 'pa-draft-radius-line', type: 'line', source: 'pa-draft-radius',
+        paint: { 'line-color': '#9a5515', 'line-width': 2, 'line-dasharray': [3, 2] } })
     map.addSource('pa-radius', { type: 'geojson', data: analysisFeature() })
     map.addLayer({
         id: 'pa-radius-fill',
@@ -184,13 +200,13 @@ function addLayers() {
         id: 'pa-radius-casing',
         type: 'line',
         source: 'pa-radius',
-        paint: { 'line-color': '#17372d', 'line-width': 4 },
+        paint: { 'line-color': '#fff', 'line-width': 3 },
     })
     map.addLayer({
         id: 'pa-radius-line',
         type: 'line',
         source: 'pa-radius',
-        paint: { 'line-color': '#f1fff5', 'line-width': 2, 'line-dasharray': [4, 3] },
+        paint: { 'line-color': '#245b45', 'line-width': 1.5, 'line-dasharray': [5, 3] },
     })
 }
 
@@ -211,8 +227,8 @@ function applyMarkerOrder() {
         return index < 0 ? 0 : props.layerOrder.length - index
     }
     for (const marker of poiMarkers) {
-        const selected = marker.getElement().dataset.poiId === props.selectedPoi
-        marker.getElement().style.zIndex = String(selected ? 80 : 20 + rank('objects'))
+        const id = marker.getElement().dataset.poiId
+        marker.getElement().style.zIndex = String(id === props.selectedPoi ? 80 : id === props.highlightedPoi ? 79 : 20 + rank('objects'))
     }
     for (const marker of stationMarkers) {
         marker.getElement().style.zIndex = String(20 + rank('stations'))
@@ -239,7 +255,11 @@ function syncPoiGeometry() {
     if (!map || !ready) return
     const features: Feature[] = props.pois.filter(p => p.geometry && p.geometry.type !== 'Point'
         && (!poiCategory.value || p.category === poiCategory.value))
-        .map(p => ({ type: 'Feature', properties: { id: p.id, selected: p.id === props.selectedPoi }, geometry: p.geometry! }))
+        .map(p => ({
+            type: 'Feature',
+            properties: { id: p.id, selected: p.id === props.selectedPoi || p.id === props.highlightedPoi, color: categoryMeta[p.category].color },
+            geometry: p.geometry!,
+        }))
     ;(map.getSource('pa-poi') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features })
     setVisibility('pa-poi-fill', props.showObjects)
     setVisibility('pa-poi-outline', props.showObjects)
@@ -300,16 +320,24 @@ function syncLayers() {
     applyLayerOrder()
 }
 
+function syncDraftRadius() {
+    const geometry = props.draftArea
+    const source = map?.getSource('pa-draft-radius') as GeoJSONSource | undefined
+    source?.setData(geometry ? { type: 'Feature', properties: {}, geometry } : { type: 'FeatureCollection', features: [] })
+}
+
 function mapKeydown(event: KeyboardEvent) {
-    if (!props.pickMode) return
+    if (!props.pickMode && !props.moveMode && !props.draftMode) return
     const target = event.target
     if (target instanceof HTMLElement && target.closest('button')) return
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && (props.pickMode || props.moveMode)) {
         const center = map?.getCenter()
         if (!center) return
         event.preventDefault()
         event.stopPropagation()
-        emit('select-point', { lon: center.lng, lat: center.lat })
+        const point = { lon: center.lng, lat: center.lat }
+        if (props.moveMode) emit('drag-point', point)
+        else emit('select-point', point)
     } else if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -333,19 +361,35 @@ function poiMarkerElement(poi: (typeof props.pois)[number], label: string): HTML
     element.setAttribute('aria-label', label)
     element.setAttribute('aria-pressed', String(poi.id === props.selectedPoi))
     element.dataset.poiId = poi.id
+    element.style.backgroundColor = categoryMeta[poi.category].color
     element.addEventListener('click', event => {
         event.stopPropagation()
         emit('select-poi', poi.id)
     })
+    element.addEventListener('pointerenter', () => emit('highlight-poi', poi.id, 'pointer'))
+    element.addEventListener('pointerleave', () => emit('highlight-poi', null, 'pointer'))
+    element.addEventListener('focus', () => emit('highlight-poi', poi.id, 'focus'))
+    element.addEventListener('blur', () => emit('highlight-poi', null, 'focus'))
     render(h(categoryIcons[poi.category], { size: 16, 'stroke-width': 2.2, 'aria-hidden': 'true' }), element)
+    const number = document.createElement('span')
+    number.className = 'pa-map-marker__number'
+    number.setAttribute('aria-hidden', 'true')
+    element.append(number)
     return element
 }
 
 function syncPoiSelection() {
-    syncPoiGeometry()
     for (const marker of poiMarkers) {
         const element = marker.getElement() as HTMLButtonElement
-        const selected = element.dataset.poiId === props.selectedPoi
+        const id = element.dataset.poiId!
+        const selected = id === props.selectedPoi
+        const number = props.poiNumbers.get(id)
+        const badge = element.querySelector<HTMLElement>('.pa-map-marker__number')!
+        badge.hidden = number === undefined
+        badge.textContent = number === undefined ? '' : String(number)
+        if (number === undefined) element.removeAttribute('aria-description')
+        else element.setAttribute('aria-description', `Номер ${number} в списке`)
+        element.classList.toggle('is-highlighted', id === props.highlightedPoi)
         element.classList.toggle('is-selected', selected)
         element.setAttribute('aria-pressed', String(selected))
     }
@@ -358,6 +402,24 @@ function clearMarkers(markers: Marker[]) {
         marker.remove()
     }
 }
+
+function syncVisibleMarkers() {
+    const instance = map
+    if (!instance || !container.value) return
+    const { clientWidth: width, clientHeight: height } = container.value
+    const visibleHeight = height - (props.coveredBottom ?? 0)
+    const inViewport = (marker: Marker) => {
+        const { x, y } = instance.project(marker.getLngLat())
+        const visible = x >= 0 && x <= width && y >= 0 && y <= visibleHeight
+        // Buttons behind the mobile sheet must not receive sequential keyboard focus.
+        marker.getElement().tabIndex = props.coveredBottom && !visible ? -1 : 0
+        return visible
+    }
+    visibleStationIds.value = stationMarkers.filter(inViewport).map(marker => marker.getElement().dataset.stationId!)
+    visiblePoiIds.value = poiMarkers.filter(inViewport).map(marker => marker.getElement().dataset.poiId!)
+}
+
+watch(() => props.coveredBottom, syncVisibleMarkers)
 
 function clipPoiMarkers() {
     // Selection belongs to the server's full geometry, not the label position.
@@ -396,7 +458,8 @@ function syncPoiMarkers() {
         }
     }
     clipPoiMarkers()
-    applyMarkerOrder()
+    syncPoiSelection()
+    syncVisibleMarkers()
 }
 
 function syncMarkers() {
@@ -457,6 +520,7 @@ function syncMarkersNow() {
     }
 
     syncStationHourLabels()
+    syncVisibleMarkers()
 
     const pinElement = document.createElement('div')
     pinElement.className = 'pa-map-pin'
@@ -465,18 +529,23 @@ function syncMarkersNow() {
 
     if (props.pendingPoint) {
         const pendingElement = document.createElement('div')
-        pendingElement.className = 'pa-map-pending'
+        pendingElement.className = `pa-map-pending${props.moveMode ? ' is-moving' : ''}`
+        if (props.pendingDraggable) {
+            pendingElement.title = 'Перетащите маркер'
+            pendingElement.dataset.draggable = 'true'
+        }
         pendingMarker = new Marker({ element: pendingElement, anchor: 'center', draggable: props.pendingDraggable })
             .setLngLat([props.pendingPoint.lon, props.pendingPoint.lat]).addTo(instance)
         if (props.pendingDraggable) pendingMarker.on('dragend', () => {
-            const p = pendingMarker?.getLngLat(); if (p) emit('select-point', { lon: p.lng, lat: p.lat })
+            const p = pendingMarker?.getLngLat()
+            if (p) emit('drag-point', { lon: p.lng, lat: p.lat })
         })
     }
 
     if (props.showRadius && !!props.analysisArea) {
         const anchor = circlePoint(props.center, props.radius, 42)
         const label = markerElement('pa-map-radius-label', `Радиус анализа ${props.radius} метров`)
-        label.textContent = `R = ${props.radius} м${props.geometryStale ? ' · предыдущий' : ''}`
+        label.textContent = `${props.radius} м${props.geometryStale ? ' · предыдущий' : ''}`
         radiusLabel = new Marker({ element: label }).setLngLat([anchor.lon, anchor.lat]).addTo(instance)
     }
     applyMarkerOrder()
@@ -545,9 +614,13 @@ function spaceAddressMarkers() {
 }
 
 function fitContext() {
+    if (!props.draftMode && !props.moveMode) fitMapBounds(false)
+}
+
+function fitMapBounds(focusPlace: boolean) {
     if (!map || !ready || !container.value) return
     const bounds = new LngLatBounds()
-    const previewBounds = props.addressPreview?.groups[0]?.bounds
+    const previewBounds = !focusPlace && props.addressPreview?.groups[0]?.bounds
     if (previewBounds) {
         bounds.extend([previewBounds[0], previewBounds[1]])
         bounds.extend([previewBounds[2], previewBounds[3]])
@@ -557,24 +630,60 @@ function fitContext() {
     } else {
         return
     }
-    if (!previewBounds && props.stationContext) {
+    if (!focusPlace && !previewBounds && props.stationContext) {
         bounds.extend([props.stationContext.lon, props.stationContext.lat])
     }
-    const area = container.value.getBoundingClientRect()
-    if (!area.width || !area.height) return
-    const shell = container.value.closest('.pa-map-shell')
+    const padding = contextPadding()
+    if (padding) map.fitBounds(bounds, { padding, maxZoom: previewBounds ? 16.5 : 15.15, duration: 0 })
+}
+
+function contextPadding() {
+    const area = container.value?.getBoundingClientRect()
+    if (!area?.width || !area.height) return null
+    const shell = container.value?.closest('.pa-map-shell')
     const layers = shell?.querySelector('.pa-layers')?.getBoundingClientRect()
     const stacked = window.matchMedia('(max-width: 820px)').matches
-    const padding = {
-        top: 32, left: 32, bottom: 32,
+    const draftCardWidth = !stacked && props.draftMode ? shell?.querySelector('.pa-point-card')?.clientWidth ?? 0 : 0
+    const bottom = cameraBottomInset(area.height)
+    return {
+        top: stacked ? 24 : 32,
+        left: stacked ? 16 : Math.max(32, Math.min(draftCardWidth + 24, area.width * .38)),
+        bottom: (stacked ? 16 : 32) + bottom,
         right: stacked ? 60 : Math.min((layers?.width ?? 0) + 32, area.width - 120),
     }
-    map.fitBounds(bounds, { padding, maxZoom: previewBounds ? 16.5 : 15.15, duration: 0 })
+}
+
+function cameraBottomInset(height: number) {
+    // At full height keep the scene framed for the next useful view of the map.
+    const inset = props.bottomInset?.() ?? 0
+    const limit = props.draftMode || props.moveMode ? height : Math.max(224, height * .55)
+    return Math.min(inset, limit, height * .72)
+}
+
+function fitDraftArea() {
+    if (!map || !props.draftMode) return false
+    const padding = contextPadding()
+    const ring = props.draftArea?.coordinates[0]
+    if (!padding || !ring?.length) return false
+    const bounds = new LngLatBounds()
+    for (const [lon, lat] of ring) bounds.extend([lon!, lat!])
+    map.fitBounds(bounds, { padding, maxZoom: 15.15, duration: 0 })
+    return true
 }
 
 function baseStyle(): StyleSpecification {
     const style = basemap as unknown as StyleSpecification
-    return { ...style, sprite: new URL(String(style.sprite), window.location.href).href }
+    // Preserve street and landmark labels while keeping basemap symbols distinct from analysis data.
+    const orientationLabels = ['park-local', 'poi_cultural', 'poi_attraction']
+    const layers = style.layers.flatMap(layer => {
+        if (layer.id.endsWith('_oneway') || layer.id === 'road_oneway_opposite') return []
+        if (layer.type !== 'symbol' || layer['source-layer'] !== 'poi') return [layer]
+        if (!orientationLabels.includes(layer.id)) return []
+        const layout = { ...layer.layout }
+        delete layout['icon-image']
+        return [{ ...layer, layout }]
+    })
+    return { ...style, layers, sprite: new URL(String(style.sprite), window.location.href).href }
 }
 
 function firstLabelLayer(instance: MapLibreMap) {
@@ -632,6 +741,7 @@ function setTerrainMode(enabled: boolean) {
     map.stop()
     const center = map.getCenter()
     const zoom = map.getZoom()
+    const bearing = map.getBearing()
 
     terrainError.value = false
     terrainEnabled.value = enabled
@@ -648,8 +758,18 @@ function setTerrainMode(enabled: boolean) {
         map.setMaxPitch(60)
         map.setTerrain({ source: terrainSourceId, exaggeration: 1.5 })
         addBuildingsLayer(map)
-        terrainLoadTimer = setTimeout(terrainUnavailable, 8000)
-        map.jumpTo({ center, zoom, pitch: 55 })
+        const initialPlace = props.center
+        const initialBounds = props.analysisBounds
+        terrainLoadTimer = setTimeout(() => {
+            setTerrainMode(false)
+            if (props.center === initialPlace && props.analysisBounds === initialBounds) {
+                map?.jumpTo({ center, zoom, bearing })
+            }
+            terrainError.value = true
+        }, 8000)
+        const placeCenter = props.showPlacePin && !props.addressPreview && !props.pendingPoint
+        map.jumpTo({ center: placeCenter ? [props.center.lon, props.center.lat] : center, zoom, pitch: 55 })
+        if (placeCenter && props.analysisBounds) fitMapBounds(true)
     } else {
         if (map.getLayer(buildingsLayerId)) map.removeLayer(buildingsLayerId)
         map.setTerrain(null)
@@ -657,12 +777,6 @@ function setTerrainMode(enabled: boolean) {
         map.jumpTo({ center, zoom, pitch: 0 })
         map.setMaxPitch(0)
     }
-}
-
-function terrainUnavailable() {
-    if (terrainLoadTimer === undefined) return
-    setTerrainMode(false)
-    terrainError.value = true
 }
 
 function retryBasemapTile(tile: NonNullable<MapSourceDataEvent['tile']>) {
@@ -690,6 +804,7 @@ function initMap() {
         maxPitch: 0,
         bearing: 0,
         attributionControl: { compact: false },
+        locale: { 'ScaleControl.Meters': 'м', 'ScaleControl.Kilometers': 'км' },
     })
     statusTimer = setTimeout(() => {
         if (mapStatus.value === 'loading') {
@@ -703,9 +818,11 @@ function initMap() {
     imageryAttributionTarget.value = container.value.querySelector('.maplibregl-ctrl-bottom-right')
     map.on('move', clipPoiMarkers)
     map.on('moveend', spaceAddressMarkers)
+    map.on('moveend', syncVisibleMarkers)
     map.on('moveend', imageryBasemap.onMoveEnd)
     map.on('zoom', syncBuildingsVisibility)
     map.on('click', event => {
+        if (props.moveMode) return
         if (!props.pickMode && props.addressPreview && map?.getLayer('pa-address-fill')) {
             const ids = new Set(map.queryRenderedFeatures(event.point, { layers: ['pa-address-fill', 'pa-address-point', 'pa-address-outline'] })
                 .map(feature => feature.properties?.id as string))
@@ -728,6 +845,7 @@ function initMap() {
         mapStatus.value = 'ready'
         applyBasemapTheme(map, baseStyle(), theme.value)
         addLayers()
+        syncDraftRadius()
         for (const layer of satelliteClipLayers(() => ({ enabled: props.satelliteScope === 'circle' && props.showSatellite && !!props.satelliteLayers, area: props.analysisArea }))) map.addLayer(layer)
         syncLayers()
         syncPoiMarkers()
@@ -761,10 +879,13 @@ function initMap() {
         resizeObserver = new ResizeObserver(() => {
             map?.resize()
             fitContext()
+            syncVisibleMarkers()
         })
         resizeObserver.observe(container.value)
     }
 }
+
+watch(() => props.draftArea, syncDraftRadius)
 
 watch(theme, value => {
     if (!map || !ready) return
@@ -780,15 +901,17 @@ watch([() => props.center.lon, () => props.center.lat], () => {
     fitContext()
 })
 
-watch(() => props.pendingPoint, p => {
+watch([() => props.pendingPoint, () => props.draftArea], ([p], [previous]) => {
     if (!p || !props.pendingDraggable || !map) return
+    if (fitDraftArea() || p === previous) return
     map.easeTo({
         center: [p.lon, p.lat],
         zoom: props.pendingStreet ? Math.max(15, map.getZoom()) : map.getZoom(),
+        offset: [0, -cameraBottomInset(container.value?.clientHeight ?? 0) / 2],
         duration: 0,
         padding: { top: 0, bottom: 0, left: 0, right: 0 },
     })
-})
+}, { flush: 'post' })
 
 watch(() => props.radius, () => {
     syncLayers()
@@ -806,7 +929,11 @@ watch([
     () => props.analysisBounds?.[2], () => props.analysisBounds?.[3],
 ], fitContext)
 
-watch(() => props.selectedPoi, () => syncPoiSelection())
+watch([() => props.selectedPoi, () => props.highlightedPoi], () => {
+    syncPoiGeometry()
+    syncPoiSelection()
+})
+watch(() => props.poiNumbers, syncPoiSelection)
 watch(() => props.airHourRows, syncStationHourLabels)
 watch(() => props.layerOrder, () => applyLayerOrder(), { deep: true })
 watch(() => props.showServiceBoundary, visible => {
@@ -845,8 +972,21 @@ function zoomMap(step: 1 | -1) {
     else map?.zoomOut()
 }
 
+function centerPoi(id: string) {
+    const marker = poiMarkers.find(item => item.getElement().dataset.poiId === id)
+    if (marker) map?.easeTo({
+        center: marker.getLngLat(),
+        offset: [0, -cameraBottomInset(container.value?.clientHeight ?? 0) / 2],
+        duration: 0,
+    })
+}
+
 function focusMap() {
-    container.value?.focus()
+    container.value?.focus({ preventScroll: true })
+}
+
+function restorePendingPoint() {
+    if (props.pendingPoint) pendingMarker?.setLngLat([props.pendingPoint.lon, props.pendingPoint.lat])
 }
 
 function showCity(point: AnalysisPoint) {
@@ -854,7 +994,7 @@ function showCity(point: AnalysisPoint) {
     focusMap()
 }
 
-defineExpose({ focusMap, showCity, fitContext, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
+defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitDraftArea, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
 
 onMounted(initMap)
 onBeforeUnmount(() => {

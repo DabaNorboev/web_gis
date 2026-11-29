@@ -1,10 +1,12 @@
-import { openMapLayers } from './support/map-controls.mjs'
+import { enableVegetation, openMapLayers } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { fixtures, point, preview, switchAddressMode } from './support/geocoding.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
 import { searchResponse, places, addressObject } from './fixtures.mjs'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 import { envelope } from '../frontend/fixtures/geocoding.mjs'
+
+test.beforeEach(async ({ page }) => enableVegetation(page))
 
 const mode = page => page.getByRole('button', { name: 'Режим поиска', exact: true })
 const input = page => page.getByRole('combobox', { name: 'Поиск адреса' })
@@ -76,12 +78,11 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     const f = await local(page); await page.goto('/')
     await expect(mode(page)).toHaveAttribute('title', 'Режим поиска · локальный')
     await openMapLayers(page)
-    const legend = page.getByRole('button', { name: 'Категории POI' })
-    await expect(legend).toHaveAttribute('aria-expanded', 'false')
-    await legend.press('Enter')
-    await expect(page.locator('#pa-poi-legend-body')).toBeVisible()
-    await legend.press('Space')
-    await expect(page.locator('#pa-poi-legend-body')).toBeHidden()
+    const categories = page.getByRole('button', { name: 'Категории объектов на карте' })
+    await expect(categories).toHaveAttribute('aria-expanded', 'true')
+    await categories.press('Enter')
+    await expect(page.locator('#pa-map-categories')).toBeHidden()
+    await categories.press('Escape')
     await input(page).fill('Тестовая улица, 1')
     const marker = addressMarker(page, places.a.id)
     await expect(marker).toHaveText('')
@@ -144,7 +145,7 @@ for (const op of ['search', 'confirm', 'reverse']) {
             await point(page)
             await page.getByRole('button', { name: 'Найти адрес поблизости', exact: true }).click()
         } else {
-            if (op === 'confirm') { await preview(page); await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click() }
+            if (op === 'confirm') { await preview(page); await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click() }
             else await input(page).fill('Синтетическая 10')
         }
         await expect.poll(() => !!stale).toBe(true)
@@ -155,19 +156,24 @@ for (const op of ['search', 'confirm', 'reverse']) {
         try { await stale.fulfill({ json: envelope(req, op === 'confirm' ? f.selected : { status: 'OK', reason: null, ...(op === 'reverse' ? { point: { lon: req.lon, lat: req.lat } } : {}), candidates: [f.c] }) }) } catch { /* cancelled */ }
         await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0)
         await expect(page.getByRole('region', { name: 'Подтверждение адреса' })).toHaveCount(0)
-        await expect(page.getByRole('button', { name: 'Анализировать место', exact: true }))[op === 'reverse' ? 'toBeEnabled' : 'toBeDisabled']()
+        await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
         expect(f.calls).toHaveLength(count); expect(f.requests).toHaveLength(analyses)
     })
 }
 test('Geoapify selection expires and reconfirms while local mode keeps ready results', async ({ page }) => {
     const f = await fixtures(page); await page.clock.install({ time: Date.now() }); await page.goto('/'); await switchAddressMode(page); await preview(page)
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     await expect(ready(page)).toHaveText('Готово'); await switchAddressMode(page)
     await page.clock.fastForward(86400000 + 2000)
-    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeDisabled()
+    await page.getByRole('button', { name: 'Радиус 500 м', exact: true }).click()
+    const radius = page.getByRole('spinbutton', { name: 'Радиус анализа:' })
+    await radius.fill('800')
+    await radius.press('Tab')
+    expect(f.requests).toHaveLength(3)
     await page.getByRole('button', { name: 'Переподтвердить положение', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeEnabled()
-    await expect(ready(page)).toHaveText('Готово'); expect(f.requests).toHaveLength(3)
+    await expect.poll(() => f.requests.length).toBe(4)
+    expect(f.requests[3]).toMatchObject({ blocks: ['poi'], radius_m: 800 })
+    await expect(ready(page)).toHaveText('Готово')
     expect(f.calls.filter(c => c.op === 'search')).toHaveLength(1)
 })
 for (const external of [false, true]) {
@@ -180,13 +186,12 @@ for (const external of [false, true]) {
             })
             await page.goto('/'); if (external) await switchAddressMode(page)
             await page.getByRole('button', { name: 'Точка на карте', exact: true }).click(); await page.keyboard.press('Enter')
-            const card = page.getByRole('dialog', { name: 'Выбранная точка' })
+            const card = page.getByRole('dialog', { name: 'Подтвердите точку' })
             await expect.poll(() => !!sourcePoint).toBe(true)
             await switchAddressMode(page); await expect(card).toBeVisible()
-            const pointAction = card.getByRole('button', { name: 'Анализировать точку', exact: true })
-            const addressAction = card.getByRole('button', { name: 'Анализировать адрес', exact: true })
-            await expect(card.getByRole('button', { name: 'Закрыть карточку точки', exact: true })).toBeVisible()
-            await expect(card.getByRole('button', { name: 'Отмена', exact: true })).toHaveCount(0)
+            const pointAction = card.getByRole('button', { name: 'Использовать точку', exact: true })
+            const addressAction = card.getByRole('button', { name: 'Использовать адрес', exact: true })
+            await expect(card.getByRole('button', { name: 'Отмена', exact: true })).toBeVisible()
             if (['address', 'ambiguous'].includes(action)) {
                 await expect(card.locator('.pa-point-actions button')).toHaveCount(2)
                 if (action === 'ambiguous') {
@@ -217,18 +222,22 @@ for (const external of [false, true]) {
                 await expect(ready(page)).toHaveText('Готово')
                 expect(f.requests.every(r => r.place.kind === 'point' && r.place.lon === sourcePoint.lon && r.place.lat === sourcePoint.lat)).toBe(true)
                 if (action === 'point') {
-                    const actions = page.locator('.pa-selection-context')
-                    const addressButton = actions.getByRole('button', { name: 'Анализировать адрес', exact: true })
-                    const analyze = page.getByRole('banner').getByRole('button', { name: 'Анализировать место', exact: true })
-                    const addressLabel = actions.getByText('Ближайший адрес:', { exact: true })
+                    const mobile = page.viewportSize().width <= 820
+                    const actions = page.locator(mobile ? '.pa-sheet-reference' : '.pa-selection-context')
+                    const addressButton = actions.getByRole('button', { name: 'Использовать адрес', exact: true })
+                    const addressLabel = actions.getByText('Рядом:', { exact: true })
                     await expect(addressButton).toBeVisible()
-                    const addressBox = await addressButton.boundingBox()
-                    const analyzeBox = await analyze.boundingBox()
-                    const labelBox = await addressLabel.boundingBox()
-                    expect(addressBox.y - analyzeBox.y - analyzeBox.height).toBeGreaterThanOrEqual(8)
-                    expect(labelBox.x + labelBox.width).toBeLessThan(addressBox.x)
-                    expect(labelBox.y).toBeLessThan(addressBox.y + addressBox.height)
-                    expect(labelBox.y + labelBox.height).toBeGreaterThan(addressBox.y)
+                    if (mobile) {
+                        await addressButton.scrollIntoViewIfNeeded()
+                        await expect(addressButton).toBeInViewport()
+                        await expect(addressLabel).toBeVisible()
+                    } else {
+                        const addressBox = await addressButton.boundingBox()
+                        const labelBox = await addressLabel.boundingBox()
+                        expect(labelBox.x + labelBox.width).toBeLessThan(addressBox.x)
+                        expect(labelBox.y).toBeLessThan(addressBox.y + addressBox.height)
+                        expect(labelBox.y + labelBox.height).toBeGreaterThan(addressBox.y)
+                    }
                 }
             }
             expect(f.calls).toHaveLength(0); expect(f.requests).toHaveLength(3)
@@ -248,7 +257,7 @@ for (const resolving of [false, true]) {
         try { await stale.fulfill({ json: resolving ? resolved(places.a.id) : searchResponse('Тестовая улица, 1') }) } catch { /* cancelled */ }
         await expect(input(page)).toHaveValue('Тестовая улица, 1')
         await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0)
-        await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeDisabled()
+        await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
         expect(f.calls).toHaveLength(0); expect(f.requests).toHaveLength(0)
     })
 }
@@ -276,7 +285,7 @@ test('confirming a pending point cancels a local resolver started after placing 
     await page.goto('/')
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).click()
     await page.keyboard.press('Enter')
-    const card = page.getByRole('dialog', { name: 'Выбранная точка' })
+    const card = page.getByRole('dialog', { name: 'Подтвердите точку' })
     await expect(card).toBeVisible()
     await expect.poll(() => !!sourcePoint).toBe(true)
     await input(page).fill(places.a.label)
@@ -286,7 +295,7 @@ test('confirming a pending point cancels a local resolver started after placing 
     expect(decodeURIComponent(new URL(request.url()).pathname.split('/').at(-1))).toBe(places.a.id)
     expect(f.requests).toHaveLength(0)
 
-    await card.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+    await card.getByRole('button', { name: 'Использовать точку', exact: true }).click()
     await expect(ready(page)).toHaveText('Готово')
     try {
         await stale.fulfill({ json: resolved(places.a.id) })
@@ -336,7 +345,7 @@ for (const [availability, message] of Object.entries(emptySearchMessages)) {
         await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
         await expect(page.locator('.pa-map')).toBeFocused()
         await page.keyboard.press('Enter')
-        await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+        await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
         await expect(ready(page)).toHaveText('Готово')
         expect(f.requests.map(r => r.place.kind)).toEqual(['point', 'point', 'point'])
         expect(f.calls).toHaveLength(0)

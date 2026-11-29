@@ -1,8 +1,11 @@
+import { enableVegetation } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { candidate, selection, envelope, iso, id } from '../frontend/fixtures/geocoding.mjs'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
 import { switchAddressMode, fixtures, point, preview } from './support/geocoding.mjs'
+
+test.beforeEach(async ({ page }) => enableVegetation(page))
 
 test('address preview is separate from selection; confirm uses v2 and shows attribution', async ({ page }, info) => {
     const errors = []; page.on('pageerror', e => errors.push(e.message))
@@ -16,8 +19,8 @@ test('address preview is separate from selection; confirm uses v2 and shows attr
     await expect(search.getByRole('button', { name: 'Отмена выбора адреса' })).toBeInViewport()
     expect(f.requests).toHaveLength(0)
     await expect(page.locator('.pa-map-pending')).toHaveCount(1)
-    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeDisabled()
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     await expect.poll(() => f.requests.length).toBe(3)
     expect(f.requests.every(r => r.analysis_version === 2 && r.place.selection_token && !r.place.address_id && !r.place.lon)).toBe(true)
     await expect(page.locator('[data-analysis-block="poi"]').getByRole('status')).toHaveText('Готово')
@@ -45,7 +48,7 @@ test('a point uses v1; reverse is explicit and switching to address requires con
     await page.getByRole('listbox').getByRole('option').first().click()
     await expect(page.getByText(/^Адрес поблизости:/)).toBeVisible()
     expect(f.requests).toHaveLength(3); expect(f.requests.every(r => r.place.lon === original.lon && r.analysis_version === undefined)).toBe(true)
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     await expect.poll(() => f.requests.length).toBe(6)
 })
 test('street/number mismatch cannot confirm; failure keeps point analysis available', async ({ page }) => {
@@ -56,11 +59,11 @@ test('street/number mismatch cannot confirm; failure keeps point analysis availa
     const addressPreview = page.getByRole('region', { name: 'Подтверждение адреса' })
     await expect(addressPreview.getByText('Улица', { exact: true })).toBeVisible()
     await expect(addressPreview).not.toContainText('Синтетическая улица, 10')
-    await expect(page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Подтвердить адрес', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Уточнить свободную точку', exact: true })).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('dialog', { name: 'Выбранная точка' })).toContainText('Координаты:')
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Подтвердите точку' })).toContainText('Координаты:')
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
     await expect.poll(() => f.requests.length).toBe(3); expect(f.requests.every(r => r.place.kind === 'point')).toBe(true)
 })
 test('provider unavailable is safe and never blocks independent point analysis', async ({ page }) => {
@@ -72,7 +75,7 @@ test('provider unavailable is safe and never blocks independent point analysis',
 })
 test('expired selection requires explicit reconfirm and does not repeat geocoding', async ({ page }) => {
     const f = await fixtures(page, { expired: true }); await page.goto('/'); await switchAddressMode(page); await preview(page)
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Переподтвердить положение', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Переподтвердить положение', exact: true }).click()
     await expect.poll(() => f.calls.filter(c => c.op === 'reconfirm').length).toBe(1)
@@ -81,17 +84,17 @@ test('expired selection requires explicit reconfirm and does not repeat geocodin
 })
 test('absolute seven-day expiry preserves ready results and requires a new choice without automatic exchange', async ({ page }) => {
     const f = await fixtures(page); await page.clock.install({ time: Date.now() }); await page.goto('/'); await switchAddressMode(page); await preview(page)
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     await expect(page.locator('[data-analysis-block="poi"]').getByRole('status')).toHaveText('Готово')
     await page.clock.fastForward(7 * 86400000 + 2000)
     await expect(page.getByText('Срок снимка истёк. Найдите и выберите адрес заново. Полученные результаты сохранены.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
     await expect(page.locator('[data-analysis-block="poi"]').getByRole('status')).toHaveText('Готово')
     expect(f.calls.filter(c => c.op === 'reconfirm')).toHaveLength(0)
 })
 test('absolute expiry during an in-flight block clears loading and rejects its late response', async ({ page }) => {
     const f = await fixtures(page, { expiresSoon: true }); await page.clock.install({ time: Date.now() }); await page.goto('/'); await switchAddressMode(page); await preview(page)
-    await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     const poi = page.locator('[data-analysis-block="poi"]')
     await expect(poi.getByRole('status')).toHaveText('Готово')
     let pending
@@ -100,7 +103,7 @@ test('absolute expiry during an in-flight block clears loading and rejects its l
     await expect.poll(() => !!pending).toBe(true)
     await page.clock.fastForward(10000)
     await expect(poi.getByRole('status')).toHaveText('Ошибка загрузки блока')
-    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
     const req = pending.request().postDataJSON(), response = responseFor({ ...req, place: { kind: 'point', ...f.selected.place.point } }, { poi: 'READY' })
     try { await pending.fulfill({ json: { ...response, analysis_version: 2, place: f.selected.place } }) } catch { /* aborted */ }
     await expect(poi.getByRole('status')).toHaveText('Ошибка загрузки блока')

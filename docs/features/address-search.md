@@ -14,7 +14,7 @@ verified: code
 
 У конкретного OSM-объекта необязательный `display: {address_line, house_number, district}`: сохранённые `street` (включая `associatedStreet`) или `place`, полный номер и `addr:district` либо `null`. Поля также доступны в `address.display` resolver и [ориентире точки](point-address.md#api-и-пространственная-методика). Старый ответ без `display` показывает `label` целиком.
 
-Предпросмотр Geoapify предлагает «Анализировать по этому адресу». Для ручного выбора есть одна постоянная кнопка «Точка на карте», в том числе при отказе поиска.
+Предпросмотр Geoapify предлагает «Подтвердить адрес». Для ручного выбора есть одна постоянная кнопка «Точка на карте», в том числе при отказе поиска.
 
 ## Правила поиска
 
@@ -108,7 +108,7 @@ Scope закреплён по [общему полигону Красноярс�
 
 UI: `idle → debouncing → loading → results|empty|error`, выбор → `preview → confirming → selected`; timeout — `error`, отмена — `idle`. Черновик/preview не заменяют выбранное место и его анализ до успешного подтверждения. Смена черновика отменяет его подтверждение.
 
-Кандидат → предпросмотр точки/подписи/уровня/источника → «Анализировать по этому адресу» → confirm и расчёт; строка сама не подтверждает. Сервер берёт снимок только из candidate-token (Laravel Crypt/APP_KEY, JSON v1, `purpose:geocoding_candidate`, снимок/проверки номера/scope/issued_at/expires_at). Bearer-секрет, без хранения; проверяются MAC/схема/purpose/срок/provider, критерии выбора и текущий scope (смена — 409 `SCOPE_CHANGED`). `position_confirmed:true` подтверждает действие UI, не точность.
+Кандидат → предпросмотр точки/подписи/уровня/источника → «Подтвердить адрес» → confirm и расчёт; строка сама не подтверждает. Сервер берёт снимок только из candidate-token (Laravel Crypt/APP_KEY, JSON v1, `purpose:geocoding_candidate`, снимок/проверки номера/scope/issued_at/expires_at). Bearer-секрет, без хранения; проверяются MAC/схема/purpose/срок/provider, критерии выбора и текущий scope (смена — 409 `SCOPE_CHANGED`). `position_confirmed:true` подтверждает действие UI, не точность.
 
 Confirm выдаёт `selection_id` (UUID), `selection_token` (≤6144 байт, JSON v1, `purpose:geocoding_selection`, ID/снимок/issued_at/expires_at/snapshot_created_at/snapshot_expires_at). При первом выборе `snapshot_created_at=now`, `snapshot_expires_at=now+7 суток`, `expires_at=now+24 часа` (UTC). Это технические сроки, не лицензионные TTL. Повтор confirm может дать новый ID; для прежнего выбора — reconfirm. `place` имеет `{kind:"address", selection_id, label, point, address, building:null}`; `address` содержит `provider_id`, `components`, `precision`, `number_match`, `source`, `scope_id`, `scope_sha256`. Токен/внешний OSM-ID не локальная идентичность.
 

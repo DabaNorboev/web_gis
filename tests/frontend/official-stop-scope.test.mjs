@@ -38,17 +38,22 @@ test('UI hides only excluded records; unknown records still warn and found count
     const satellite = loadModule(new URL('../../resources/js/utils/satellite.ts', import.meta.url))
     const airObservation = loadModule(new URL('../../resources/js/utils/airObservation.ts', import.meta.url))
     const placeAnalysis = loadModule(new URL('../../resources/js/place-analysis.ts', import.meta.url))
+    const airNearestReading = loadComponent(new URL('../../resources/js/components/place-analysis/AirNearestReading.vue', import.meta.url), {
+        '@/utils/airObservation': airObservation,
+    })
     const component = loadComponent(new URL('../../resources/js/components/place-analysis/PlaceAnalysisResults.vue', import.meta.url), {
-        '@lucide/vue': icons, '@/utils/satellite': satellite, '@/utils/airObservation': airObservation, '@/place-analysis': placeAnalysis,
+        './AirNearestReading.vue': airNearestReading, '@lucide/vue': icons, '@/utils/satellite': satellite, '@/utils/airObservation': airObservation, '@/place-analysis': placeAnalysis,
     })
     async function render(excluded) {
         const response = fixture(excluded)
         const blocks = Object.fromEntries(['poi', 'satellite', 'air'].map(key => [key, { phase: key === 'poi' ? 'ready' : 'unavailable', response, error: null }]))
         return renderToString(h(component, {
-            canLoad: true, tab: 'objects', blocks, selectedPoi: null, category: 'official_stop',
+            canLoad: true, canLoadSatellite: true, tab: 'objects', blocks, selectedPoi: null, highlightedPoi: null,
+            items: response.blocks.poi.data.items, mappedPois: response.blocks.poi.data.items, inViewPoiIds: null, category: 'official_stop',
+            vegetationEnabled: false, satelliteStaleRadius: null, satelliteNeedsRadius: false,
             enabledCategories: ['official_stop'], availableCategories: ['official_stop'],
             date: '', satelliteMode: 'ndvi', satelliteScope: 'circle', appliedRadius: input.radius_m,
-            satelliteCatalog: null, selectedStation: null, airHourRows: null,
+            satelliteCatalog: null, selectedStation: null, airHourRows: null, offscreenAirHour: null, defaultAirHour: null,
         }))
     }
     const excluded = await render(2)

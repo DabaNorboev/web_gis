@@ -18,11 +18,11 @@ async function pickPoint(page) {
     await page.keyboard.press('Enter')
     await expect(page.locator('.pa-map')).toBeFocused()
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).press('Enter')
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).press('Enter')
 }
 async function openSatellite(page) {
-    await page.getByRole('tab', { name: 'Снимки и NDVI', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Спутниковые снимки', exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Растительность', exact: true })).toBeVisible()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toBeVisible()
 }
 function visibility(page, layer) {
@@ -50,6 +50,7 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
         const match = url.pathname.match(/\/api\/v1\/satellite\/[a-f0-9]{64}\/(\d{4}-\d{2}-\d{2})\/(true-color|ndvi)\/(\d+)\/(\d+)\/(\d+)\.png$/)
         if (match) tiles.push({ date: match[1], layer: match[2], z: Number(match[3]), x: Number(match[4]), y: Number(match[5]) })
     })
+    await page.addInitScript(() => localStorage.setItem('placelens:vegetation:v1', 'true'))
     await page.goto('/')
     await pickPoint(page)
     await openSatellite(page)
@@ -106,8 +107,8 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
         return { lon: center.lng, lat: center.lat }
     })
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('dialog', { name: 'Выбранная точка' })).toBeVisible()
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Подтвердите точку' })).toBeVisible()
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
     await expect.poll(() => calls.some(call => call.place.kind === 'point' && Math.abs(call.place.lon - target.lon) < 1e-6 && Math.abs(call.place.lat - target.lat) < 1e-6)).toBe(true)
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
 })
@@ -126,13 +127,13 @@ test('real API and a controlled satellite refusal stay independent and retry', a
     await openSatellite(page)
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await expect(page.locator('.pa-alert--retry').getByRole('status')).toHaveText('Ошибка загрузки блока')
-    await expect(page.getByRole('button', { name: 'Повторить загрузку спутника', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Повторить загрузку растительности', exact: true })).toBeVisible()
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await expect(page.locator('[data-analysis-block="air"]').getByRole('status')).toHaveText('Данные недоступны')
     await expect(page.getByText('Данные о станциях и наблюдениях пока недоступны.')).toBeVisible()
-    await page.getByRole('tab', { name: 'Снимки и NDVI', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
     fail = false
-    await page.getByRole('button', { name: 'Повторить загрузку спутника', exact: true }).click()
+    await page.getByRole('button', { name: 'Повторить загрузку растительности', exact: true }).click()
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await expect.poll(() => visibility(page, ndviLayer)).toBe('visible')
 })

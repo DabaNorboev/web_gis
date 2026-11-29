@@ -1,4 +1,4 @@
-import { openMapLayers, openMapSettings } from './support/map-controls.mjs'
+import { enableVegetation, openMapLayers, openMapSettings } from './support/map-controls.mjs'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { addressObject, places, searchResponse } from './fixtures.mjs'
@@ -7,9 +7,10 @@ import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 const selectionUrl = '**/api/v1/place-analysis/selection'
 const ready = page => page.locator('[data-analysis-block="poi"]').getByRole('status')
 const pick = page => page.getByRole('button', { name: 'Точка на карте', exact: true })
-const draft = page => page.getByRole('dialog', { name: 'Выбранная точка' })
+const draft = page => page.getByRole('dialog', { name: 'Подтвердите точку' })
 
 async function setup(page) {
+    await enableVegetation(page)
     const analyses = []
     await page.route('**/api/v1/place-analysis', route => {
         const input = route.request().postDataJSON()
@@ -50,7 +51,7 @@ test('outside clicks and taps preserve the analyzed place and both basemaps are 
     await pick(page).press('Enter')
     await page.locator('.pa-map').press('Enter')
     await expect(draft(page)).toBeVisible()
-    await draft(page).getByRole('button', { name: 'Анализировать точку' }).press('Enter')
+    await draft(page).getByRole('button', { name: 'Использовать точку' }).press('Enter')
     await expect(ready(page)).toHaveText('Готово')
     await expect.poll(() => analyses.length).toBe(3)
     const before = await mapState(page)
@@ -197,6 +198,6 @@ test('outside local resolver coordinates stay unselected', async ({ page }) => {
     await page.getByRole('combobox', { name: 'Поиск адреса' }).fill('Тестовая улица, 1')
     await page.getByRole('button', { name: 'Тестовая улица, 1', exact: true }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'Точку для анализа можно выбрать только в пределах Красноярска' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
     expect(analyses).toHaveLength(0)
 })

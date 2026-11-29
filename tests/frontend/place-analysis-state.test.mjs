@@ -27,7 +27,7 @@ test('independent delivery and retry do not wait for or reset other blocks', asy
     finish(pending[3]); await retry
     assert.equal(state.blocks.poi.response, before); assert.equal(state.blocks.air.phase, 'unavailable'); cleanup()
 })
-test('date preserves pending POI/air and old request echo, selection invalidates only air, radius invalidates all', async () => {
+test('date preserves pending POI/air and old request echo, selection invalidates only air, radius invalidates POI and satellite', async () => {
     const { state, pending, cleanup } = setup()
     const all = state.loadAll()
     state.setInput({ ...input, date: '2024-01-01' })
@@ -39,6 +39,38 @@ test('date preserves pending POI/air and old request echo, selection invalidates
     state.setInput({ ...input, radius_m: 1000 }); assert.equal(state.map.value, null)
     for (const block of Object.values(state.blocks)) assert.equal(block.phase, 'idle')
     cleanup()
+})
+test('radius keeps air, rejects an old satellite reply, and leaves the map to POI', async () => {
+    const { state, pending, cleanup } = setup()
+    try {
+        const satellite = state.load('satellite')
+        finish(pending[0], { satellite: 'READY' }); await satellite
+        const lastSatellite = state.blocks.satellite.response
+        const delayedSatellite = state.load('satellite', { preserveResponse: true })
+        const delayedAir = state.load('air')
+        state.setInput({ ...input, radius_m: 800 })
+        assert.equal(pending[1].signal.aborted, true)
+        assert.equal(pending[2].signal.aborted, false)
+        assert.equal(state.blocks.satellite.response, lastSatellite)
+        finish(pending[1], { satellite: 'READY' }); finish(pending[2], { air: 'READY' })
+        await Promise.all([delayedSatellite, delayedAir])
+        const air = state.blocks.air.response
+        assert.equal(air.radius_m, 500)
+        assert.equal(state.map.value, null)
+        assert.equal(state.blocks.satellite.response, lastSatellite)
+
+        const run = state.load('poi')
+        finish(pending[3], { poi: 'READY' }); await run
+        assert.equal(state.map.value.radius_m, 800)
+        assert.equal(state.blocks.air.response, air)
+        const recalculate = state.load('satellite', { preserveResponse: true })
+        state.setSatelliteEnabled(false)
+        finish(pending[4], { satellite: 'READY' }); await recalculate
+        assert.equal(state.blocks.satellite.response, null)
+        assert.equal(state.map.value.radius_m, 800)
+        await state.load('satellite')
+        assert.equal(pending.length, 5)
+    } finally { cleanup() }
 })
 test('place A-B-A and unmount reject late response, error and finally', async () => {
     const { state, pending, cleanup } = setup()

@@ -1,24 +1,33 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Layers, Satellite, Wind, RotateCw, ChevronRight, ShoppingBasket, Pill, BusFront, Trees, TriangleAlert, RadioTower, Baby, GraduationCap } from '@lucide/vue'
+import { Layers, Satellite, Wind, RotateCw, ChevronRight, Settings, ShoppingBasket, Pill, BusFront, Trees, TriangleAlert, RadioTower, Baby, GraduationCap } from '@lucide/vue'
 import type {
     AirObservation, AnalysisBlockKey, AnalysisPoi, PoiCategory, SatelliteData, SatelliteReleaseRef, SatelliteSelected,
 } from '@/types/placeAnalysis'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
-import { airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
-import { categoryMeta, type SatelliteMode } from '@/place-analysis'
+import { airHourLabel, airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
+import { categoryMeta, poiName, type SatelliteMode } from '@/place-analysis'
 import {
     coverageReasons, formatCircleFraction, formatMeanNdvi, formatObservationDate,
     satelliteCatalogLabel, satelliteReasonLabel, satelliteWarnings,
 } from '@/utils/satellite'
+import AirNearestReading from './AirNearestReading.vue'
 
 const props = defineProps<{
     satelliteScope: 'territory' | 'circle'
     appliedRadius: number
     canLoad: boolean
+    canLoadSatellite: boolean
+    vegetationEnabled: boolean
+    satelliteStaleRadius: number | null
+    satelliteNeedsRadius: boolean
     tab: 'overview' | 'objects' | 'satellite' | 'air'
     blocks: Record<AnalysisBlockKey, AnalysisBlockState>
     selectedPoi: string | null
+    highlightedPoi: string | null
+    items: readonly AnalysisPoi[]
+    mappedPois: ReadonlyArray<{ id: string }>
+    inViewPoiIds: readonly string[] | null
     category: PoiCategory | 'all'
     enabledCategories: readonly PoiCategory[]
     availableCategories: readonly PoiCategory[]
@@ -27,19 +36,23 @@ const props = defineProps<{
     satelliteCatalog: SatelliteData | null
     selectedStation: string | null
     airHourRows: ReadonlyMap<string, AirObservation> | null
+    offscreenAirHour: string | null
+    defaultAirHour: string | null
 }>()
 const emit = defineEmits<{
     open: [key: AnalysisBlockKey]; load: [key: AnalysisBlockKey]; category: [key: PoiCategory | 'all']; 'toggle-category': [key: PoiCategory]; poi: [id: string]
-    date: [value: string]; 'satellite-mode': [value: SatelliteMode]; 'satellite-scope': [value: 'territory' | 'circle']
-    station: [id: string]
+    'highlight-poi': [id: string | null, origin: 'pointer' | 'focus']; date: [value: string]; 'satellite-mode': [value: SatelliteMode]; 'satellite-scope': [value: 'territory' | 'circle']
+    station: [id: string]; 'clear-air-hour': []; 'vegetation-settings': []
 }>()
 const airHeading = ref<HTMLHeadingElement | null>(null)
 const categorySettingsOpen = ref(false)
-const names = { poi: 'Объекты (POI)', satellite: 'Спутниковые снимки', air: 'Станции мониторинга воздуха' }
-const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? ['poi', 'satellite', 'air'] : props.tab === 'objects' ? ['poi'] : [])
+const allStationsOpen = ref(false)
+const names = { poi: 'Что рядом', satellite: 'Растительность', air: 'Воздух' }
+const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? props.vegetationEnabled ? ['poi', 'air', 'satellite'] : ['poi', 'air'] : props.tab === 'objects' && props.blocks.poi.phase !== 'ready' ? ['poi'] : [])
 function status(key: AnalysisBlockKey): string {
     const s = props.blocks[key]
-    if (s.phase === 'idle') return 'Требуется явный запуск анализа.'
+    if (key === 'satellite' && props.satelliteNeedsRadius && s.phase !== 'loading') return 'Нужен пересчёт'
+    if (s.phase === 'idle') return 'Данные можно загрузить.'
     if (s.phase === 'loading') return 'Загрузка…'
     if (s.phase === 'ready') {
         if (key !== 'satellite') return 'Готово'
@@ -63,12 +76,17 @@ const poi = computed(() => props.blocks.poi.response?.blocks.poi)
 const visibleCategories = computed(() => props.category === 'all'
     ? props.enabledCategories
     : props.enabledCategories.filter(category => category === props.category))
-const items = computed<AnalysisPoi[]>(() => poi.value?.status === 'READY'
-    ? poi.value.data.items.filter(item => visibleCategories.value.includes(item.category)) : [])
+const mappedIds = computed(() => new Set(props.mappedPois.map(item => item.id)))
+const hiddenOnMap = computed(() => props.items.filter(item => !mappedIds.value.has(item.id)).length)
+const offscreenOnMap = computed(() => {
+    if (!props.inViewPoiIds) return 0
+    const inView = new Set(props.inViewPoiIds)
+    return props.items.filter(item => mappedIds.value.has(item.id) && !inView.has(item.id)).length
+})
 const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
 function stationHour(id: string) {
     const row = props.airHourRows?.get(id)
-    return row ? airReadingLabel(row) + (row.value === null ? '' : ' мкг/м³') : null
+    return row ? row.value === null ? 'Нет данных' : `${airReadingLabel(row)} мкг/м³` : null
 }
 const stopSummary = computed(() => poi.value?.status === 'READY' ? poi.value.data.official_stop_summary : undefined)
 const unlocatedStops = computed(() => Math.max(0, (stopSummary.value?.source_without_coordinates ?? 0) - (stopSummary.value?.excluded_outside_scope ?? 0)))
@@ -81,14 +99,15 @@ const foundSummary = computed(() => {
     if (poi.value?.status !== 'READY') return ''
     const data = poi.value.data
     const selected = visibleCategories.value
-    if (!selected.length) return 'Все категории POI скрыты. Включите нужные в настройках категорий.'
+    if (!selected.length) return 'Все категории скрыты. Включите нужные в настройках категорий.'
     if (selected.some(c => poi.value?.availability_by_category?.[c]?.status === 'ERROR') && selected.length === 1) return 'Не удалось загрузить объекты.'
     if (selected.some(c => poi.value?.availability_by_category?.[c]?.status === 'UNAVAILABLE') && selected.length === 1) return 'Данные этой категории пока недоступны.'
     const counts = selected.map(c => c === 'official_stop' ? stopSummary.value?.found_count : data.counts_by_category[c])
     const label = props.category === 'all' ? 'Все категории' : categoryMeta[props.category].label
-    if (counts.some(n => n == null)) return `${label} · показано ${items.value.length} в круге. Данные загружены частично.`
+    if (counts.some(n => n == null)) return `${label} · показано ${props.items.length} в круге. Данные загружены частично.`
     const count = counts.reduce<number>((sum, n) => sum + (n ?? 0), 0)
-    return `${label} · ${count} в круге`
+    const listed = props.items.length === count ? '' : ` · в списке ${props.items.length}`
+    return `${label} · ${count} в круге${listed}`
 })
 function sourceDate(item: AnalysisPoi) {
     for (const value of [item.source_version, item.source_updated_at]) {
@@ -99,7 +118,7 @@ function sourceDate(item: AnalysisPoi) {
     }
     return 'неизвестна'
 }
-const sources = computed(() => [...new Map(items.value.map(item => [
+const sources = computed(() => [...new Map(props.items.map(item => [
     `${item.source}:${item.dataset_import_id}:${item.source_version ?? item.source_updated_at}`,
     item,
 ])).values()])
@@ -108,6 +127,13 @@ const satelliteReadFailed = computed(() => satellite.value?.status === 'ERROR' &
 const satelliteData = computed<SatelliteData | null>(() => satellite.value?.status === 'READY' ? satellite.value.data : null)
 const satelliteInfo = computed<SatelliteData | null>(() => satelliteData.value ?? props.satelliteCatalog)
 const selectedSatellite = computed<SatelliteSelected | null>(() => satelliteData.value?.selected ?? null)
+const oldSatelliteSummary = computed(() => {
+    if (props.satelliteStaleRadius === null) return ''
+    const selected = selectedSatellite.value
+    const value = selected?.mean_ndvi != null ? `NDVI ${formatMeanNdvi(selected.mean_ndvi)}` : 'Данные'
+    const source = selected?.date ? ` · Sentinel-2 · ${formatObservationDate(selected.date)}` : ''
+    return `${value} для ${props.satelliteStaleRadius} м${source}`
+})
 const satelliteDates = computed<SatelliteReleaseRef[]>(() => satelliteInfo.value?.available_dates ?? [])
 const selectedWarningList = computed(() => satelliteWarnings(selectedSatellite.value))
 const selectedCoverage = computed(() => selectedSatellite.value?.coverage ?? null)
@@ -122,10 +148,21 @@ const comparableSatelliteDates = computed(() => {
     return satelliteInfo.value?.releases.filter(release => available.has(release.date)) ?? []
 })
 const air = computed(() => props.blocks.air.response?.blocks.air)
-const cardNames = { poi: 'Объекты рядом', satellite: 'Спутник', air: 'Воздух' }
+const stations = computed(() => air.value?.status === 'READY' ? [...air.value.data.stations].sort((a, b) =>
+    (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity)) : [])
+const nearestStation = computed(() => stations.value.find(station => station.distance_m !== null))
+const listedHour = computed(() => props.airHourRows?.values().next().value?.observed_at_raw ?? null)
+const listedStations = computed(() => allStationsOpen.value ? stations.value
+    : stations.value.filter((station, index) => index < 3 || station.id === props.selectedStation))
+const hiddenStations = computed(() => stations.value.length - listedStations.value.length)
+function showCardStatus(key: AnalysisBlockKey) {
+    if (props.blocks[key].phase !== 'ready') return true
+    return key === 'satellite' && (props.satelliteNeedsRadius || selectedSatellite.value?.status !== 'READY' || satelliteImageUnavailable.value)
+}
+const cardNames = { poi: 'Объекты рядом', satellite: 'Растительность', air: 'Воздух' }
 const cardIcons = { poi: Layers, satellite: Satellite, air: Wind }
 const categoryIcons = { grocery: ShoppingBasket, pharmacy: Pill, official_stop: BusFront, park: Trees, school: GraduationCap, kindergarten: Baby }
-const actionNames = { poi: 'объекты', satellite: 'спутник', air: 'воздух' }
+const actionNames = { poi: 'объекты', satellite: 'растительность', air: 'воздух' }
 function partial(key: AnalysisBlockKey): boolean {
     if (key === 'satellite') {
         if (props.blocks.satellite.phase !== 'ready') return false
@@ -162,21 +199,22 @@ function summary(key: AnalysisBlockKey): string {
         if (selected.reason === 'DATE_NOT_SELECTED') {
             const catalog = satelliteCatalogLabel(satelliteData.value)
             return satelliteDates.value.length
-                ? `${catalog}. Выберите дату во вкладке «Спутник» — каталог ещё не является наблюдением.`
+                ? `${catalog}. Выберите дату во вкладке «Растительность» — каталог ещё не является наблюдением.`
                 : 'В каталоге нет пригодных дат для этого круга.'
         }
         if (selected.reason === 'DATE_NOT_IN_CATALOG') return `${formatObservationDate(selected.date)} отсутствует в каталоге для этого круга.`
         if (selected.status === 'READY') {
             const head = formatObservationDate(selected.date)
             if (!selected.layers) return `${head}. Изображения недоступны, аналитика по кругу сохранена.`
-            if (selectedCoverage.value) return `${head}. Пригодно для NDVI: ${formatCircleFraction(selectedCoverage.value.usable_fraction)} круга.`
+            const value = selected.mean_ndvi !== null ? `NDVI ${formatMeanNdvi(selected.mean_ndvi)} · ` : ''
+            if (selectedCoverage.value) return `${value}Sentinel-2 · ${head}. Пригодно для NDVI: ${formatCircleFraction(selectedCoverage.value.usable_fraction)} круга.`
             return head
         }
         return `${formatObservationDate(selected.date)}: ${satelliteReasonLabel(selected.reason)}.`
     }
     if (key === 'air' && air.value?.status === 'READY') {
         const stations = air.value.data.stations
-        return stations.length ? `Станций в локальном выпуске: ${stations.length}. Актуальность наблюдений неизвестна.` : 'В используемом справочнике станции не найдены.'
+        return stations.length ? 'Расстояния до станций неизвестны.' : 'В используемом справочнике станции не найдены.'
     }
     return 'Данных нет.'
 }
@@ -189,12 +227,24 @@ function reloadAirSummary() {
 
 <template>
     <div v-if="tab === 'air'" class="pa-air-heading">
-        <h1 ref="airHeading" class="pa-title" tabindex="-1">{{ names.air }}</h1>
+        <h2 ref="airHeading" class="pa-title" tabindex="-1">{{ names.air }}</h2>
         <button id="pa-load-air" class="pa-outline" type="button" :disabled="!canLoad || blocks.air.phase === 'loading'"
             @click="reloadAirSummary">Обновить</button>
     </div>
-    <h1 v-else class="pa-title">{{ tab === 'overview' ? 'Анализ выбранного места' : tab === 'objects' ? names.poi : names.satellite }}</h1>
-    <template v-if="tab === 'satellite'">
+    <div v-else-if="tab === 'objects'" class="pa-air-heading">
+        <h2 class="pa-title">{{ names.poi }}</h2>
+        <button v-if="poi?.status === 'READY'" id="pa-load-poi" class="pa-outline" type="button" aria-label="Обновить объекты"
+            :disabled="!canLoad" @click="emit('load', 'poi')">Обновить</button>
+    </div>
+    <h2 v-else-if="tab === 'satellite'" class="pa-title">{{ names.satellite }}</h2>
+    <div v-if="tab === 'satellite' && satelliteNeedsRadius" class="pa-satellite-recalculate">
+        <p v-if="oldSatelliteSummary" class="pa-satellite-previous">{{ oldSatelliteSummary }}</p>
+        <p v-if="blocks.satellite.phase === 'loading'" role="status">Пересчитываем спутниковые данные…</p>
+        <p v-else-if="blocks.satellite.phase === 'error'" role="status">Не удалось пересчитать спутниковые данные.</p>
+        <button class="pa-outline" type="button" :disabled="!canLoad || !canLoadSatellite || blocks.satellite.phase === 'loading'"
+            @click="emit('load', 'satellite')">Пересчитать для {{ appliedRadius }} м</button>
+    </div>
+    <div v-if="tab === 'satellite'" v-show="!satelliteNeedsRadius">
         <div class="pa-sat-mode" role="group" aria-label="Вид спутниковых данных">
             <button class="pa-sat-mode__button" :class="{ 'is-active': satelliteMode === 'snapshot' }" type="button"
                 :aria-pressed="satelliteMode === 'snapshot'" @click="emit('satellite-mode', 'snapshot')">Снимок</button>
@@ -202,7 +252,7 @@ function reloadAirSummary() {
                 :aria-pressed="satelliteMode === 'ndvi'" @click="emit('satellite-mode', 'ndvi')">NDVI</button>
         </div>
         <label class="pa-field"><span>Дата снимка</span>
-            <select class="pa-select" aria-label="Дата снимка" :value="date" :disabled="!canLoad" @change="emit('date', ($event.target as HTMLSelectElement).value)">
+            <select class="pa-select" aria-label="Дата снимка" :value="date" :disabled="!canLoad || !canLoadSatellite" @change="emit('date', ($event.target as HTMLSelectElement).value)">
                 <option value="">Выберите дату</option>
                 <option v-for="available in satelliteDates" :key="available.date" :value="available.date">{{ formatObservationDate(available.date) }}{{ available.warnings.length ? ' · ограничение' : '' }}</option>
                 <option v-if="date && !selectedDateKnown" :value="date">{{ formatObservationDate(date) }}{{ selectedDateInCatalog ? '' : ' · нет в каталоге' }}</option>
@@ -219,7 +269,7 @@ function reloadAirSummary() {
                     <tr v-for="release in comparableSatelliteDates" :key="release.date">
                         <th scope="row">
                             <button class="pa-sat-comparison__date" type="button" :aria-pressed="date === release.date"
-                                :disabled="!canLoad" @click="emit('date', release.date)">{{ formatObservationDate(release.date) }}</button>
+                                :disabled="!canLoad || !canLoadSatellite" @click="emit('date', release.date)">{{ formatObservationDate(release.date) }}</button>
                             <span v-if="release.warnings.length" class="pa-sat-comparison__warning">С ограничением</span>
                         </th>
                         <td>{{ formatMeanNdvi(release.mean_ndvi) }}</td>
@@ -244,8 +294,8 @@ function reloadAirSummary() {
                 <strong>{{ satelliteImageUnavailable ? 'Изображения недоступны' : satelliteReadFailed ? 'Не удалось прочитать спутниковые данные' : blocks.satellite.phase === 'unavailable' ? 'Спутниковый источник недоступен' : status('satellite') }}</strong>
                 <p v-if="satelliteImageUnavailable">Аналитика по кругу сохранена.</p>
             </div>
-            <button class="pa-outline" type="button" :disabled="!canLoad"
-                :aria-label="satelliteImageUnavailable ? 'Повторить загрузку изображений' : 'Повторить загрузку спутника'"
+            <button class="pa-outline" type="button" :disabled="!canLoad || !canLoadSatellite"
+                :aria-label="satelliteImageUnavailable ? 'Повторить загрузку изображений' : 'Повторить загрузку растительности'"
                 @click="emit('load', 'satellite')">Повторить</button>
         </div>
         <p v-if="satelliteInfo && !satelliteDates.length" class="pa-note">В каталоге нет пригодных для этого круга дат.</p>
@@ -294,19 +344,35 @@ function reloadAirSummary() {
                 </details>
             </template>
         </template>
-    </template>
-    <article v-for="key in keys" :key="key" class="pa-card pa-card--analysis" :class="`is-${tone(key)}`" :data-analysis-block="key" :aria-busy="blocks[key].phase === 'loading'">
+    </div>
+    <article v-for="key in keys" :key="key" class="pa-card pa-card--analysis" :class="[`is-${tone(key)}`, { 'is-navigable': tab === 'overview' }]" :data-analysis-block="key" :aria-busy="blocks[key].phase === 'loading'">
         <div class="pa-card__head">
             <span class="pa-card__glyph" :class="{ 'pa-card__glyph--sat': key === 'satellite', 'pa-card__glyph--air': key === 'air' }"><component :is="cardIcons[key]" :size="20" aria-hidden="true" /></span>
-            <div><h2>{{ cardNames[key] }}</h2><p role="status" class="pa-card__status">{{ status(key) }}</p></div>
-            <button :id="`pa-load-${key}`" class="pa-card__refresh" type="button" :aria-label="`${blocks[key].phase === 'idle' ? 'Загрузить' : 'Обновить'} ${actionNames[key]}`" :title="`${blocks[key].phase === 'idle' ? 'Загрузить' : 'Обновить'} ${actionNames[key]}`" :disabled="!canLoad || blocks[key].phase === 'loading'" @click="emit('load', key)"><RotateCw :size="16" aria-hidden="true" /></button>
+            <div>
+                <h2>{{ cardNames[key] }}</h2>
+                <p role="status" class="pa-card__status" :class="{ 'pa-visually-hidden': !showCardStatus(key) }">{{ status(key) }}</p>
+            </div>
+            <button v-if="key !== 'satellite' || !satelliteNeedsRadius" :id="`pa-load-${key}`" class="pa-card__refresh" type="button" :aria-label="`${blocks[key].phase === 'idle' ? 'Загрузить' : 'Обновить'} ${actionNames[key]}`" :title="`${blocks[key].phase === 'idle' ? 'Загрузить' : 'Обновить'} ${actionNames[key]}`" :disabled="!canLoad || blocks[key].phase === 'loading' || key === 'satellite' && !canLoadSatellite" @click="emit('load', key)"><RotateCw :size="16" aria-hidden="true" /></button>
         </div>
-        <p class="pa-card__summary">{{ summary(key) }}</p>
+        <div v-if="key === 'satellite' && satelliteNeedsRadius" class="pa-satellite-recalculate">
+            <p v-if="oldSatelliteSummary" class="pa-satellite-previous">{{ oldSatelliteSummary }}</p>
+            <p v-if="blocks.satellite.phase === 'error'" class="pa-note">Не удалось пересчитать спутниковые данные.</p>
+            <button class="pa-outline" type="button" :disabled="!canLoad || !canLoadSatellite || blocks.satellite.phase === 'loading'"
+                @click="emit('load', 'satellite')">Пересчитать для {{ appliedRadius }} м</button>
+        </div>
+        <div v-else-if="blocks[key].phase === 'loading'" class="pa-analysis-skeleton" aria-hidden="true">
+            <span></span><span></span>
+        </div>
+        <AirNearestReading v-else-if="key === 'air' && nearestStation" :station="nearestStation" />
+        <p v-else-if="key !== 'poi' || poi?.status !== 'READY' || partial(key)" class="pa-card__summary">{{ summary(key) }}</p>
         <dl v-if="tab === 'overview' && key === 'poi' && poi?.status === 'READY'" class="pa-card__counts">
-            <div v-for="categoryKey in availableCategories" :key="categoryKey"><dt><component :is="categoryIcons[categoryKey]" :class="`pa-summary-icon--${categoryKey}`" :size="15" aria-hidden="true" />{{ categoryMeta[categoryKey].label }}</dt><dd>{{ countLabel(categoryKey) }}</dd></div>
+            <div v-for="categoryKey in availableCategories" :key="categoryKey"><dt><component :is="categoryIcons[categoryKey]" :class="`pa-summary-icon--${categoryKey}`" :size="16" aria-hidden="true" />{{ categoryMeta[categoryKey].label }}</dt>
+                <dd :class="{ 'pa-count-value': typeof countLabel(categoryKey) === 'number' }">{{ countLabel(categoryKey) }}</dd></div>
         </dl>
         <button v-if="tab === 'overview'" class="pa-card__open" type="button" :aria-label="`Открыть ${actionNames[key]}`" @click="emit('open', key)">Подробнее<ChevronRight :size="15" aria-hidden="true" /></button>
     </article>
+    <button v-if="tab === 'overview' && !vegetationEnabled" class="pa-vegetation-link" type="button"
+        @click="emit('vegetation-settings')">Показать растительность <ChevronRight :size="14" aria-hidden="true" /></button>
     <template v-if="tab === 'objects' && poi?.status === 'READY'">
         <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
         <div class="pa-chips" role="group" aria-label="Категории объектов">
@@ -314,7 +380,8 @@ function reloadAirSummary() {
             <button v-for="key in enabledCategories" :key="key" class="pa-chip" :class="{ 'is-active': category === key }" :aria-pressed="category === key" type="button" @click="emit('category', key)"><component :is="categoryIcons[key]" :size="14" aria-hidden="true" />{{ categoryMeta[key].label }} ({{ categoryCount(key) }})</button>
         </div>
         <button class="pa-outline pa-poi-settings" type="button" :aria-expanded="categorySettingsOpen"
-            aria-controls="pa-poi-category-settings" @click="categorySettingsOpen = !categorySettingsOpen">Настроить категории</button>
+            aria-label="Настроить категории" title="Настроить категории" aria-controls="pa-poi-category-settings"
+            @click="categorySettingsOpen = !categorySettingsOpen"><Settings :size="16" aria-hidden="true" /></button>
         <div v-show="categorySettingsOpen" id="pa-poi-category-settings" class="pa-poi-category-settings" role="group" aria-label="Показывать категории POI">
             <label v-for="key in availableCategories" :key="key" class="pa-layer-row pa-poi-category">
                 <input type="checkbox" :checked="enabledCategories.includes(key)" @change="emit('toggle-category', key)">
@@ -326,9 +393,22 @@ function reloadAirSummary() {
             <p v-if="poi.availability_by_category?.[categoryKey]?.status !== undefined && poi.availability_by_category[categoryKey].status !== 'READY'" class="pa-note" role="status">{{ categoryMeta[categoryKey].label }}: {{ poi.availability_by_category[categoryKey].status === 'ERROR' ? 'Ошибка категории' : 'Категория недоступна' }}: {{ poi.availability_by_category[categoryKey].message }}</p>
             <p v-if="categoryKey === 'official_stop' && unlocatedStops" class="pa-note pa-stop-unlocated">В исходном наборе {{ unlocatedStops }} {{ unlocatedWord }} без координат. Неизвестно, относятся ли они к этой окрестности</p>
         </template>
+        <p v-if="hiddenOnMap" class="pa-note">Скрыто на карте в меню «Карта и слои» · {{ hiddenOnMap }}</p>
+        <p v-if="offscreenOnMap" class="pa-note">За пределами видимой карты · {{ offscreenOnMap }}. Нажмите строку, чтобы показать объект.</p>
         <ul class="pa-objects">
             <li v-for="(item, index) in items" :key="item.id" :data-poi-id="item.id">
-                <button class="pa-object" type="button" :aria-pressed="selectedPoi === item.id" :class="{ 'is-selected': selectedPoi === item.id }" @click="emit('poi', item.id)"><span class="pa-object__number" aria-hidden="true">{{ index + 1 }}</span><span class="pa-object__body"><strong><component :is="categoryIcons[item.category]" :class="`pa-summary-icon--${item.category}`" :size="14" aria-hidden="true" />{{ item.name ?? 'Без названия' }}</strong><small>{{ distanceFormat.format(item.distance_m) }} м по прямой<span v-if="item.address"> · {{ item.address }}</span></small><small v-if="item.identity_note">{{ item.identity_note }}</small><small v-if="item.category === 'park' && item.geometry.type === 'Point'">Отметка: границы неизвестны</small></span></button>
+                <button class="pa-object" type="button" :aria-pressed="selectedPoi === item.id"
+                    :class="{ 'is-selected': selectedPoi === item.id, 'is-highlighted': highlightedPoi === item.id }"
+                    @pointerenter="emit('highlight-poi', item.id, 'pointer')" @pointerleave="emit('highlight-poi', null, 'pointer')"
+                    @focus="emit('highlight-poi', item.id, 'focus')" @blur="emit('highlight-poi', null, 'focus')" @click="emit('poi', item.id)">
+                    <span class="pa-object__number" aria-hidden="true">{{ index + 1 }}</span>
+                    <span class="pa-object__body">
+                        <strong><component :is="categoryIcons[item.category]" :class="`pa-summary-icon--${item.category}`" :size="14" aria-hidden="true" />{{ poiName(item) }}</strong>
+                        <small>{{ distanceFormat.format(item.distance_m) }} м по прямой<span v-if="item.address"> · {{ item.address }}</span></small>
+                        <small v-if="item.identity_note">{{ item.identity_note }}</small>
+                        <small v-if="item.category === 'park' && item.geometry.type === 'Point'">Отметка: границы неизвестны</small>
+                    </span>
+                </button>
             </li>
         </ul>
         <details v-if="sources.length" class="pa-sources">
@@ -349,10 +429,18 @@ function reloadAirSummary() {
             {{ blocks.air.phase === 'unavailable' ? summary('air') : status('air') }}
             <template v-if="air?.status === 'READY' && ['error', 'unavailable'].includes(blocks.air.phase)"> Показаны ранее загруженные станции.</template>
         </p>
-        <template v-if="air?.status === 'READY' && air.data.stations.length">
-            <p v-if="air.data.stations.some(item => item.crs === 'EPSG:4326')" class="pa-note">Местоположение по данным источника</p>
-            <ul class="pa-stations" aria-label="Станции мониторинга воздуха">
-                <li v-for="item in air.data.stations" :key="item.id">
+        <template v-if="stations.length">
+            <AirNearestReading v-if="nearestStation" :station="nearestStation" />
+            <p v-if="stations.some(item => item.crs === 'EPSG:4326')" class="pa-note">Местоположение по данным источника</p>
+            <section v-if="offscreenAirHour" class="pa-air-hour-panel" aria-label="Выбранный час PM2,5">
+                <p class="pa-note">Значения за <time :datetime="offscreenAirHour.replace(' ', 'T')">{{ airHourLabel(offscreenAirHour) }}</time></p>
+                <button class="pa-outline" type="button" @click="emit('clear-air-hour')">
+                    {{ defaultAirHour ? 'Вернуться к последнему часу' : 'Снять выбор часа' }}
+                </button>
+            </section>
+            <p v-else-if="listedHour" class="pa-note">Значения за <time :datetime="listedHour.replace(' ', 'T')">{{ airHourLabel(listedHour) }}</time></p>
+            <ul id="pa-air-station-list" class="pa-stations" aria-label="Станции мониторинга воздуха">
+                <li v-for="item in listedStations" :key="item.id">
                     <button type="button" class="pa-station" :class="{ 'is-selected': selectedStation === item.id }"
                         :aria-pressed="selectedStation === item.id" :aria-label="item.name"
                         :aria-describedby="`pa-station-distance-${item.id}${airHourRows?.has(item.id) ? ` pa-station-hour-${item.id}` : ''}`" @click="emit('station', item.id)">
@@ -360,12 +448,15 @@ function reloadAirSummary() {
                         <span class="pa-station__body">
                             <strong>{{ item.name }}</strong>
                             <small :id="`pa-station-distance-${item.id}`">{{ airStationDistanceLabel(item.distance_m) }}</small>
-                            <span v-if="airHourRows?.has(item.id)" :id="`pa-station-hour-${item.id}`" class="pa-station__hour">{{ stationHour(item.id) }}</span>
+                            <span v-if="airHourRows?.has(item.id)" :id="`pa-station-hour-${item.id}`" class="pa-station__hour" :class="{ 'is-missing': airHourRows.get(item.id)?.value === null }">{{ stationHour(item.id) }}</span>
                         </span>
                         <ChevronRight class="pa-station__chevron" :size="15" aria-hidden="true" />
                     </button>
                 </li>
             </ul>
+            <button v-if="hiddenStations > 0 || allStationsOpen && stations.length > 3" class="pa-outline" type="button"
+                :aria-expanded="allStationsOpen" aria-controls="pa-air-station-list"
+                @click="allStationsOpen = !allStationsOpen">{{ allStationsOpen ? 'Свернуть список' : `Ещё ${hiddenStations}` }}</button>
             <p v-if="!selectedStation" class="pa-note">Выберите станцию, чтобы посмотреть историю PM2,5.</p>
             <slot name="air-history" />
         </template>

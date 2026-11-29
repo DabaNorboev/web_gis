@@ -9,6 +9,7 @@ const props = defineProps<{
     state: AirSnapshotState<AirStationHistory>
     selectedHour: string | null
     docked: boolean
+    mobile: boolean
 }>()
 const emit = defineEmits<{ retry: []; 'toggle-dock': []; hour: [literal: string] }>()
 const range = defineModel<'recent' | 'archive'>('range', { required: true })
@@ -138,7 +139,7 @@ function retry() {
                 <h2 id="pa-air-station" ref="stationHeading" tabindex="-1">Станция «{{ station.name }}»</h2>
                 <p class="pa-note" data-station-distance>{{ station.distance_m === null ? 'Расстояние до выбранного места неизвестно' : '· ' + airStationDistanceLabel(station.distance_m, true) + ' от выбранной точки' }}</p>
             </div>
-            <button id="pa-air-dock-toggle" class="pa-outline" type="button"
+            <button v-if="!mobile" id="pa-air-dock-toggle" class="pa-outline" type="button"
                 :aria-label="docked ? 'Вернуть в боковую панель' : undefined" @click="emit('toggle-dock')">
                 {{ docked ? 'В боковую панель' : 'Открыть график внизу' }}
             </button>
@@ -242,7 +243,7 @@ function retry() {
                     </div>
                 </div>
                 <details class="pa-air-values">
-                    <summary>Часовые значения и пропуски</summary>
+                    <summary>Таблица значений</summary>
                     <div class="pa-air-values__scroll" role="region" aria-label="Почасовая таблица" tabindex="0">
                         <table>
                             <caption class="sr-only">Часовые значения {{ comparisons ? 'PM2,5 и PM₁₀' : metricLabel }}. {{ station.name }}</caption>
