@@ -102,6 +102,7 @@ test('the service boundary uses the server geometry and toggles independently of
     await expect(boundary).toBeChecked()
     await expect.poll(visibleSegments).toBeGreaterThan(0)
 
+    await openMapSettings(page)
     const basemap = page.getByRole('group', { name: 'Подложка карты' })
     await basemap.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
     await expect(page.locator('.pa-imagery-credit')).toBeVisible()
@@ -109,10 +110,13 @@ test('the service boundary uses the server geometry and toggles independently of
     expect(layers.indexOf('pa-service-boundary-line')).toBeGreaterThan(layers.indexOf('pa-imagery-basemap'))
     await expect.poll(visibleSegments).toBeGreaterThan(0)
 
+    await openMapLayers(page)
     await boundary.press('Space')
     await expect(boundary).not.toBeChecked()
     await expect.poll(visibleSegments).toBe(0)
+    await openMapSettings(page)
     await basemap.getByRole('button', { name: 'Карта', exact: true }).press('Enter')
+    await openMapLayers(page)
     await expect(boundary).not.toBeChecked()
     await boundary.press('Space')
     await expect.poll(visibleSegments).toBeGreaterThan(0)

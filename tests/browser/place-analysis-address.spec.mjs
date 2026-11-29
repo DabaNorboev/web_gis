@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { fixtures, preview } from './support/geocoding.mjs'
+import { switchAddressMode, fixtures, preview } from './support/geocoding.mjs'
 import { candidate, envelope } from '../frontend/fixtures/geocoding.mjs'
 
 test('keyboard candidate preview never selects a first result; Enter confirms only explicit position', async ({ page }) => {
-    const f = await fixtures(page); await page.goto('/'); await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click()
+    const f = await fixtures(page); await page.goto('/'); await switchAddressMode(page)
     const input = page.getByRole('combobox', { name: 'Поиск адреса' })
     await input.fill('Синтетическая 10')
     await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(1)
@@ -20,7 +20,7 @@ test('Geoapify Enter searches the preserved query once after cancelling keyboard
     const f = await fixtures(page)
     await page.clock.install()
     await page.goto('/')
-    await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click()
+    await switchAddressMode(page)
     const input = page.getByRole('combobox', { name: 'Поиск адреса' })
     const query = 'Синтетическая 10'
     await input.fill(query)
@@ -47,7 +47,7 @@ test('Geoapify Enter searches the preserved query once after cancelling keyboard
     await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toHaveCount(0)
 })
 test('editing cancels candidate confirmation and clear removes preview without changing selected results', async ({ page }) => {
-    const f = await fixtures(page); await page.goto('/'); await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click(); await preview(page)
+    const f = await fixtures(page); await page.goto('/'); await switchAddressMode(page); await preview(page)
     await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
     await expect.poll(() => f.requests.length).toBe(3)
     await preview(page)
@@ -60,7 +60,7 @@ test('editing cancels candidate confirmation and clear removes preview without c
 test('late confirm from A cannot replace the selected point after draft changes', async ({ page }) => {
     const f = await fixtures(page); let stale
     await page.route('**/api/v1/geocoding/confirm', route => { stale = route })
-    await page.goto('/'); await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click(); await preview(page)
+    await page.goto('/'); await switchAddressMode(page); await preview(page)
     await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
     await expect.poll(() => !!stale).toBe(true)
     await page.getByRole('combobox', { name: 'Поиск адреса' }).fill('Другой адрес')
@@ -84,7 +84,7 @@ test('Geoapify keeps full numbers and distinguishes duplicate labels through key
         json: envelope(route.request().postDataJSON(), { status: 'OK', reason: null, candidates: [duplicate, c] }),
     }))
     await page.goto('/')
-    await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click()
+    await switchAddressMode(page)
     const input = page.getByRole('combobox', { name: 'Поиск адреса' })
     const label = 'Синтетическая улица, 10/2А к3 стр4, Условный район'
     await input.fill('Синтетическая 10')

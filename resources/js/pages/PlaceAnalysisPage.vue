@@ -34,13 +34,15 @@ import '../../css/place-analysis.css'
 
 const searchMode = ref<'local' | 'geoapify'>('local')
 const searchQuery = ref('')
+const searchModeOpen = ref(false)
+const searchModeToggle = useTemplateRef<HTMLButtonElement>('searchModeToggle')
 const analysis = usePlaceAnalysis()
 const hasSelection = ref(false)
 const displayedGeometry = shallowRef<PlaceAnalysisResponse | null>(null)
 const geometryStale = computed(() => !!displayedGeometry.value && (radiusPending.value || !analysis.map.value))
 const realDate = ref('')
 const localSearchRef = ref<InstanceType<typeof LocalAddressSearch> | null>(null)
-const geocodingRef = ref<{ clearSelection: () => void; clearDraft: () => void } | null>(null)
+const geocodingRef = useTemplateRef('geocodingRef')
 const geocodingSelection = shallowRef<GeocodingSelection | null>(null)
 const geocodingAuthorizationExpired = ref(false)
 const geocodingPreview = shallowRef<AnalysisPoint | null>(null)
@@ -99,6 +101,7 @@ function syncInput() {
 }
 function runAnalysis() {
     if (geocodingSelection.value && (!geocodingSelection.value.selection_token || geocodingAuthorizationExpired.value)) return
+    radiusOpen.value = false
     normalizeRadius()
     if (appliedRadius.value !== radius.value) satelliteCatalog.value = null
     appliedRadius.value = radius.value
@@ -125,6 +128,8 @@ const cityCenter = { lon: 92.85, lat: 56.01 }
 const place = ref<PlaceSelection>({ id: null, label: 'Выберите место', ...cityCenter })
 const selectedAddressLabel = ref('')
 const radius = ref(500)
+const radiusOpen = ref(false)
+const radiusToggle = useTemplateRef<HTMLButtonElement>('radiusToggle')
 const appliedRadius = ref(radius.value)
 const nextRadius = computed(() => {
     const value = Number(radius.value)
@@ -258,10 +263,20 @@ const layersToggle = useTemplateRef<HTMLButtonElement>('layersToggle')
 const { theme, setTheme } = useMapTheme()
 const mapTheme = computed({ get: () => theme.value, set: setTheme })
 
+function toggleMapSettings() {
+    mapSettingsOpen.value = !mapSettingsOpen.value
+    layersOpen.value = false
+}
+
+function toggleLayers() {
+    layersOpen.value = !layersOpen.value
+    mapSettingsOpen.value = false
+}
+
 function closeMapControls(event: KeyboardEvent) {
-    if (mapSettingsOpen.value && settingsToggle.value?.getClientRects().length) {
+    if (mapSettingsOpen.value) {
         mapSettingsOpen.value = false
-        settingsToggle.value.focus()
+        settingsToggle.value?.focus()
     } else if (layersOpen.value) {
         layersOpen.value = false
         layersToggle.value?.focus()
@@ -364,6 +379,38 @@ function normalizeRadius() {
     radius.value = nextRadius.value
 }
 
+function closeRadius() {
+    radiusOpen.value = false
+    radiusToggle.value?.focus()
+}
+
+function closeSearchMode() {
+    searchModeOpen.value = false
+    searchModeToggle.value?.focus()
+}
+
+function leaveSearchMode(event: FocusEvent) {
+    if (!(event.relatedTarget instanceof Node) || !(event.currentTarget as HTMLElement).contains(event.relatedTarget)) {
+        searchModeOpen.value = false
+    }
+}
+
+async function setSearchMode(mode: typeof searchMode.value, submit = false) {
+    if (mode === searchMode.value) {
+        closeSearchMode()
+        return
+    }
+    searchModeOpen.value = false
+    searchMode.value = mode
+    await nextTick()
+    if (mode === 'local') {
+        localSearchRef.value?.focusInput()
+    } else {
+        geocodingRef.value?.focusInput()
+        if (submit) geocodingRef.value?.searchAddress()
+    }
+}
+
 function selectCategory(category: PoiCategory | 'all') {
     activeCategory.value = category
     selectedPoiId.value = null
@@ -402,6 +449,8 @@ function selectPoiFromMap(id: string) {
 }
 
 function startPointPick() {
+    searchModeOpen.value = false
+    radiusOpen.value = false
     mapSettingsOpen.value = false
     layersOpen.value = false
     cancelSelectionCheck()
@@ -515,33 +564,50 @@ onBeforeUnmount(() => {
                 </svg>
                 <span>Place<span>Lens</span></span>
             </a>
-            <div class="pa-header__controls">
-                <button class="pa-outline" type="button" :aria-pressed="searchMode === 'geoapify'" @click="searchMode = searchMode === 'local' ? 'geoapify' : 'local'">Поиск: {{ searchMode === 'local' ? 'локальный' : 'Geoapify' }}</button>
-                <div class="pa-radius">
-                    <label for="pa-radius-number">Радиус анализа:</label>
-                    <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="50" @change="normalizeRadius">
-                    <span class="pa-radius__unit">м</span>
-                    <span class="pa-radius__edge">200 м</span>
-                    <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50" aria-label="Радиус анализа" @change="normalizeRadius">
-                    <span class="pa-radius__edge">1 000 м</span>
-                </div>
-                <p v-if="pickMode" class="pa-pick-hint" role="status">Выберите точку на карте: клик или Enter в текущем центре. Escape — отмена.</p>
-            </div>
         </header>
 
         <div ref="workspace" class="pa-body" :class="{ 'is-resizing': sidebarDragging }" :style="sidebarStyle">
             <aside id="pa-panel" class="pa-panel" aria-label="Панель анализа места">
                 <div class="pa-sidebar-search">
                     <div class="pa-search-fields">
-                        <LocalAddressSearch ref="localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="acceptLocalAddress" />
+                        <LocalAddressSearch ref="localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="acceptLocalAddress"
+                            @external-search="setSearchMode('geoapify', true)" />
                         <GeocodingSearch ref="geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
                             @selected="acceptGeocodingSelection" @retired="retireGeocodingSelection" @authorization-expired="geocodingAuthorizationExpired = $event" @preview="previewGeocoding" @point="onMapPoint" />
+                        <div class="pa-search-mode" @focusout="leaveSearchMode"
+                            @keydown.esc.stop="closeSearchMode">
+                            <button ref="searchModeToggle" class="pa-search-mode__toggle" type="button" aria-label="Режим поиска"
+                                :title="searchMode === 'local' ? 'Режим поиска · локальный' : 'Режим поиска · Geoapify'"
+                                :class="{ 'is-external': searchMode === 'geoapify' }" :aria-expanded="searchModeOpen"
+                                aria-controls="pa-search-mode-options" @click="searchModeOpen = !searchModeOpen">
+                                <SlidersHorizontal :size="17" aria-hidden="true" />
+                            </button>
+                            <div v-show="searchModeOpen" id="pa-search-mode-options" class="pa-search-mode__options" role="group" aria-label="Поиск адреса">
+                                <button class="pa-outline" type="button" :aria-pressed="searchMode === 'local'" @click="setSearchMode('local')">Локальный поиск</button>
+                                <button class="pa-outline" type="button" :aria-pressed="searchMode === 'geoapify'" @click="setSearchMode('geoapify')">Через интернет (Geoapify)</button>
+                            </div>
+                        </div>
                     </div>
-                    <button ref="placeButton" class="pa-search-point" type="button" :aria-pressed="pickMode"
-                        @click="pickMode ? cancelPick() : startPointPick()">
-                        <MapPin :size="16" aria-hidden="true" /> Точка на карте
-                    </button>
+                    <div class="pa-place-controls">
+                        <button ref="placeButton" class="pa-search-point" type="button" :aria-pressed="pickMode"
+                            @click="pickMode ? cancelPick() : startPointPick()">
+                            <MapPin :size="16" aria-hidden="true" /> Точка на карте
+                        </button>
+                        <div class="pa-radius" @keydown.esc.stop="closeRadius">
+                            <button ref="radiusToggle" class="pa-outline pa-radius__toggle" type="button" :aria-expanded="radiusOpen"
+                                aria-controls="pa-radius-options" @click="radiusOpen = !radiusOpen">
+                                Радиус {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
+                            </button>
+                            <div v-show="radiusOpen" id="pa-radius-options" class="pa-radius__options">
+                                <label for="pa-radius-number">Радиус анализа:</label>
+                                <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="50" @change="normalizeRadius">
+                                <span class="pa-radius__unit">м</span>
+                                <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50" aria-label="Радиус анализа" @change="normalizeRadius">
+                            </div>
+                        </div>
+                    </div>
                 </div>
+                <p v-if="pickMode" class="pa-pick-hint" role="status">Выберите точку на карте: клик или Enter в текущем центре. Escape — отмена.</p>
                 <div class="pa-api-actions">
                     <section v-if="hasSelection" class="pa-analysis-selection" aria-label="Анализируемое место">
                         <strong>{{ analysisPlaceLabel }}</strong>
@@ -606,8 +672,9 @@ onBeforeUnmount(() => {
             <section class="pa-map-shell" aria-label="Карта анализа">
                 <div class="pa-map-toolbar" role="group" aria-label="Управление картой" @keydown.esc="closeMapControls">
                     <button ref="settingsToggle" class="pa-map-settings-toggle" type="button" aria-label="Вид карты"
-                        :aria-expanded="mapSettingsOpen" aria-controls="pa-map-settings" @click="mapSettingsOpen = !mapSettingsOpen">
-                        <SlidersHorizontal :size="17" aria-hidden="true" />
+                        :aria-expanded="mapSettingsOpen" aria-controls="pa-map-settings" @click="toggleMapSettings">
+                        <MapIcon :size="17" aria-hidden="true" />
+                        <span>Вид карты</span>
                     </button>
                     <div id="pa-map-settings" class="pa-map-settings" :class="{ 'is-open': mapSettingsOpen }">
                         <div class="pa-basemap-control" role="group" aria-label="Подложка карты">
@@ -627,102 +694,102 @@ onBeforeUnmount(() => {
                                 <option v-for="item in mapThemes" :key="item.key" :value="item.key">{{ item.label }}</option>
                             </select>
                         </label>
-                        <small v-if="mapRef?.basemapMode === 'loading'" class="pa-map-basemap-status" role="status">Загрузка подложки…</small>
-                        <small v-else-if="mapRef?.basemapMode === 'satellite'" class="pa-map-basemap-status">
-                            Дата съёмки не указана
-                        </small>
-                        <button ref="layersToggle" class="pa-map-layers-toggle" type="button" aria-label="Слои карты" title="Слои карты"
-                            :aria-expanded="layersOpen" aria-controls="pa-layers-body" @click="layersOpen = !layersOpen">
-                            <Layers :size="16" aria-hidden="true" />
-                            <span>Слои карты</span>
-                            <ChevronDown :size="14" aria-hidden="true" />
-                        </button>
-                        <aside id="pa-layers-body" class="pa-layers" :class="{ 'is-open': layersOpen }" aria-label="Слои карты">
-                            <h2 class="pa-layers__title">Слои карты</h2>
-                            <div v-for="(key, index) in layerOrder" :key="key" class="pa-layer-item" :data-layer-key="key">
-                                <label class="pa-layer-row">
-                                    <input v-if="key === 'objects'" v-model="showObjects" type="checkbox">
-                                    <input v-else-if="key === 'satellite'" v-model="showSatellite" type="checkbox">
-                                    <input v-else-if="key === 'stations'" v-model="showStations" type="checkbox">
-                                    <input v-else v-model="showRadius" type="checkbox">
-                                    <component :is="layerIcons[key]" class="pa-layer-icon" :size="15" aria-hidden="true" />
-                                    <span>{{ layerLabel(key) }}</span>
-                                </label>
-                                <div class="pa-layer-order" role="group" :aria-label="`Порядок слоя «${layerLabel(key)}»`">
-                                    <button
-                                        type="button"
-                                        class="pa-layer-move"
-                                        :disabled="index === 0"
-                                        :aria-label="`Поднять слой «${layerLabel(key)}»`"
-                                        @click="moveLayer(index, -1)"
-                                    ><ChevronUp :size="13" aria-hidden="true" /></button>
-                                    <button
-                                        type="button"
-                                        class="pa-layer-move"
-                                        :disabled="index === layerOrder.length - 1"
-                                        :aria-label="`Опустить слой «${layerLabel(key)}»`"
-                                        @click="moveLayer(index, 1)"
-                                    ><ChevronDown :size="13" aria-hidden="true" /></button>
-                                </div>
-                                <label v-if="key === 'satellite' && showSatellite" class="pa-opacity">
-                                    <span>Непрозрачность:</span>
-                                    <input v-model.number="satelliteOpacity" type="range" min="0" max="1" step="0.05" aria-label="Непрозрачность спутникового слоя" title="0% — слой невидим, 100% — полностью непрозрачен">
-                                    <output>{{ Math.round(satelliteOpacity * 100) }}%</output>
-                                </label>
-                            </div>
-                            <label class="pa-layer-row">
-                                <input v-model="showServiceBoundary" type="checkbox">
-                                <span class="pa-service-boundary-swatch" aria-hidden="true" />
-                                <span>Граница территории анализа</span>
-                            </label>
-                            <div class="pa-layer-row pa-layer-row--static">
-                                <input type="checkbox" checked disabled>
-                                <MapIcon class="pa-layer-icon" :size="15" aria-hidden="true" />
-                                <span>
-                                    Базовая карта
-                                    <small v-if="mapRef?.terrainEnabled" class="pa-layer-sub">При приближении видны здания с приблизительными высотами.</small>
-                                </span>
-                            </div>
-
-                            <section v-if="ndviLegendVisible" class="pa-legend" aria-label="Легенда NDVI">
-                                <h3 class="pa-legend__heading">
-                                    <button class="pa-legend__toggle" type="button" :aria-expanded="ndviLegendOpen"
-                                        aria-controls="pa-ndvi-legend-body" @click="ndviLegendOpen = !ndviLegendOpen">
-                                        <span>Легенда NDVI</span>
-                                        <ChevronDown :size="14" :class="{ 'is-open': ndviLegendOpen }" aria-hidden="true" />
-                                    </button>
-                                </h3>
-                                <div v-show="ndviLegendOpen" id="pa-ndvi-legend-body">
-                                    <div v-for="legendClass in satelliteLegend!.classes" :key="legendClass.label" class="pa-legend__row">
-                                        <span class="pa-legend__swatch" :style="{ background: legendClass.color }" aria-hidden="true" />
-                                        {{ legendClass.label }}
-                                    </div>
-                                    <div class="pa-legend__row">
-                                        <span class="pa-legend__swatch pa-legend__swatch--unknown" aria-hidden="true" />
-                                        {{ satelliteLegend!.unknown.label }}
-                                    </div>
-                                </div>
-                            </section>
-                            <div v-if="activeTab === 'air'" class="pa-legend">
-                                <strong class="pa-legend__title">Условные обозначения</strong>
-                                <div class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> Станция мониторинга</div>
-                                <div class="pa-legend__row"><CircleDashed class="pa-legend__icon" :size="14" aria-hidden="true" /> Радиус анализа ({{ mapRadius }} м)</div>
-                            </div>
-                            <section v-else-if="activeTab !== 'satellite' && shownPoiCategories.length" class="pa-legend" aria-label="Легенда объектов">
-                                <button class="pa-legend__toggle" type="button" :aria-expanded="poiLegendOpen"
-                                    aria-controls="pa-poi-legend-body" @click="poiLegendOpen = !poiLegendOpen">
-                                    Категории POI
-                                    <ChevronDown :size="14" :class="{ 'is-open': poiLegendOpen }" aria-hidden="true" />
-                                </button>
-                                <div v-show="poiLegendOpen" id="pa-poi-legend-body">
-                                    <div v-for="category in shownPoiCategories" :key="category" class="pa-legend__row">
-                                        <component :is="categoryIcons[category]" class="pa-legend__icon" :size="14" :style="{ color: categoryMeta[category].color }" aria-hidden="true" />
-                                        {{ categoryMeta[category].label }}
-                                    </div>
-                                </div>
-                            </section>
-                        </aside>
                     </div>
+                    <small v-if="mapRef?.basemapMode === 'loading'" class="pa-map-basemap-status" role="status">Загрузка подложки…</small>
+                    <small v-else-if="mapRef?.basemapMode === 'satellite'" class="pa-map-basemap-status">
+                        Дата съёмки не указана
+                    </small>
+                    <button ref="layersToggle" class="pa-map-layers-toggle" type="button" aria-label="Слои карты" title="Слои карты"
+                        :aria-expanded="layersOpen" aria-controls="pa-layers-body" @click="toggleLayers">
+                        <Layers :size="16" aria-hidden="true" />
+                        <span>Слои карты</span>
+                        <ChevronDown :size="14" aria-hidden="true" />
+                    </button>
+                    <aside id="pa-layers-body" class="pa-layers" :class="{ 'is-open': layersOpen }" aria-label="Слои карты">
+                        <h2 class="pa-layers__title">Слои карты</h2>
+                        <div v-for="(key, index) in layerOrder" :key="key" class="pa-layer-item" :data-layer-key="key">
+                            <label class="pa-layer-row">
+                                <input v-if="key === 'objects'" v-model="showObjects" type="checkbox">
+                                <input v-else-if="key === 'satellite'" v-model="showSatellite" type="checkbox">
+                                <input v-else-if="key === 'stations'" v-model="showStations" type="checkbox">
+                                <input v-else v-model="showRadius" type="checkbox">
+                                <component :is="layerIcons[key]" class="pa-layer-icon" :size="15" aria-hidden="true" />
+                                <span>{{ layerLabel(key) }}</span>
+                            </label>
+                            <div class="pa-layer-order" role="group" :aria-label="`Порядок слоя «${layerLabel(key)}»`">
+                                <button
+                                    type="button"
+                                    class="pa-layer-move"
+                                    :disabled="index === 0"
+                                    :aria-label="`Поднять слой «${layerLabel(key)}»`"
+                                    @click="moveLayer(index, -1)"
+                                ><ChevronUp :size="13" aria-hidden="true" /></button>
+                                <button
+                                    type="button"
+                                    class="pa-layer-move"
+                                    :disabled="index === layerOrder.length - 1"
+                                    :aria-label="`Опустить слой «${layerLabel(key)}»`"
+                                    @click="moveLayer(index, 1)"
+                                ><ChevronDown :size="13" aria-hidden="true" /></button>
+                            </div>
+                            <label v-if="key === 'satellite' && showSatellite" class="pa-opacity">
+                                <span>Непрозрачность:</span>
+                                <input v-model.number="satelliteOpacity" type="range" min="0" max="1" step="0.05" aria-label="Непрозрачность спутникового слоя" title="0% — слой невидим, 100% — полностью непрозрачен">
+                                <output>{{ Math.round(satelliteOpacity * 100) }}%</output>
+                            </label>
+                        </div>
+                        <label class="pa-layer-row">
+                            <input v-model="showServiceBoundary" type="checkbox">
+                            <span class="pa-service-boundary-swatch" aria-hidden="true" />
+                            <span>Граница территории анализа</span>
+                        </label>
+                        <div class="pa-layer-row pa-layer-row--static">
+                            <input type="checkbox" checked disabled>
+                            <MapIcon class="pa-layer-icon" :size="15" aria-hidden="true" />
+                            <span>
+                                Базовая карта
+                                <small v-if="mapRef?.terrainEnabled" class="pa-layer-sub">При приближении видны здания с приблизительными высотами.</small>
+                            </span>
+                        </div>
+
+                        <section v-if="ndviLegendVisible" class="pa-legend" aria-label="Легенда NDVI">
+                            <h3 class="pa-legend__heading">
+                                <button class="pa-legend__toggle" type="button" :aria-expanded="ndviLegendOpen"
+                                    aria-controls="pa-ndvi-legend-body" @click="ndviLegendOpen = !ndviLegendOpen">
+                                    <span>Легенда NDVI</span>
+                                    <ChevronDown :size="14" :class="{ 'is-open': ndviLegendOpen }" aria-hidden="true" />
+                                </button>
+                            </h3>
+                            <div v-show="ndviLegendOpen" id="pa-ndvi-legend-body">
+                                <div v-for="legendClass in satelliteLegend!.classes" :key="legendClass.label" class="pa-legend__row">
+                                    <span class="pa-legend__swatch" :style="{ background: legendClass.color }" aria-hidden="true" />
+                                    {{ legendClass.label }}
+                                </div>
+                                <div class="pa-legend__row">
+                                    <span class="pa-legend__swatch pa-legend__swatch--unknown" aria-hidden="true" />
+                                    {{ satelliteLegend!.unknown.label }}
+                                </div>
+                            </div>
+                        </section>
+                        <div v-if="activeTab === 'air'" class="pa-legend">
+                            <strong class="pa-legend__title">Условные обозначения</strong>
+                            <div class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> Станция мониторинга</div>
+                            <div class="pa-legend__row"><CircleDashed class="pa-legend__icon" :size="14" aria-hidden="true" /> Радиус анализа ({{ mapRadius }} м)</div>
+                        </div>
+                        <section v-else-if="activeTab !== 'satellite' && shownPoiCategories.length" class="pa-legend" aria-label="Легенда объектов">
+                            <button class="pa-legend__toggle" type="button" :aria-expanded="poiLegendOpen"
+                                aria-controls="pa-poi-legend-body" @click="poiLegendOpen = !poiLegendOpen">
+                                Категории POI
+                                <ChevronDown :size="14" :class="{ 'is-open': poiLegendOpen }" aria-hidden="true" />
+                            </button>
+                            <div v-show="poiLegendOpen" id="pa-poi-legend-body">
+                                <div v-for="category in shownPoiCategories" :key="category" class="pa-legend__row">
+                                    <component :is="categoryIcons[category]" class="pa-legend__icon" :size="14" :style="{ color: categoryMeta[category].color }" aria-hidden="true" />
+                                    {{ categoryMeta[category].label }}
+                                </div>
+                            </div>
+                        </section>
+                    </aside>
                     <div class="pa-map-zoom" role="group" aria-label="Масштаб карты">
                         <button type="button" aria-label="Приблизить карту" :disabled="!mapRef?.canZoomIn" @click="mapRef?.zoomMap(1)">
                             <Plus :size="17" aria-hidden="true" />

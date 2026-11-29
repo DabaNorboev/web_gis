@@ -1,3 +1,4 @@
+import { switchAddressMode } from './support/geocoding.mjs'
 import {test,expect} from '@playwright/test'
 import {responseFor} from '../frontend/fixtures/place-analysis.mjs'
 import {pointReference} from '../frontend/fixtures/point-address-reference.mjs'
@@ -21,7 +22,7 @@ async function setup(page,partial=false){
 async function pick(page){await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Выбранная точка'})).toBeVisible()}
 test('pending card stays above markers; selected marker stays at its geographic screen anchor; explicit reverse belongs to search',async({page})=>{
  await setup(page)
- await page.getByRole('button',{name:'Поиск: локальный',exact:true}).click()
+ await switchAddressMode(page)
  await expect(page.getByRole('button',{name:'Найти адрес поблизости',exact:true})).toBeVisible()
  await expect(page.locator('.pa-header__controls .pa-place-button')).toHaveCount(0)
  await expect(page.locator('.pa-sidebar-search').getByRole('button', { name: 'Точка на карте' })).toBeVisible()
@@ -56,38 +57,39 @@ test('overview shows real counts and independent states; refresh and details are
  expect(calls.length).toBe(old+1)
 })
 
-test('map tools are grouped on desktop and open beside zoom on phones', async ({ page }) => {
+test('map appearance and layers open separately while zoom stays available', async ({ page }) => {
+    const mobile = page.viewportSize().width <= 820
+    await page.setViewportSize(mobile ? { width: 320, height: 500 } : { width: 1440, height: 900 })
     await page.goto('/analysis')
     const toolbar = page.getByRole('group', { name: 'Управление картой' })
-    const surface = page.locator('.pa-map')
+    const appearance = toolbar.getByRole('button', { name: 'Вид карты' })
+    const layersToggle = toolbar.getByRole('button', { name: 'Слои карты' })
     const theme = toolbar.getByLabel('Тема подложки карты')
-    const mobileToggle = toolbar.getByRole('button', { name: 'Вид карты' })
     const layers = page.locator('#pa-layers-body')
+
+    await expect(theme).toBeHidden()
     await expect(layers).toBeHidden()
-    if (await mobileToggle.isVisible()) {
-        await expect(theme).toBeHidden()
-        await mobileToggle.press('Enter')
-        await expect(layers).toBeVisible()
-        const menu = await page.locator('#pa-map-settings').boundingBox()
-        const toggle = await mobileToggle.boundingBox()
-        expect(menu.x).toBeGreaterThanOrEqual(0)
-        expect(menu.x + menu.width).toBeLessThanOrEqual(toggle.x)
-    } else {
-        const bar = await toolbar.boundingBox()
-        const map = await surface.boundingBox()
-        expect(bar.y + bar.height).toBeLessThanOrEqual(map.y)
-        await toolbar.getByRole('button', { name: 'Слои карты' }).press('Enter')
-        await expect(layers).toBeVisible()
-        await layers.getByRole('checkbox', { name: 'Объекты (POI)' }).press('Escape')
-        await expect(layers).toBeHidden()
-    }
+    await appearance.press('Enter')
+    await expect(theme).toBeVisible()
+    await expect(layers).toBeHidden()
+    const menu = await page.locator('#pa-map-settings').boundingBox()
+    const toggle = await appearance.boundingBox()
+    expect(menu.x).toBeGreaterThanOrEqual(0)
+    if (mobile) expect(menu.x + menu.width).toBeLessThanOrEqual(toggle.x)
+    else expect(menu.y).toBeGreaterThanOrEqual(toggle.y + toggle.height)
     await theme.selectOption('dark')
     await expect(page.locator('.pa-map-host')).toHaveAttribute('data-map-theme', 'dark')
-    if (await mobileToggle.isVisible()) {
-        await toolbar.getByRole('button', { name: '2D' }).press('Escape')
-        await expect(theme).toBeHidden()
-        await expect(mobileToggle).toBeFocused()
-    }
+    await toolbar.getByRole('button', { name: '2D' }).press('Escape')
+    await expect(theme).toBeHidden()
+    await expect(appearance).toBeFocused()
+
+    await layersToggle.press('Enter')
+    await expect(layers).toBeVisible()
+    await expect(theme).toBeHidden()
+    await layers.getByRole('checkbox', { name: 'Объекты (POI)' }).press('Escape')
+    await expect(layers).toBeHidden()
+    await expect(layersToggle).toBeFocused()
+
     const zoom = () => page.evaluate(() => window.__smokeMapIn('.pa-map').getZoom())
     const initialZoom = await zoom()
     await toolbar.getByRole('button', { name: 'Приблизить карту' }).press('Enter')
@@ -95,7 +97,7 @@ test('map tools are grouped on desktop and open beside zoom on phones', async ({
     await toolbar.getByRole('button', { name: 'Отдалить карту' }).press('Enter')
     await expect.poll(zoom).toBeCloseTo(initialZoom, 2)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    if (!(await mobileToggle.isVisible())) {
+    if (!mobile) {
         await page.setViewportSize({ width: 821, height: 560 })
         const bar = await toolbar.boundingBox()
         const zoomOut = await toolbar.getByRole('button', { name: 'Отдалить карту' }).boundingBox()

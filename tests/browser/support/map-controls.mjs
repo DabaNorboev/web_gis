@@ -6,7 +6,6 @@ export async function openMapSettings(page) {
 }
 
 export async function openMapLayers(page) {
-    await openMapSettings(page)
     const toggle = page.locator('.pa-map-layers-toggle')
     if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') {
         await toggle.click()

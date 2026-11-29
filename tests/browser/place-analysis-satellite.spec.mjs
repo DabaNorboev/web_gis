@@ -228,6 +228,7 @@ test('an open date comparison refreshes for the new analysis radius', async ({ p
     await expect(table.getByRole('cell', { name: '0,31', exact: true })).toBeVisible()
 
     options.holdDate = '2024-08-15'
+    await page.getByRole('button', { name: 'Радиус 500 м', exact: true }).click()
     const radius = page.getByRole('spinbutton', { name: 'Радиус анализа:', exact: true })
     await radius.fill('1000')
     await radius.press('Tab')
@@ -568,8 +569,7 @@ test('satellite controls have one owner and NDVI legend preserves manual state a
     await legend.focus(); await page.keyboard.press('Enter')
     await expect(body).toBeVisible()
     // The panel itself remains collapsible even when its contents need scrolling.
-    const mobileToggle = page.locator('.pa-map-settings-toggle')
-    const panelToggle = await mobileToggle.isVisible() ? mobileToggle : page.locator('.pa-map-layers-toggle')
+    const panelToggle = page.locator('.pa-map-layers-toggle')
     await panelToggle.focus(); await page.keyboard.press('Enter')
     await expect(panelToggle).toHaveAttribute('aria-expanded', 'false')
     await expect(legend).toBeHidden()

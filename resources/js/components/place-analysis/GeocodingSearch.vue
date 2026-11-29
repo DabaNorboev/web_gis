@@ -50,6 +50,10 @@ function choose(index: number) {
     geo.choose(c); opened.value = false
     void nextTick(() => (confirmButton.value ?? pointButton.value ?? queryInput.value)?.focus())
 }
+function searchAddress() {
+    opened.value = true
+    geo.search()
+}
 function key(event: KeyboardEvent) {
     if (event.key === 'Escape') { opened.value = false; geo.resetDraft(); active.value = -1; return }
     if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
@@ -63,7 +67,7 @@ function key(event: KeyboardEvent) {
     if (event.key === 'Enter') {
         event.preventDefault()
         if (hasActiveCandidate.value) choose(active.value)
-        else { opened.value = true; geo.search() }
+        else searchAddress()
     }
 }
 function cancelPreview() {
@@ -75,12 +79,11 @@ function pointInstead() { if (preview.value?.point) { const p = preview.value.po
 watch(absoluteExpired, value => { if (value) emit('retired') })
 const needsReconfirm = computed(() => expired.value || props.selectionError === 'SELECTION_EXPIRED')
 watch(needsReconfirm, value => emit('authorizationExpired', value))
-defineExpose({ clearSelection: geo.clearSelection, clearDraft: geo.resetDraft })
+defineExpose({ clearSelection: geo.clearSelection, clearDraft: geo.resetDraft, focusInput: () => queryInput.value?.focus(), searchAddress })
 </script>
 <template>
     <div class="pa-geocoding" data-geocoding @keydown.esc="cancelPreview">
-        <p v-if="enabled !== false" id="pa-geocoding-text-notice" class="pa-note">Поиск через интернет (API Geoapify). Текст запроса передаётся сервису.</p>
-        <form v-if="enabled !== false" class="pa-search" role="search" @submit.prevent="opened = true; geo.search()" @focusout="event => { if (!event.relatedTarget || !(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) opened = false }">
+        <form v-if="enabled !== false" class="pa-search" role="search" @submit.prevent="searchAddress" @focusout="event => { if (!event.relatedTarget || !(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) opened = false }">
             <input id="pa-geocoding-query" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" placeholder="Поиск адреса в Красноярске"
                 aria-label="Поиск адреса" aria-describedby="pa-geocoding-text-notice" aria-autocomplete="list" aria-controls="pa-geocoding-options" :aria-expanded="opened && !!candidates.length"
                 :aria-activedescendant="hasActiveCandidate ? `pa-geocoding-${active}` : undefined" @keydown="key" @focus="opened = true">
@@ -94,6 +97,7 @@ defineExpose({ clearSelection: geo.clearSelection, clearDraft: geo.resetDraft })
                 </div>
             </div>
         </form>
+        <p v-if="enabled !== false" id="pa-geocoding-text-notice" class="pa-note">Поиск через интернет (API Geoapify). Текст запроса передаётся сервису.</p>
         <p v-if="phase === 'loading' || phase === 'debouncing'" class="pa-note" role="status">Поиск…</p>
         <div v-if="emptyAddressSearch" class="pa-search-feedback">
             <p class="pa-note" role="status">{{ message }}</p>

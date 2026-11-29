@@ -32,6 +32,12 @@ export async function fixtures(page, { candidateOverrides = {}, lookupError, con
     })
     return { calls, requests, c, get selected() { return current } }
 }
+export async function switchAddressMode(page) {
+    await page.getByRole('button', { name: 'Режим поиска', exact: true }).click()
+    const options = page.getByRole('group', { name: 'Поиск адреса', exact: true })
+    await options.getByRole('button', { pressed: false }).click()
+}
+
 export async function point(page) {
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).click()
     await page.keyboard.press('Enter')

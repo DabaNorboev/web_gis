@@ -1,3 +1,4 @@
+import { switchAddressMode } from './support/geocoding.mjs'
 import { openMapLayers } from './support/map-controls.mjs'
 import { fixtures as geocodingFixtures, preview as geocodingPreview } from './support/geocoding.mjs'
 import { test, expect } from '@playwright/test'
@@ -152,8 +153,21 @@ test('date change reloads only satellite; late replies are discarded and radius 
     await expect(card(page, 'air').getByRole('status')).toHaveText('Данные недоступны')
     await expect(card(page, 'satellite').getByRole('status')).toHaveText('Наблюдение готово')
     expect(calls).toHaveLength(4)
-    await page.getByRole('spinbutton', { name: 'Радиус анализа:' }).fill('1000')
-    await page.getByRole('spinbutton', { name: 'Радиус анализа:' }).press('Tab')
+    const radius = page.getByRole('spinbutton', { name: 'Радиус анализа:' })
+    await expect(radius).toBeHidden()
+    await page.getByRole('button', { name: 'Радиус 500 м', exact: true }).press('Enter')
+    await page.keyboard.press('Tab')
+    await expect(radius).toBeFocused()
+    await radius.fill('1000')
+    await radius.press('Tab')
+    const slider = page.getByRole('slider', { name: 'Радиус анализа', exact: true })
+    await expect(slider).toBeFocused()
+    const controls = await page.locator('#pa-radius-options').boundingBox()
+    expect(controls.x).toBeGreaterThanOrEqual(0)
+    expect(controls.x + controls.width).toBeLessThanOrEqual(page.viewportSize().width)
+    await slider.press('Escape')
+    await expect(radius).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Радиус 1000 м', exact: true })).toBeFocused()
     const applyRadius = page.getByRole('button', { name: 'Пересчитать для 1000 м', exact: true })
     await expect(applyRadius).toBeVisible()
     const context = page.getByRole('region', { name: 'Анализируемое место' })
@@ -273,7 +287,7 @@ test('exact address and keyboard station choice show zero and two distinct gaps'
         return route.fulfill({ json: response })
     })
     await page.goto('/analysis')
-    await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click()
+    await switchAddressMode(page)
     await geocodingPreview(page)
     await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
     await expect.poll(() => calls.length).toBe(3)
@@ -438,8 +452,7 @@ test('only an explicit station choice fits the circle and docking keeps the load
     await expect(page.locator('.pa-map-station')).toHaveCount(0)
     await toggleStations.check()
     await expect(page.locator('.pa-map-station')).toHaveCount(2)
-    const mobileControls = page.locator('.pa-map-settings-toggle')
-    if (await mobileControls.isVisible()) await mobileControls.click()
+    await page.getByRole('button', { name: 'Слои карты', exact: true }).click()
     expect(await camera()).toEqual(initialCamera)
 
     await airTab(page).click()

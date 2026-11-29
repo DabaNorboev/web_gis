@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { fixtures, point } from './support/geocoding.mjs'
+import { switchAddressMode, fixtures, point } from './support/geocoding.mjs'
 import { candidate, envelope } from '../frontend/fixtures/geocoding.mjs'
 
 for (const reason of ['NO_RESULTS', 'OUTSIDE_SCOPE', 'NO_NEARBY_RESULTS']) {
@@ -9,7 +9,7 @@ for (const reason of ['NO_RESULTS', 'OUTSIDE_SCOPE', 'NO_NEARBY_RESULTS']) {
             const r = route.request().postDataJSON()
             return route.fulfill({ json: envelope(r, { status: 'EMPTY', reason, point: { lon: r.lon, lat: r.lat }, candidates: [] }, null, 'NONE') })
         })
-        await page.goto('/'); await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click(); await point(page)
+        await page.goto('/'); await switchAddressMode(page); await point(page)
         await expect.poll(() => f.requests.length).toBe(3)
         const reverse = page.getByRole('button', { name: 'Найти адрес поблизости', exact: true })
         await expect(reverse).toHaveAccessibleDescription('Координаты передаются Geoapify')
@@ -21,7 +21,7 @@ for (const reason of ['NO_RESULTS', 'OUTSIDE_SCOPE', 'NO_NEARBY_RESULTS']) {
     })
 }
 test('confirm failure preserves the point without exposing private error bodies', async ({ page }) => {
-    const f = await fixtures(page, { confirmError: 'INVALID_SELECTION' }); await page.goto('/'); await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click(); await point(page)
+    const f = await fixtures(page, { confirmError: 'INVALID_SELECTION' }); await page.goto('/'); await switchAddressMode(page); await point(page)
     await page.getByRole('button', { name: 'Найти адрес поблизости', exact: true }).click()
     await page.getByRole('listbox').getByRole('option').first().click()
     await page.getByRole('button', { name: 'Анализировать по этому адресу', exact: true }).click()
@@ -33,7 +33,7 @@ test('confirm failure preserves the point without exposing private error bodies'
 test('late reverse for the previous point cannot show an old address or move the new point', async ({ page }) => {
     const f = await fixtures(page); let stale
     await page.route('**/api/v1/geocoding/reverse', route => { stale = route })
-    await page.goto('/'); await page.getByRole('button', { name: 'Поиск: локальный', exact: true }).click(); await point(page)
+    await page.goto('/'); await switchAddressMode(page); await point(page)
     await page.getByRole('button', { name: 'Найти адрес поблизости', exact: true }).click()
     await expect.poll(() => !!stale).toBe(true)
     await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [1, 1] }))
