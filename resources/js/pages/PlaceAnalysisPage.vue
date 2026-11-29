@@ -52,6 +52,7 @@ function analysisPreference(key: string, fallback: boolean) {
 
 const vegetationEnabled = analysisPreference('placelens:vegetation:v1', false)
 const radiusComparisonEnabled = analysisPreference('placelens:radius-comparison:v1', false)
+const placeSummaryEnabled = analysisPreference('placelens:place-summary:v1', true)
 const analysis = usePlaceAnalysis({ satelliteEnabled: vegetationEnabled.value })
 const sheet = useAnalysisSheet()
 const { mobile, position: sheetPosition, dragHeight: sheetDragHeight } = sheet
@@ -916,6 +917,10 @@ onBeforeUnmount(() => {
                 <section v-show="settingsOpen" id="pa-preferences" class="pa-preferences" aria-label="Дополнительные данные">
                     <h2>Обзор места</h2>
                     <label class="pa-layer-row">
+                        <input v-model="placeSummaryEnabled" type="checkbox">
+                        <span>Кратко о месте</span>
+                    </label>
+                    <label class="pa-layer-row">
                         <input v-model="radiusComparisonEnabled" type="checkbox">
                         <span>Сравнивать с предыдущим радиусом</span>
                     </label>
@@ -996,7 +1001,7 @@ onBeforeUnmount(() => {
                                 :in-view-poi-ids="mapRef?.mapReady ? mapRef.visiblePoiIds : null"
                                 :map-objects-visible="someMapCategoriesVisible" :available-categories="availablePoiCategories"
                                 :satellite-scope="satelliteScope" :applied-radius="appliedRadius" :can-load="!!analysis.input.value"
-                                :radius-comparison="radiusComparison"
+                                :place-summary-enabled="placeSummaryEnabled" :radius-comparison="radiusComparison"
                                 :radius-highlighted="highlightRadiusChanges" @toggle-radius-highlight="toggleRadiusChanges"
                                 :vegetation-enabled="vegetationEnabled" :satellite-stale-radius="satelliteStaleRadius"
                                 :satellite-needs-radius="satelliteNeedsRadius" :can-load-satellite="!geocodingAuthorizationExpired" :date="realDate" :satellite-mode="satelliteMode" :satellite-catalog="satelliteCatalog"
@@ -1004,7 +1009,7 @@ onBeforeUnmount(() => {
                                 :offscreen-air-hour="showAirHour ? null : explicitHour" :default-air-hour="defaultHour" @clear-air-hour="clearPickedHour()"
                                 @load="loadBlock" @open="openAnalysisTab" @poi="selectPoi" @highlight-poi="highlightPoi" @category="selectCategory" @toggle-category="togglePoiCategory"
                                 @date="chooseSatelliteDate" @satellite-mode="satelliteMode = $event" @satellite-scope="satelliteScope = $event"
-                                @station="selectStation" @vegetation-settings="openVegetationSettings">
+                                @station="selectStation" @summary-station="selectStationFromMap" @vegetation-settings="openVegetationSettings">
                                 <template #air-history>
                                     <div ref="inlineAirHistory"></div>
                                 </template>

@@ -1540,6 +1540,32 @@
 }
 .pa-search-point[aria-pressed="true"] { background: var(--pa-accent); color: #fff; }
 
+.pa-place-brief {
+    margin-bottom: 12px;
+    padding: 0 10px;
+    border: 1px solid var(--pa-border);
+    border-radius: 8px;
+    background: #f4f7f3;
+}
+.pa-place-brief summary {
+    padding: 9px 2px;
+    color: var(--pa-accent);
+    font-weight: 650;
+    cursor: pointer;
+}
+.pa-place-brief button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 2px;
+    border-top: 1px solid var(--pa-border);
+    color: var(--pa-ink);
+    text-align: left;
+}
+.pa-place-brief button svg { flex: none; color: var(--pa-accent); }
+.pa-place-brief button svg:last-child { margin-inline-start: auto; }
 .pa-radius-comparison {
     position: relative;
     z-index: 2;

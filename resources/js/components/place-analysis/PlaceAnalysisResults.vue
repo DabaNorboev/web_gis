@@ -20,6 +20,7 @@ const props = defineProps<{
     canLoad: boolean
     canLoadSatellite: boolean
     vegetationEnabled: boolean
+    placeSummaryEnabled: boolean
     radiusComparison: RadiusComparison | null
     radiusHighlighted: boolean
     satelliteStaleRadius: number | null
@@ -46,7 +47,7 @@ const emit = defineEmits<{
     open: [key: AnalysisBlockKey]; load: [key: AnalysisBlockKey]; category: [key: PoiCategory | 'all']; 'toggle-category': [key: PoiCategory]; poi: [id: string]
     'highlight-poi': [id: string | null, origin: 'pointer' | 'focus']; date: [value: string]; 'satellite-mode': [value: SatelliteMode]; 'satellite-scope': [value: 'territory' | 'circle']
     station: [id: string]; 'clear-air-hour': []; 'vegetation-settings': []
-    'toggle-radius-highlight': []
+    'summary-station': [id: string]; 'toggle-radius-highlight': []
 }>()
 const airHeading = ref<HTMLHeadingElement | null>(null)
 const categorySettingsOpen = ref(false)
@@ -81,6 +82,10 @@ const visibleCategories = computed(() => props.category === 'all'
     ? props.enabledCategories
     : props.enabledCategories.filter(category => category === props.category))
 const mappedIds = computed(() => new Set(props.mappedPois.map(item => item.id)))
+const summaryPois = computed(() => poi.value?.status === 'READY' && props.blocks.poi.phase === 'ready'
+    ? poi.value.data.items.filter(item => mappedIds.value.has(item.id)) : [])
+const nearestStop = computed(() => summaryPois.value.find(item => item.category === 'official_stop'))
+const parkInRadius = computed(() => summaryPois.value.find(item => item.category === 'park' && item.geometry.type !== 'Point'))
 const changedCategories = computed(() => props.radiusComparison?.categories.filter(row => row.added.length || row.removed.length) ?? [])
 const hiddenOnMap = computed(() => props.items.filter(item => !mappedIds.value.has(item.id)).length)
 const offscreenOnMap = computed(() => {
@@ -350,6 +355,22 @@ function reloadAirSummary() {
             </template>
         </template>
     </div>
+    <details v-if="tab === 'overview' && placeSummaryEnabled && (nearestStop || parkInRadius || nearestStation)"
+        class="pa-place-brief">
+        <summary>Кратко о месте</summary>
+        <button v-if="nearestStop" type="button" @click="emit('poi', nearestStop.id)">
+            <BusFront :size="16" aria-hidden="true" /> Ближайшая остановка · {{ distanceFormat.format(nearestStop.distance_m) }} м по прямой
+            <ChevronRight :size="15" aria-hidden="true" />
+        </button>
+        <button v-if="parkInRadius" type="button" @click="emit('poi', parkInRadius.id)">
+            <Trees :size="16" aria-hidden="true" /> Парк в круге · {{ poiName(parkInRadius) }}
+            <ChevronRight :size="15" aria-hidden="true" />
+        </button>
+        <button v-if="nearestStation && nearestStation.distance_m !== null" type="button" @click="emit('summary-station', nearestStation.id)">
+            <RadioTower :size="16" aria-hidden="true" /> Ближайшая станция · {{ airStationDistanceLabel(nearestStation.distance_m, true) }}
+            <ChevronRight :size="15" aria-hidden="true" />
+        </button>
+    </details>
     <article v-for="key in keys" :key="key" class="pa-card pa-card--analysis" :class="[`is-${tone(key)}`, { 'is-navigable': tab === 'overview' }]" :data-analysis-block="key" :aria-busy="blocks[key].phase === 'loading'">
         <div class="pa-card__head">
             <span class="pa-card__glyph" :class="{ 'pa-card__glyph--sat': key === 'satellite', 'pa-card__glyph--air': key === 'air' }"><component :is="cardIcons[key]" :size="20" aria-hidden="true" /></span>
