@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
-import { openMapLayers, showAnalysisSheet } from './support/map-controls.mjs'
+import { openMapLayers, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 
 const card = (page, key) => page.locator(`[data-analysis-block="${key}"]`)
 const status = (page, key) => card(page, key).getByRole('status')
@@ -186,4 +186,98 @@ test('one slider gesture commits one POI request after release', async ({ page: 
     } finally {
         if (phone) await page.close()
     }
+})
+
+test('radius comparison uses successful radii and highlights added and removed objects only on request', async ({ page }) => {
+    if (page.viewportSize().width === 320) await page.setViewportSize({ width: 320, height: 500 })
+    const calls = []
+    let held, holdFirst800 = true
+    await page.route('**/api/v1/place-analysis', route => {
+        const input = route.request().postDataJSON()
+        calls.push(input)
+        if (holdFirst800 && input.radius_m === 800 && input.blocks[0] === 'poi') {
+            held = route
+            holdFirst800 = false
+            return
+        }
+        return fulfill(route, input)
+    })
+
+    function fulfill(route, input) {
+        const response = responseFor(input, { poi: 'READY', air: 'READY' })
+        const poi = response.blocks.poi
+        if (poi) {
+            const pharmacy = poi.data.items[0]
+            const stop = { ...pharmacy, category: 'official_stop', id: 'official-stop:1', name: 'Тестовая остановка' }
+            const hasPharmacy = input.radius_m >= 800
+            const pharmacyDataset = input.radius_m === 900 ? 4 : 1
+            poi.data.items = hasPharmacy ? [stop, { ...pharmacy, dataset_import_id: pharmacyDataset }] : [stop]
+            poi.data.dataset_by_category = { grocery: 2, pharmacy: pharmacyDataset, official_stop: 1, park: 3 }
+            poi.availability_by_category = Object.fromEntries(Object.keys(poi.data.dataset_by_category)
+                .map(category => [category, { status: 'READY', code: null, message: 'Synthetic' }]))
+            poi.data.official_stop_summary = { found_count: 1, source_without_coordinates: 0 }
+            poi.data.counts_by_category.official_stop = 1
+            poi.data.counts_by_category.pharmacy = hasPharmacy ? 1 : 0
+            poi.data.count = poi.data.items.length
+        }
+        return route.fulfill({ json: response })
+    }
+
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Настройки' }).click()
+    const enabled = page.getByRole('checkbox', { name: 'Сравнивать с предыдущим радиусом' })
+    await expect(enabled).not.toBeChecked()
+    await enabled.check()
+    await enabled.press('Escape')
+    await choosePoint(page)
+    const comparison = page.getByRole('region', { name: 'Сравнение радиусов' })
+    await expect(comparison).toHaveCount(0)
+    await enterRadius(page, 500, 800, () => {})
+    await expect.poll(() => !!held).toBe(true)
+    await expect(comparison).toHaveCount(0)
+    await enterRadius(page, 800, 650, () => {})
+    await expect(comparison).toContainText('500 → 650 м')
+    await expect(comparison).toContainText('Состав объектов сохранился')
+    await fulfill(held, held.request().postDataJSON()).catch(() => {})
+    await expect(comparison).toContainText('500 → 650 м')
+
+    const markers = page.locator('.pa-radius-change-marker')
+    const previous = () => page.evaluate(() =>
+        window.__smokeMapIn('.pa-map').getSource('pa-previous-radius').serialize().data.type)
+    await enterRadius(page, 650, 800, () => {})
+    await expect(comparison).toContainText('650 → 800 м')
+    await expect(comparison).toContainText(/Аптеки\s*\+1/)
+    await expect(markers).toHaveCount(0)
+    await expect.poll(previous).toBe('FeatureCollection')
+    await comparison.getByRole('button', { name: 'Показать изменения на карте' }).click()
+    await expect(markers.locator('span')).toHaveText('+')
+    await expect.poll(previous).toBe('Feature')
+
+    await enterRadius(page, 800, 650, () => {})
+    await expect(comparison).toContainText('800 → 650 м')
+    await expect(comparison).toContainText(/Аптеки\s*−1/)
+    await expect(markers).toHaveCount(0)
+    await comparison.getByRole('button', { name: 'Показать изменения на карте' }).click()
+    await expect(markers.locator('span')).toHaveText('−')
+    await expect(page.locator('.pa-map-marker[data-poi-id="osm:node:1"]')).toHaveCount(0)
+    expect(calls.filter(call => call.blocks[0] === 'air')).toHaveLength(1)
+
+    await enterRadius(page, 650, 900, () => {})
+    await expect(comparison).toContainText('650 → 900 м')
+    await expect(comparison).toContainText('Для части категорий сравнение недоступно')
+    await expect(comparison).not.toContainText('Аптеки')
+    await expect(markers).toHaveCount(0)
+    await startPointSelection(page)
+    await page.locator('.pa-map').press('Enter')
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
+    await expect(status(page, 'poi')).toHaveText('Готово')
+    await expect(comparison).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Настройки' }).click()
+    await enabled.uncheck()
+    await expect(comparison).toHaveCount(0)
+    await expect.poll(previous).toBe('FeatureCollection')
+    await page.reload()
+    await page.getByRole('button', { name: 'Настройки' }).click()
+    await expect(enabled).not.toBeChecked()
 })

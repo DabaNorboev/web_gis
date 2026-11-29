@@ -53,7 +53,13 @@ export interface AnalysisPoi {
     access: string | null; source: string; dataset_import_id: number | null
     observed_at: string | null; source_updated_at: string | null
 }
-export interface PoiData { official_stop_summary?: { found_count: number | null; source_without_coordinates: number | null; excluded_outside_scope?: number }; items: AnalysisPoi[]; count: number | null; counts_by_category: PoiCategories<number | null> }
+export interface PoiData {
+    official_stop_summary?: { found_count: number | null; source_without_coordinates: number | null; excluded_outside_scope?: number }
+    items: AnalysisPoi[]
+    count: number | null
+    counts_by_category: PoiCategories<number | null>
+    dataset_by_category?: PoiCategories<number | null>
+}
 export interface SatelliteScene {
     scene_id: string; product_uri: string; tile: string; platform: string; baseline: string; datatake: string
     acquired_at_catalog: string; acquired_at_granule: string

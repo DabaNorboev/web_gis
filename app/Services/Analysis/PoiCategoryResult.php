@@ -12,15 +12,16 @@ final readonly class PoiCategoryResult
         public array $items,
         public ?int $count,
         public ?array $officialStopSummary = null,
+        public ?int $datasetImportId = null,
     ) {}
 
-    public static function ready(array $coverage, array $completeness, array $items, ?array $officialStopSummary = null): self
+    public static function ready(array $coverage, array $completeness, array $items, ?array $officialStopSummary = null, ?int $datasetImportId = null): self
     {
         $count = $coverage['status'] === 'COVERED' && $completeness['status'] !== 'PARTIAL'
             ? count($items)
             : null;
 
-        return new self('READY', null, $coverage, $completeness, $items, $count, $officialStopSummary);
+        return new self('READY', null, $coverage, $completeness, $items, $count, $officialStopSummary, $datasetImportId);
     }
 
     public static function unavailable(string $code, string $reason): self

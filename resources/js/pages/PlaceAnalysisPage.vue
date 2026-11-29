@@ -31,15 +31,27 @@ import type {
     AnalysisBlockKey, PlaceAnalysisInput, PlaceAnalysisResponse, SatelliteData, SatelliteRasterSource,
 } from '@/types/placeAnalysis'
 import { satelliteLayerLabel } from '@/utils/satellite'
+import { compareRadii } from '@/utils/radiusComparison'
 import '../../css/place-analysis.css'
 
 const searchMode = ref<'local' | 'geoapify'>('local')
 const searchQuery = ref('')
 const searchModeOpen = ref(false)
 const searchModeToggle = useTemplateRef<HTMLButtonElement>('searchModeToggle')
-const vegetationStorageKey = 'placelens:vegetation:v1'
-const vegetationEnabled = ref(false)
-try { vegetationEnabled.value = window.localStorage.getItem(vegetationStorageKey) === 'true' } catch { /* Storage may be blocked. */ }
+function analysisPreference(key: string, fallback: boolean) {
+    const value = ref(fallback)
+    try {
+        const stored = window.localStorage.getItem(key)
+        if (stored === 'true' || stored === 'false') value.value = stored === 'true'
+    } catch { /* Storage may be blocked. */ }
+    watch(value, enabled => {
+        try { window.localStorage.setItem(key, String(enabled)) } catch { /* Keep the preference for this page. */ }
+    }, { flush: 'sync' })
+    return value
+}
+
+const vegetationEnabled = analysisPreference('placelens:vegetation:v1', false)
+const radiusComparisonEnabled = analysisPreference('placelens:radius-comparison:v1', false)
 const analysis = usePlaceAnalysis({ satelliteEnabled: vegetationEnabled.value })
 const sheet = useAnalysisSheet()
 const { mobile, position: sheetPosition, dragHeight: sheetDragHeight } = sheet
@@ -60,7 +72,6 @@ function closePreferences() {
 
 function setVegetationEnabled(enabled: boolean) {
     vegetationEnabled.value = enabled
-    try { window.localStorage.setItem(vegetationStorageKey, String(enabled)) } catch { /* Keep the preference for this page. */ }
     analysis.setSatelliteEnabled(enabled)
     satelliteNeedsRadius.value = false
     if (enabled) {
@@ -481,6 +492,45 @@ function moveLayer(index: number, direction: -1 | 1) {
     next.splice(target, 0, item)
     layerOrder.value = vegetationEnabled.value ? next : [...next, 'satellite']
 }
+const lastPoiRadius = shallowRef<PlaceAnalysisResponse | null>(null)
+const previousPoiRadius = shallowRef<PlaceAnalysisResponse | null>(null)
+const highlightRadiusChanges = ref(false)
+
+function resetRadiusComparison() {
+    lastPoiRadius.value = null
+    previousPoiRadius.value = null
+    highlightRadiusChanges.value = false
+}
+
+function rememberPoiRadius(response: PlaceAnalysisResponse | null) {
+    if (!radiusComparisonEnabled.value || response?.blocks.poi?.status !== 'READY' || response.radius_m !== appliedRadius.value) return
+    if (lastPoiRadius.value?.radius_m !== response.radius_m) previousPoiRadius.value = lastPoiRadius.value
+    lastPoiRadius.value = response
+}
+
+watch(() => analysis.blocks.poi.response, rememberPoiRadius, { flush: 'sync' })
+watch(radiusComparisonEnabled, enabled => {
+    resetRadiusComparison()
+    if (enabled && analysis.blocks.poi.phase === 'ready') rememberPoiRadius(analysis.blocks.poi.response)
+}, { flush: 'sync' })
+watch([appliedRadius, activeTab, replacingSelection], () => { highlightRadiusChanges.value = false }, { flush: 'sync' })
+
+const radiusComparison = computed(() => radiusComparisonEnabled.value && analysis.blocks.poi.phase === 'ready'
+    && previousPoiRadius.value && lastPoiRadius.value ? compareRadii(previousPoiRadius.value, lastPoiRadius.value) : null)
+const radiusMapChanges = computed(() => {
+    if (!highlightRadiusChanges.value || !radiusComparison.value) return null
+    return { previous: radiusComparison.value.previous,
+        categories: radiusComparison.value.categories.filter(row =>
+            shownPoiCategories.value.includes(row.category) && visibleMapCategories.value.includes(row.category)) }
+})
+
+function toggleRadiusChanges() {
+    highlightRadiusChanges.value = !highlightRadiusChanges.value
+    if (!highlightRadiusChanges.value) return
+    if (mobile.value && sheetPosition.value === 'full') sheetPosition.value = 'half'
+    void nextTick(() => mapRef.value?.fitRadiusComparison())
+}
+
 watch(realMapPois, () => { selectedPoiId.value = null })
 watch([activeTab, listedPois, mapPois], () => {
     pointerPoi.value = null
@@ -492,6 +542,7 @@ watch(() => analysis.blocks.satellite.response, response => {
     if (response?.radius_m === appliedRadius.value) satelliteNeedsRadius.value = false
 })
 watch(place, () => {
+    resetRadiusComparison()
     displayedGeometry.value = null; satelliteCatalog.value = null; selectedStationId.value = null
     stationContext.value = null
     pickedHour.value = null
@@ -504,7 +555,7 @@ watch(airData, data => {
     }
 }, { flush: 'sync' })
 watch(() => Object.values(analysis.blocks).some(block => block.error?.code === 'ADDRESS_POINT_CHANGED'), changed => {
-    if (changed) displayedGeometry.value = null
+    if (changed) { displayedGeometry.value = null; resetRadiusComparison() }
 }, { flush: 'sync' })
 watch([place, realDate, hasSelection], syncInput, { deep: true, flush: 'sync' })
 const mapSatelliteMode = computed<SatelliteMode>(() => satelliteMode.value)
@@ -863,6 +914,11 @@ onBeforeUnmount(() => {
                     <Settings :size="18" aria-hidden="true" /><span>Настройки</span>
                 </button>
                 <section v-show="settingsOpen" id="pa-preferences" class="pa-preferences" aria-label="Дополнительные данные">
+                    <h2>Обзор места</h2>
+                    <label class="pa-layer-row">
+                        <input v-model="radiusComparisonEnabled" type="checkbox">
+                        <span>Сравнивать с предыдущим радиусом</span>
+                    </label>
                     <h2>Дополнительные данные</h2>
                     <label class="pa-layer-row">
                         <input ref="vegetationToggle" type="checkbox" :checked="vegetationEnabled" aria-describedby="pa-vegetation-hint"
@@ -940,6 +996,8 @@ onBeforeUnmount(() => {
                                 :in-view-poi-ids="mapRef?.mapReady ? mapRef.visiblePoiIds : null"
                                 :map-objects-visible="someMapCategoriesVisible" :available-categories="availablePoiCategories"
                                 :satellite-scope="satelliteScope" :applied-radius="appliedRadius" :can-load="!!analysis.input.value"
+                                :radius-comparison="radiusComparison"
+                                :radius-highlighted="highlightRadiusChanges" @toggle-radius-highlight="toggleRadiusChanges"
                                 :vegetation-enabled="vegetationEnabled" :satellite-stale-radius="satelliteStaleRadius"
                                 :satellite-needs-radius="satelliteNeedsRadius" :can-load-satellite="!geocodingAuthorizationExpired" :date="realDate" :satellite-mode="satelliteMode" :satellite-catalog="satelliteCatalog"
                                 :selected-station="selectedStationId" :air-hour-rows="hourRows"
@@ -1102,6 +1160,7 @@ onBeforeUnmount(() => {
                     :covered-bottom="sheetInset"
 
                     :analysis-area="displayedGeometry?.analysis_area ?? null"
+                    :radius-comparison="radiusMapChanges"
                     :show-place-pin="hasSelection && !moveMode"
                     :geometry-stale="geometryStale || replacingSelection"
                     :analysis-bounds="displayedGeometry?.analysis_bounds ?? null"

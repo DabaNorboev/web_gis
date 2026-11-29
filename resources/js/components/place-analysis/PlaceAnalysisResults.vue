@@ -12,6 +12,7 @@ import {
     satelliteCatalogLabel, satelliteReasonLabel, satelliteWarnings,
 } from '@/utils/satellite'
 import AirNearestReading from './AirNearestReading.vue'
+import type { RadiusComparison } from '@/utils/radiusComparison'
 
 const props = defineProps<{
     satelliteScope: 'territory' | 'circle'
@@ -19,6 +20,8 @@ const props = defineProps<{
     canLoad: boolean
     canLoadSatellite: boolean
     vegetationEnabled: boolean
+    radiusComparison: RadiusComparison | null
+    radiusHighlighted: boolean
     satelliteStaleRadius: number | null
     satelliteNeedsRadius: boolean
     tab: 'overview' | 'objects' | 'satellite' | 'air'
@@ -43,6 +46,7 @@ const emit = defineEmits<{
     open: [key: AnalysisBlockKey]; load: [key: AnalysisBlockKey]; category: [key: PoiCategory | 'all']; 'toggle-category': [key: PoiCategory]; poi: [id: string]
     'highlight-poi': [id: string | null, origin: 'pointer' | 'focus']; date: [value: string]; 'satellite-mode': [value: SatelliteMode]; 'satellite-scope': [value: 'territory' | 'circle']
     station: [id: string]; 'clear-air-hour': []; 'vegetation-settings': []
+    'toggle-radius-highlight': []
 }>()
 const airHeading = ref<HTMLHeadingElement | null>(null)
 const categorySettingsOpen = ref(false)
@@ -77,6 +81,7 @@ const visibleCategories = computed(() => props.category === 'all'
     ? props.enabledCategories
     : props.enabledCategories.filter(category => category === props.category))
 const mappedIds = computed(() => new Set(props.mappedPois.map(item => item.id)))
+const changedCategories = computed(() => props.radiusComparison?.categories.filter(row => row.added.length || row.removed.length) ?? [])
 const hiddenOnMap = computed(() => props.items.filter(item => !mappedIds.value.has(item.id)).length)
 const offscreenOnMap = computed(() => {
     if (!props.inViewPoiIds) return 0
@@ -369,6 +374,22 @@ function reloadAirSummary() {
             <div v-for="categoryKey in availableCategories" :key="categoryKey"><dt><component :is="categoryIcons[categoryKey]" :class="`pa-summary-icon--${categoryKey}`" :size="16" aria-hidden="true" />{{ categoryMeta[categoryKey].label }}</dt>
                 <dd :class="{ 'pa-count-value': typeof countLabel(categoryKey) === 'number' }">{{ countLabel(categoryKey) }}</dd></div>
         </dl>
+        <section v-if="tab === 'overview' && key === 'poi' && radiusComparison" class="pa-radius-comparison" aria-label="Сравнение радиусов">
+            <strong>{{ radiusComparison.previous.radius_m }} → {{ radiusComparison.currentRadius }} м</strong>
+            <ul v-if="changedCategories.length">
+                <li v-for="row in changedCategories" :key="row.category">
+                    {{ categoryMeta[row.category].label }}
+                    <span v-if="row.added.length">+{{ row.added.length }}</span>
+                    <span v-if="row.removed.length">−{{ row.removed.length }}</span>
+                </li>
+            </ul>
+            <p v-else-if="!radiusComparison.categories.length">Нет сопоставимых данных</p>
+            <p v-else>{{ radiusComparison.skipped ? 'В сопоставимых категориях изменений нет' : 'Состав объектов сохранился' }}</p>
+            <p v-if="radiusComparison.skipped && radiusComparison.categories.length" class="pa-muted">Для части категорий сравнение недоступно</p>
+            <button v-if="changedCategories.length" class="pa-outline" type="button" :aria-pressed="radiusHighlighted"
+                @click="emit('toggle-radius-highlight')">{{ radiusHighlighted ? 'Скрыть изменения на карте' : 'Показать изменения на карте' }}</button>
+            <p v-if="radiusHighlighted" class="pa-muted">Серый пунктир — прежний круг · + добавились · − выпали</p>
+        </section>
         <button v-if="tab === 'overview'" class="pa-card__open" type="button" :aria-label="`Открыть ${actionNames[key]}`" @click="emit('open', key)">Подробнее<ChevronRight :size="15" aria-hidden="true" /></button>
     </article>
     <button v-if="tab === 'overview' && !vegetationEnabled" class="pa-vegetation-link" type="button"

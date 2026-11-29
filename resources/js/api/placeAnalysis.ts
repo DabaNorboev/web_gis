@@ -274,6 +274,8 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
     if (v.status !== 'READY' || v.code !== null || !record(v.data)) return false
     const d = v.data
     if (key === 'poi') return coverage(v.coverage) && categories.every(c => coverage(v.coverage.by_category?.[c]) && completeness(v.completeness.by_category?.[c]))
+        && (d.dataset_by_category === undefined || record(d.dataset_by_category)
+            && categories.every(c => d.dataset_by_category[c] === null || integer(d.dataset_by_category[c], 1)))
         && Array.isArray(d.items) && new Set(d.items.map((p: any) => p?.id)).size === d.items.length && d.items.every((p: any) => record(p)
             && typeof p.id === 'string' && /^(osm:(node|way|relation):[1-9][0-9]*|official-stop:.+)$/.test(p.id) && categories.includes(p.category)
             && (p.source_version === undefined || nullableText(p.source_version))

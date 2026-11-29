@@ -1539,3 +1539,49 @@
     font-weight: 650;
 }
 .pa-search-point[aria-pressed="true"] { background: var(--pa-accent); color: #fff; }
+
+.pa-radius-comparison {
+    position: relative;
+    z-index: 2;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #edf3eb;
+    font-size: 13px;
+}
+.pa-radius-comparison ul { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 0; list-style: none; }
+.pa-radius-comparison p, .pa-radius-comparison ul { margin: 4px 0; }
+.pa-radius-comparison button { margin: 4px 0; }
+.pa-radius-change-marker {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 2px solid #245b45;
+    border-radius: 50%;
+    color: #245b45;
+    z-index: 77;
+    pointer-events: none;
+}
+.pa-radius-change-marker.is-removed { border-style: dashed; border-color: #626b72; color: #4f5960; background: #fffffff0; }
+.pa-map-host.is-comparing-radii .pa-map-marker:not(.is-radius-added, .is-selected, .is-highlighted, :focus-visible) {
+    opacity: .45;
+}
+.pa-radius-change-marker span {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 18px;
+    height: 18px;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+    background: #fff;
+    font-size: 13px;
+    font-weight: 750;
+    line-height: 16px;
+    text-align: center;
+}
+@media (max-width: 820px) and (max-height: 600px) {
+    .pa-radius-change-marker { width: 25px; height: 25px; }
+    .pa-radius-change-marker span { width: 14px; height: 14px; font-size: 11px; line-height: 12px; }
+}

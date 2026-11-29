@@ -32,6 +32,7 @@ import { addressFeatures, type AddressSearchPreview } from '@/utils/addressMap'
 import type { Feature, FeatureCollection, Polygon, MultiPolygon, Point } from 'geojson'
 import { airReadingLabel } from '@/utils/airObservation'
 import type { AirObservation, SatelliteLayerKey, SatelliteRasterSource } from '@/types/placeAnalysis'
+import type { RadiusComparison } from '@/utils/radiusComparison'
 
 const props = withDefaults(defineProps<{
     addressPreview?: AddressSearchPreview | null
@@ -43,6 +44,7 @@ const props = withDefaults(defineProps<{
     radius: number
     pois: { id: string; category: PoiCategory; name: string; lon: number; lat: number; distance_m: number; geometry?: Point | Polygon | MultiPolygon }[]
     analysisArea?: Polygon | null
+    radiusComparison: Pick<RadiusComparison, 'previous' | 'categories'> | null
     analysisBounds?: [number, number, number, number] | null
     stations?: { id: string; name: string; lon: number; lat: number }[]
     poiDistancesKnown: boolean
@@ -76,6 +78,7 @@ const props = withDefaults(defineProps<{
 
 const stations = computed(() => props.stations)
 const poiCategory = computed(() => props.tab === 'objects' ? props.categoryFilter : null)
+const addedRadiusPoiIds = computed(() => new Set(props.radiusComparison?.categories.flatMap(row => row.added.map(poi => poi.id))))
 
 const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': [] }>()
 const { theme } = useMapTheme()
@@ -118,6 +121,7 @@ let ready = false
 let addressMarkers: Marker[] = []
 let renderedAddressGroup: AddressSearchPreview['groups'][number] | undefined
 let poiMarkers: Marker[] = []
+let radiusChangeMarkers: Marker[] = []
 let stationMarkers: Marker[] = []
 let pinMarker: Marker | null = null
 let pendingMarker: Marker | null = null
@@ -208,6 +212,9 @@ function addLayers() {
         source: 'pa-radius',
         paint: { 'line-color': '#245b45', 'line-width': 1.5, 'line-dasharray': [5, 3] },
     })
+    map.addSource('pa-previous-radius', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({ id: 'pa-previous-radius-line', type: 'line', source: 'pa-previous-radius',
+        paint: { 'line-color': '#626b72', 'line-width': 2, 'line-dasharray': [2, 3] } })
 }
 
 function setVisibility(id: string, visible: boolean) {
@@ -218,7 +225,7 @@ const layerFillGroups: Record<AnalysisLayer, string[]> = {
     objects: ['pa-poi-fill', 'pa-poi-outline'],
     satellite: ['pa-satellite-clip-start', 'pa-satellite-true-color-raster', 'pa-satellite-ndvi-raster', 'pa-satellite-clip-end'],
     stations: [],
-    radius: ['pa-radius-fill', 'pa-radius-casing', 'pa-radius-line'],
+    radius: ['pa-radius-fill', 'pa-radius-casing', 'pa-radius-line', 'pa-previous-radius-line'],
 }
 
 function applyMarkerOrder() {
@@ -391,6 +398,7 @@ function syncPoiSelection() {
         else element.setAttribute('aria-description', `Номер ${number} в списке`)
         element.classList.toggle('is-highlighted', id === props.highlightedPoi)
         element.classList.toggle('is-selected', selected)
+        element.classList.toggle('is-radius-added', addedRadiusPoiIds.value.has(id))
         element.setAttribute('aria-pressed', String(selected))
     }
     applyMarkerOrder()
@@ -401,6 +409,33 @@ function clearMarkers(markers: Marker[]) {
         render(null, marker.getElement())
         marker.remove()
     }
+}
+
+function syncRadiusComparison() {
+    const instance = map
+    if (!instance || !ready) return
+    const comparison = props.radiusComparison
+    const source = instance.getSource('pa-previous-radius') as GeoJSONSource | undefined
+    source?.setData(comparison ? { type: 'Feature', properties: {}, geometry: comparison.previous.analysis_area }
+        : { type: 'FeatureCollection', features: [] })
+    clearMarkers(radiusChangeMarkers)
+    radiusChangeMarkers = []
+    for (const row of comparison?.categories ?? []) {
+        for (const change of ['added', 'removed'] as const) {
+            for (const poi of row[change]) {
+                const element = document.createElement('div')
+                element.className = `pa-radius-change-marker is-${change}`
+                element.dataset.poiId = poi.id
+                element.setAttribute('aria-hidden', 'true')
+                if (change === 'removed') render(h(categoryIcons[poi.category], { size: 14 }), element)
+                const sign = document.createElement('span')
+                sign.textContent = change === 'added' ? '+' : '−'
+                element.append(sign)
+                radiusChangeMarkers.push(new Marker({ element }).setLngLat([poi.point.lon, poi.point.lat]).addTo(instance))
+            }
+        }
+    }
+    syncPoiSelection()
 }
 
 function syncVisibleMarkers() {
@@ -671,6 +706,16 @@ function fitDraftArea() {
     return true
 }
 
+function fitRadiusComparison() {
+    const previous = props.radiusComparison?.previous
+    if (!map || !previous) return
+    if (previous.radius_m <= props.radius) { fitContext(); return }
+    const padding = contextPadding()
+    if (!padding) return
+    const [west, south, east, north] = previous.analysis_bounds
+    map.fitBounds(new LngLatBounds([west, south], [east, north]), { padding, maxZoom: 15.15, duration: 0 })
+}
+
 function baseStyle(): StyleSpecification {
     const style = basemap as unknown as StyleSpecification
     // Preserve street and landmark labels while keeping basemap symbols distinct from analysis data.
@@ -846,6 +891,7 @@ function initMap() {
         applyBasemapTheme(map, baseStyle(), theme.value)
         addLayers()
         syncDraftRadius()
+        syncRadiusComparison()
         for (const layer of satelliteClipLayers(() => ({ enabled: props.satelliteScope === 'circle' && props.showSatellite && !!props.satelliteLayers, area: props.analysisArea }))) map.addLayer(layer)
         syncLayers()
         syncPoiMarkers()
@@ -886,6 +932,7 @@ function initMap() {
 }
 
 watch(() => props.draftArea, syncDraftRadius)
+watch(() => props.radiusComparison, syncRadiusComparison)
 
 watch(theme, value => {
     if (!map || !ready) return
@@ -994,7 +1041,7 @@ function showCity(point: AnalysisPoint) {
     focusMap()
 }
 
-defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitDraftArea, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
+defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitDraftArea, fitRadiusComparison, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
 
 onMounted(initMap)
 onBeforeUnmount(() => {
@@ -1004,6 +1051,7 @@ onBeforeUnmount(() => {
     clearTerrainLoadTimer()
     clearMarkers(addressMarkers)
     clearMarkers(poiMarkers)
+    clearMarkers(radiusChangeMarkers)
     clearMarkers(stationMarkers)
     pinMarker?.remove()
     pendingMarker?.remove()
@@ -1018,7 +1066,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="pa-map-host" :class="{ 'is-picking': pickMode }" :data-map-theme="theme" :data-layer-order="props.layerOrder.join(' ')">
+    <div class="pa-map-host" :class="{ 'is-picking': pickMode, 'is-comparing-radii': radiusComparison }"
+        :data-map-theme="theme" :data-layer-order="props.layerOrder.join(' ')">
         <div
             ref="container"
             class="pa-map"

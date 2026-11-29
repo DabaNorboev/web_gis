@@ -61,7 +61,7 @@ abstract class OsmPoiProvider
                 }
             }
 
-            return PoiCategoryResult::ready($coverage, ['status' => 'UNKNOWN', 'reason' => static::COMPLETENESS_REASON], $items);
+            return PoiCategoryResult::ready($coverage, ['status' => 'UNKNOWN', 'reason' => static::COMPLETENESS_REASON], $items, datasetImportId: $snapshot->id);
         });
     }
 
