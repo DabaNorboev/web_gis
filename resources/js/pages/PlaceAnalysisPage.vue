@@ -148,6 +148,8 @@ function syncInput() {
 function runAnalysis() {
     if (geocodingSelection.value && (!geocodingSelection.value.selection_token || geocodingAuthorizationExpired.value)) return
     radiusOpen.value = false
+    if (placeMenuOpen.value) void nextTick(focusPlaceControl)
+    placeMenuOpen.value = false
     normalizeRadius()
     satelliteNeedsRadius.value = false
     appliedRadius.value = nextRadius.value
@@ -333,17 +335,19 @@ const showStationLocation = computed<boolean>(() => showStations.value && !!stat
     && !pickMode.value && !moveMode.value && !pendingPoint.value && !geocodingPreview.value)
 const showRadius = ref(true)
 const showServiceBoundary = ref(true)
-const layersOpen = ref(false)
+const mapMenu = ref<'layers' | 'view' | null>(null)
 const mapCategoriesOpen = ref(true)
 const layerOrderOpen = ref(false)
 const layersToggle = useTemplateRef<HTMLButtonElement>('layersToggle')
+const mapViewToggle = useTemplateRef<HTMLButtonElement>('mapViewToggle')
 const { theme, setTheme } = useMapTheme()
 const mapTheme = computed({ get: () => theme.value, set: setTheme })
 
 function closeMapControls(event: KeyboardEvent) {
-    if (!layersOpen.value) return
-    layersOpen.value = false
-    layersToggle.value?.focus()
+    if (!mapMenu.value) return
+    const toggle = mapMenu.value === 'layers' ? layersToggle.value : mapViewToggle.value
+    mapMenu.value = null
+    toggle?.focus()
     event.stopPropagation()
 }
 
@@ -357,8 +361,8 @@ const sheetHandle = useTemplateRef<HTMLButtonElement>('sheetHandle')
 const pointCard = useTemplateRef<HTMLElement>('pointCard')
 const moveHint = useTemplateRef<HTMLElement>('moveHint')
 const sheetHidden = computed(() => mobile.value && !!(pickMode.value || moveMode.value || pendingPoint.value))
-const showPointReference = computed(() => !!referencePoint.value && !pendingPoint.value && !moveMode.value
-    && (!mobile.value || pointCandidates.value.length > 0 || pointStatus.value === 'loading' || pointStatus.value === 'error'))
+const showPointReference = computed(() => hasFreePoint.value
+    && (pointCandidates.value.length > 0 || pointStatus.value === 'loading' || pointStatus.value === 'error'))
 const sheetClosed = computed(() => mobile.value && sheetPosition.value === 'collapsed')
 const sheetLabels = { collapsed: 'свёрнута', half: 'наполовину открыта', full: 'открыта полностью' }
 const sheetAction = computed(() => sheetPosition.value === 'full' ? 'Свернуть'
@@ -400,7 +404,48 @@ function collapseSheet(event: KeyboardEvent) {
 }
 const placeButton = ref<HTMLButtonElement | null>(null)
 const confirmPointButton = useTemplateRef<HTMLButtonElement>('confirmPointButton')
-const movePointButton = useTemplateRef<HTMLButtonElement>('movePointButton')
+const sheetPlaceButton = useTemplateRef<HTMLButtonElement>('sheetPlaceButton')
+const placeMenu = useTemplateRef<HTMLElement>('placeMenu')
+const placeMenuOpen = ref(false)
+let placeMenuFromSheet = false
+
+function focusPlaceControl() {
+    const origin = placeMenuFromSheet && mobile.value && !sheetClosed.value && !sheetHidden.value
+        ? sheetPlaceButton.value : placeButton.value
+    origin?.focus({ preventScroll: true })
+}
+
+function closePlaceMenu() {
+    placeMenuOpen.value = false
+    focusPlaceControl()
+}
+
+function leavePlaceMenu(event: FocusEvent) {
+    const target = event.relatedTarget
+    if (!target && transitionPending.value) return
+    if (target === placeButton.value || target === sheetPlaceButton.value) return
+    if (!(target instanceof Node) || !placeMenu.value?.contains(target)) {
+        placeMenuOpen.value = false
+    }
+}
+
+function togglePlaceMenu(fromSheet = false) {
+    if (placeMenuOpen.value) {
+        closePlaceMenu()
+        return
+    }
+    placeMenuFromSheet = fromSheet
+    radiusOpen.value = false
+    settingsOpen.value = false
+    placeMenuOpen.value = true
+    void nextTick(() => placeMenu.value?.focus({ preventScroll: true }))
+}
+
+function activatePlaceControl() {
+    if (pickMode.value || moveMode.value) cancelPoint()
+    else if (hasSelection.value) togglePlaceMenu()
+    else enterPointMode('pick')
+}
 const satelliteScope = ref<'territory' | 'circle'>('territory')
 const layerOrder = ref<AnalysisLayer[]>(['objects', 'stations', 'radius', 'satellite'])
 const visibleLayerOrder = computed(() => layerOrder.value.filter(layer => layer !== 'satellite' || vegetationEnabled.value))
@@ -499,6 +544,7 @@ function normalizeRadius() {
 
 function closeHeaderPopovers(event: PointerEvent) {
     if (!(event.target instanceof Element)) return
+    if (!event.target.closest('.pa-place-menu-anchor, .pa-sheet-place')) placeMenuOpen.value = false
     if (!event.target.closest('.pa-radius')) radiusOpen.value = false
     if (!event.target.closest('.pa-preferences-control')) settingsOpen.value = false
 }
@@ -587,9 +633,10 @@ function clearPointDraft() {
 }
 
 function enterPointMode(mode: 'pick' | 'move') {
+    placeMenuOpen.value = false
     searchModeOpen.value = false
     radiusOpen.value = false
-    layersOpen.value = false
+    mapMenu.value = null
     cancelSelectionCheck()
     pointReference.cancelTransition()
     localSearchRef.value?.clearDraft()
@@ -602,6 +649,8 @@ function enterPointMode(mode: 'pick' | 'move') {
 }
 
 function onMapPoint(point: AnalysisPoint) {
+    placeMenuOpen.value = false
+    mapMenu.value = null
     const wasDraft = !!pendingPoint.value
     localSearchRef.value?.clearDraft()
     pointReference.cancelTransition()
@@ -627,7 +676,7 @@ function onPointDrag(point: AnalysisPoint) {
     if (point.lon === place.value.lon && point.lat === place.value.lat) return
     void validateSelection(point, () => {
         commitPoint(point)
-        void nextTick(() => movePointButton.value?.focus({ preventScroll: true }))
+        void nextTick(focusPlaceControl)
     }, { reject: () => mapRef.value?.restorePendingPoint() })
 }
 
@@ -672,17 +721,16 @@ function confirmPoint() {
     if (!pendingPoint.value || checkingSelection.value) return
     cancelSelectionCheck()
     commitPoint(pendingPoint.value)
-    void nextTick(() => placeButton.value?.focus())
+    void nextTick(focusPlaceControl)
 }
 
 function cancelPoint() {
-    const moving = moveMode.value
     if (hasSelection.value) radius.value = appliedRadius.value
     cancelSelectionCheck()
     pointReference.cancelTransition()
     clearPointDraft()
     sheet.endPicking()
-    void nextTick(() => (moving ? movePointButton.value : placeButton.value)?.focus({ preventScroll: true }))
+    void nextTick(focusPlaceControl)
 }
 
 function formatCoord(value: number) {
@@ -770,10 +818,31 @@ onBeforeUnmount(() => {
                 </div>
             </div>
             <div class="pa-place-controls">
-                <button ref="placeButton" class="pa-search-point" type="button" :aria-pressed="pickMode"
-                    @click="pickMode ? cancelPoint() : enterPointMode('pick')">
-                    <MapPin :size="16" aria-hidden="true" /> Точка на карте
-                </button>
+                <div class="pa-place-menu-anchor">
+                    <button ref="placeButton" class="pa-search-point" type="button"
+                        :aria-pressed="!hasSelection || pickMode || moveMode ? pickMode || moveMode : undefined"
+                        :aria-expanded="hasSelection && !replacingSelection ? placeMenuOpen : undefined"
+                        :aria-controls="hasSelection ? 'pa-place-menu' : undefined"
+                        :title="hasSelection ? analysisPlaceLabel : undefined" :disabled="!!pendingPoint" @click="activatePlaceControl">
+                        <MapPin :size="16" aria-hidden="true" />
+                        <span>{{ hasSelection ? analysisPlaceLabel : 'Точка на карте' }}</span>
+                        <ChevronDown v-if="hasSelection && !replacingSelection" :size="14" aria-hidden="true" />
+                    </button>
+                    <section v-if="hasSelection" v-show="placeMenuOpen" id="pa-place-menu" ref="placeMenu"
+                        class="pa-place-menu" aria-label="Анализируемое место" tabindex="-1"
+                        @focusout="leavePlaceMenu" @keydown.esc.stop="closePlaceMenu">
+                        <h2>{{ analysisPlaceLabel }}</h2>
+                        <PointAddressReference v-if="showPointReference" :candidates="pointCandidates" :status="pointStatus"
+                            :transition-pending="transitionPending" :transition-error="transitionError"
+                            @analyze="pointReference.analyzeAddress" @retry="pointReference.retry" />
+                        <button v-if="hasFreePoint" class="pa-outline" type="button" @click="enterPointMode('move')">
+                            <Move :size="15" aria-hidden="true" /> Переместить точку
+                        </button>
+                        <button class="pa-outline" type="button" @click="enterPointMode('pick')">
+                            <MapPin :size="15" aria-hidden="true" /> Выбрать другую точку
+                        </button>
+                    </section>
+                </div>
                 <div class="pa-radius" @keydown.esc.stop="closeRadius">
                     <button ref="radiusToggle" class="pa-outline pa-radius__toggle" type="button" :aria-expanded="radiusOpen"
                         :disabled="pickMode || moveMode" aria-controls="pa-radius-options" @click="radiusOpen = !radiusOpen">
@@ -846,22 +915,15 @@ onBeforeUnmount(() => {
                     </nav>
 
                     <div class="pa-panel__details">
-                        <div v-if="hasSelection" class="pa-selection-context">
-                            <section class="pa-analysis-selection" aria-label="Анализируемое место">
-                                <h1>{{ analysisPlaceLabel }}</h1>
-                                <button v-if="hasFreePoint" ref="movePointButton" class="pa-outline pa-move-point" type="button"
-                                    aria-label="Переместить точку" title="Переместить точку" :aria-pressed="moveMode"
-                                    @click="moveMode ? cancelPoint() : enterPointMode('move')">
-                                    <Move :size="15" aria-hidden="true" /><span v-if="!mobile">Переместить</span>
+                        <div v-if="hasSelection && (mobile || replacingSelection || geometryStale || analysisLoading)" class="pa-selection-context">
+                            <h1 v-if="mobile" class="pa-sheet-place" :aria-label="analysisPlaceLabel">
+                                <button ref="sheetPlaceButton" class="pa-outline" type="button" :aria-expanded="placeMenuOpen"
+                                    :aria-label="`Действия для места: ${analysisPlaceLabel}`" aria-controls="pa-place-menu" @click="togglePlaceMenu(true)">
+                                    <span>{{ analysisPlaceLabel }}</span><ChevronDown :size="15" aria-hidden="true" />
                                 </button>
-                            </section>
+                            </h1>
                             <p v-if="replacingSelection" class="pa-radius-note" role="status">Предыдущее место</p>
                             <p v-else-if="geometryStale" class="pa-radius-note" role="status">На карте прежний контур · {{ mapRadius }} м</p>
-                            <Teleport defer to="#pa-sheet-reference" :disabled="!mobile">
-                                <PointAddressReference v-if="showPointReference" :candidates="pointCandidates" :status="pointStatus"
-                                    :transition-pending="transitionPending" :transition-error="transitionError"
-                                    @analyze="pointReference.analyzeAddress" @retry="pointReference.retry" />
-                            </Teleport>
                             <button v-if="analysisLoading" class="pa-outline pa-cancel-loading" type="button"
                                 @click="analysis.cancelLoading()">Отменить загрузку</button>
                         </div>
@@ -890,7 +952,6 @@ onBeforeUnmount(() => {
                                 </template>
                             </PlaceAnalysisResults>
                         </div>
-                        <div id="pa-sheet-reference" class="pa-sheet-reference"></div>
                     </div>
                 </div>
             </aside>
@@ -909,35 +970,41 @@ onBeforeUnmount(() => {
                     <small v-else-if="mapRef?.basemapMode === 'satellite'" class="pa-map-basemap-status">
                         Дата съёмки не указана
                     </small>
-                    <button ref="layersToggle" class="pa-map-layers-toggle" type="button" aria-label="Карта и слои" title="Карта и слои"
-                        :aria-expanded="layersOpen" aria-controls="pa-layers-body" @click="layersOpen = !layersOpen">
-                        <Layers :size="16" aria-hidden="true" />
-                        <span>Карта и слои</span>
+                    <button ref="mapViewToggle" class="pa-map-menu-toggle" type="button" aria-label="Вид карты" title="Вид карты"
+                        :aria-expanded="mapMenu === 'view'" aria-controls="pa-map-view"
+                        @click="mapMenu = mapMenu === 'view' ? null : 'view'">
+                        <MapIcon :size="16" aria-hidden="true" />
+                        <span>Вид карты</span>
                         <ChevronDown :size="14" aria-hidden="true" />
                     </button>
-                    <aside id="pa-layers-body" class="pa-layers" :class="{ 'is-open': layersOpen }" aria-label="Карта и слои">
-                        <details class="pa-basemap-settings">
-                            <summary><MapIcon :size="16" aria-hidden="true" /> Подложка и режим</summary>
-                            <div class="pa-basemap-settings__body">
-                                <div class="pa-basemap-control" role="group" aria-label="Подложка карты">
-                                    <button type="button" :aria-pressed="!mapRef?.basemapMode || mapRef.basemapMode === 'map'"
-                                        @click="mapRef?.selectBasemap(false)">Карта</button>
-                                    <button type="button" :disabled="!mapRef?.mapReady" :aria-pressed="!!mapRef?.basemapMode && mapRef.basemapMode !== 'map'"
-                                        @click="mapRef?.selectBasemap(true)">Спутниковый фон</button>
-                                </div>
-                                <div class="pa-map-view-control" role="group" aria-label="Режим карты">
-                                    <button type="button" :aria-pressed="!mapRef?.terrainEnabled" @click="mapRef?.setTerrainMode(false)">2D</button>
-                                    <button type="button" :disabled="!mapRef?.mapReady" :aria-pressed="mapRef?.terrainEnabled ?? false"
-                                        @click="mapRef?.setTerrainMode(true)">3D</button>
-                                </div>
-                                <label class="pa-map-theme">
-                                    <span>Тема</span>
-                                    <select v-model="mapTheme" aria-label="Тема подложки карты">
-                                        <option v-for="item in mapThemes" :key="item.key" :value="item.key">{{ item.label }}</option>
-                                    </select>
-                                </label>
-                            </div>
-                        </details>
+                    <aside id="pa-map-view" v-show="mapMenu === 'view'" class="pa-map-popover pa-map-view" aria-label="Вид карты">
+                        <div class="pa-basemap-control" role="group" aria-label="Подложка карты">
+                            <button type="button" :aria-pressed="!mapRef?.basemapMode || mapRef.basemapMode === 'map'"
+                                @click="mapRef?.selectBasemap(false)">Карта</button>
+                            <button type="button" :disabled="!mapRef?.mapReady" :aria-pressed="!!mapRef?.basemapMode && mapRef.basemapMode !== 'map'"
+                                @click="mapRef?.selectBasemap(true)">Спутниковый фон</button>
+                        </div>
+                        <div class="pa-map-view-control" role="group" aria-label="Режим карты">
+                            <button type="button" :aria-pressed="!mapRef?.terrainEnabled" @click="mapRef?.setTerrainMode(false)">2D</button>
+                            <button type="button" :disabled="!mapRef?.mapReady" :aria-pressed="mapRef?.terrainEnabled ?? false"
+                                @click="mapRef?.setTerrainMode(true)">3D</button>
+                        </div>
+                        <label class="pa-map-theme">
+                            <span>Тема</span>
+                            <select v-model="mapTheme" aria-label="Тема подложки карты">
+                                <option v-for="item in mapThemes" :key="item.key" :value="item.key">{{ item.label }}</option>
+                            </select>
+                        </label>
+                        <small v-if="mapRef?.terrainEnabled" class="pa-layer-sub">При приближении видны здания с приблизительными высотами.</small>
+                    </aside>
+                    <button ref="layersToggle" class="pa-map-menu-toggle" type="button" aria-label="Слои карты" title="Слои карты"
+                        :aria-expanded="mapMenu === 'layers'" aria-controls="pa-layers-body"
+                        @click="mapMenu = mapMenu === 'layers' ? null : 'layers'">
+                        <Layers :size="16" aria-hidden="true" />
+                        <span>Слои карты</span>
+                        <ChevronDown :size="14" aria-hidden="true" />
+                    </button>
+                    <aside id="pa-layers-body" v-show="mapMenu === 'layers'" class="pa-map-popover pa-layers" aria-label="Слои карты">
                         <div v-for="(key, index) in visibleLayerOrder" :key="key" class="pa-layer-item" :data-layer-key="key">
                             <label class="pa-layer-row">
                                 <input v-if="key === 'objects'" type="checkbox" :checked="allMapCategoriesVisible"
@@ -991,7 +1058,6 @@ onBeforeUnmount(() => {
                             <span class="pa-service-boundary-swatch" aria-hidden="true" />
                             <span>Граница территории анализа</span>
                         </label>
-                        <small v-if="mapRef?.terrainEnabled" class="pa-layer-sub">При приближении видны здания с приблизительными высотами.</small>
                         <button class="pa-layer-order-toggle" type="button" :aria-pressed="layerOrderOpen"
                             @click="layerOrderOpen = !layerOrderOpen">Порядок слоёв</button>
 

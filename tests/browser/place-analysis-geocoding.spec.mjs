@@ -1,4 +1,4 @@
-import { enableVegetation } from './support/map-controls.mjs'
+import { enableVegetation, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { candidate, selection, envelope, iso, id } from '../frontend/fixtures/geocoding.mjs'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
@@ -130,7 +130,7 @@ test('empty Geoapify search offers focused recovery without replacing the analyz
     await feedback.getByRole('button', { name: 'Уточнить адрес' }).press('Enter')
     await expect(query).toBeFocused()
     await expect(query).toHaveValue('Несуществующая улица 5')
-    await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
+    await startPointSelection(page)
     await expect(page.locator('.pa-map')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(ready).toHaveText('Готово')

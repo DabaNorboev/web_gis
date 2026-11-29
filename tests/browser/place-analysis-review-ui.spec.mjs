@@ -1,4 +1,4 @@
-import { enableVegetation, showAnalysisSheet } from './support/map-controls.mjs'
+import { enableVegetation, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { switchAddressMode } from './support/geocoding.mjs'
 import {test,expect} from '@playwright/test'
 import {responseFor} from '../frontend/fixtures/place-analysis.mjs'
@@ -22,7 +22,7 @@ async function setup(page,partial=false){
  await page.goto('/analysis');await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
  await pick(page);await page.getByRole('button',{name:'Использовать точку',exact:true}).click();await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово');return calls
 }
-async function pick(page){await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Подтвердите точку'})).toBeVisible()}
+async function pick(page){await startPointSelection(page);await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Подтвердите точку'})).toBeVisible()}
 
 test('place controls are in the header and wrap without moving tabs into it', async ({ page }, info) => {
     const widths = { 'phone-320': 320, 'phone-390': 390, 'short-desktop': 1440, 'very-short-desktop': 960 }
@@ -70,6 +70,30 @@ test('place controls are in the header and wrap without moving tabs into it', as
     await expect(point).toBeFocused()
 })
 
+test('selected place actions share one menu without resizing the map or changing tabs', async ({ page }) => {
+    const calls = await setup(page)
+    await page.getByRole('tab', { name: 'Воздух', exact: true }).click()
+    const map = await page.locator('.pa-map').boundingBox()
+    const count = calls.length
+    const menu = page.getByRole('region', { name: 'Анализируемое место' })
+    const headerControl = page.getByRole('banner').getByRole('button', { name: 'Точка на карте', exact: true })
+    const origin = page.viewportSize().width <= 820
+        ? page.getByRole('button', { name: 'Действия для места: Точка на карте' }) : headerControl
+    await expect(menu).toHaveCount(0)
+    await origin.press('Enter')
+    await expect(menu).toBeFocused()
+    await expect(menu.getByText(/Synthetic reference 1/)).toBeVisible()
+    await expect(menu.getByRole('button', { name: 'Использовать адрес' })).toBeVisible()
+    await expect(menu.getByRole('button', { name: 'Переместить точку' })).toBeVisible()
+    await expect(menu.getByRole('button', { name: 'Выбрать другую точку' })).toBeVisible()
+    expect(await page.locator('.pa-map').boundingBox()).toEqual(map)
+    expect(calls).toHaveLength(count)
+    await menu.press('Escape')
+    await expect(origin).toBeFocused()
+    await expect(menu).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Воздух', exact: true })).toHaveAttribute('aria-selected', 'true')
+})
+
 test('pending card stays above markers; selected marker stays at its geographic screen anchor; explicit reverse belongs to search',async({page})=>{
  const calls = await setup(page)
  await switchAddressMode(page)
@@ -113,14 +137,20 @@ test('overview shows real counts and independent states; refresh and details are
  expect(calls.length).toBe(old+1)
 })
 
-test('map controls share a scrollable panel while zoom stays available', async ({ page }) => {
+test('map controls float over the canvas with separate view and layer popovers', async ({ page }) => {
     const mobile = page.viewportSize().width <= 820
     await page.setViewportSize(mobile ? { width: 320, height: 500 } : { width: 1440, height: 900 })
     await page.goto('/analysis')
     const toolbar = page.getByRole('group', { name: 'Управление картой' })
-    const toggle = toolbar.getByRole('button', { name: 'Карта и слои' })
+    const toggle = toolbar.getByRole('button', { name: 'Слои карты' })
+    const view = toolbar.getByRole('button', { name: 'Вид карты' })
     const theme = toolbar.getByLabel('Тема подложки карты')
     const layers = page.locator('#pa-layers-body')
+    const canvas = await page.locator('.pa-map').boundingBox()
+    const header = await page.getByRole('banner').boundingBox()
+    expect(canvas.y).toBeCloseTo(header.y + header.height, 0)
+    if (!mobile) await expect(page.getByRole('separator', { name: 'Ширина панели анализа' })).toHaveAttribute('aria-valuenow', '500')
+
 
     await expect(layers).toBeHidden()
     await toggle.press('Enter')
@@ -132,12 +162,17 @@ test('map controls share a scrollable panel while zoom stays available', async (
     expect(menu.x).toBeGreaterThanOrEqual(0)
     if (mobile) expect(menu.x + menu.width).toBeLessThanOrEqual(opener.x)
     else expect(menu.y).toBeGreaterThanOrEqual(opener.y + opener.height)
-    await layers.locator('summary').press('Enter')
+    expect(opener.y).toBeGreaterThan(canvas.y)
+    await expect(layers.getByRole('group', { name: 'Подложка карты' })).toHaveCount(0)
+    await view.press('Enter')
+    await expect(layers).toBeHidden()
+    await expect(theme).toBeVisible()
+    expect(await page.locator('.pa-map').boundingBox()).toEqual(canvas)
     await theme.selectOption('dark')
     await expect(page.locator('.pa-map-host')).toHaveAttribute('data-map-theme', 'dark')
     await toolbar.getByRole('button', { name: '2D' }).press('Escape')
     await expect(layers).toBeHidden()
-    await expect(toggle).toBeFocused()
+    await expect(view).toBeFocused()
 
     const zoom = () => page.evaluate(() => window.__smokeMapIn('.pa-map').getZoom())
     const initialZoom = await zoom()
@@ -148,6 +183,7 @@ test('map controls share a scrollable panel while zoom stays available', async (
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (!mobile) {
         await page.setViewportSize({ width: 821, height: 560 })
+        await expect(page.getByRole('separator', { name: 'Ширина панели анализа' })).toHaveAttribute('aria-valuenow', '399')
         const bar = await toolbar.boundingBox()
         const zoomOut = await toolbar.getByRole('button', { name: 'Отдалить карту' }).boundingBox()
         expect(zoomOut.x + zoomOut.width).toBeLessThanOrEqual(bar.x + bar.width)

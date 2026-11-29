@@ -641,7 +641,7 @@ function contextPadding() {
     const area = container.value?.getBoundingClientRect()
     if (!area?.width || !area.height) return null
     const shell = container.value?.closest('.pa-map-shell')
-    const layers = shell?.querySelector('.pa-layers')?.getBoundingClientRect()
+    const menu = Array.from(shell?.querySelectorAll<HTMLElement>('.pa-map-popover') ?? []).find(item => item.clientWidth)
     const stacked = window.matchMedia('(max-width: 820px)').matches
     const draftCardWidth = !stacked && props.draftMode ? shell?.querySelector('.pa-point-card')?.clientWidth ?? 0 : 0
     const bottom = cameraBottomInset(area.height)
@@ -649,7 +649,7 @@ function contextPadding() {
         top: stacked ? 24 : 32,
         left: stacked ? 16 : Math.max(32, Math.min(draftCardWidth + 24, area.width * .38)),
         bottom: (stacked ? 16 : 32) + bottom,
-        right: stacked ? 60 : Math.min((layers?.width ?? 0) + 32, area.width - 120),
+        right: stacked ? 60 : Math.min((menu?.clientWidth ?? 0) + 32, area.width - 120),
     }
 }
 

@@ -393,7 +393,7 @@ function reloadAirSummary() {
             <p v-if="poi.availability_by_category?.[categoryKey]?.status !== undefined && poi.availability_by_category[categoryKey].status !== 'READY'" class="pa-note" role="status">{{ categoryMeta[categoryKey].label }}: {{ poi.availability_by_category[categoryKey].status === 'ERROR' ? 'Ошибка категории' : 'Категория недоступна' }}: {{ poi.availability_by_category[categoryKey].message }}</p>
             <p v-if="categoryKey === 'official_stop' && unlocatedStops" class="pa-note pa-stop-unlocated">В исходном наборе {{ unlocatedStops }} {{ unlocatedWord }} без координат. Неизвестно, относятся ли они к этой окрестности</p>
         </template>
-        <p v-if="hiddenOnMap" class="pa-note">Скрыто на карте в меню «Карта и слои» · {{ hiddenOnMap }}</p>
+        <p v-if="hiddenOnMap" class="pa-note">Скрыто на карте в меню «Слои карты» · {{ hiddenOnMap }}</p>
         <p v-if="offscreenOnMap" class="pa-note">За пределами видимой карты · {{ offscreenOnMap }}. Нажмите строку, чтобы показать объект.</p>
         <ul class="pa-objects">
             <li v-for="(item, index) in items" :key="item.id" :data-poi-id="item.id">

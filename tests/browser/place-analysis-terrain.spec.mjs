@@ -312,8 +312,9 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     await expect(note).toHaveCount(0)
     await openMapSettings(page)
     await relief.press('Space')
-    await openMapLayers(page)
     await expect(note).toBeVisible()
+    await openMapLayers(page)
+    await expect(note).toBeHidden()
     await openMapSettings(page)
     await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
     expect(await layer()).toMatchObject({
@@ -348,8 +349,9 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     const beforeSatellite = await readMap(page)
     await basemap.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
     await expect(credit).toBeVisible()
-    await openMapLayers(page)
     await expect(note).toBeVisible()
+    await openMapLayers(page)
+    await expect(note).toBeHidden()
     await openMapSettings(page)
     await expect.poll(drawn).toEqual(['complete'])
     expect(await readMap(page)).toEqual(beforeSatellite)
@@ -370,8 +372,9 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
 
     await basemap.getByRole('button', { name: 'Карта', exact: true }).press('Enter')
     await expect(credit).toHaveCount(0)
-    await openMapLayers(page)
     await expect(note).toBeVisible()
+    await openMapLayers(page)
+    await expect(note).toBeHidden()
     await openMapSettings(page)
     await expect.poll(drawn).toEqual(['complete'])
 

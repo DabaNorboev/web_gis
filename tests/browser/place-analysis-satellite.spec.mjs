@@ -1,4 +1,4 @@
-import { enableVegetation, openMapLayers } from './support/map-controls.mjs'
+import { enableVegetation, openMapLayers, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { markSelectedSatelliteUnusable, responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
@@ -551,7 +551,7 @@ test('satellite controls have one owner and NDVI legend preserves manual state a
     await expect(legend).toHaveAttribute('aria-expanded', 'true')
     await legend.click()
     // Confirm a different synthetic place, retaining the page-owned preference.
-    await page.getByRole('button', { name: 'Точка на карте', exact: true }).click()
+    await startPointSelection(page)
     await page.evaluate(() => {
         const map = window.__smokeMapIn('.pa-map'), center = map.getCenter()
         map.jumpTo({ center: [center.lng + .01, center.lat] })
@@ -573,7 +573,7 @@ test('satellite controls have one owner and NDVI legend preserves manual state a
     await legend.focus(); await page.keyboard.press('Enter')
     await expect(body).toBeVisible()
     // The panel itself remains collapsible even when its contents need scrolling.
-    const panelToggle = page.locator('.pa-map-layers-toggle')
+    const panelToggle = page.getByRole('button', { name: 'Слои карты' })
     await panelToggle.focus(); await page.keyboard.press('Enter')
     await expect(panelToggle).toHaveAttribute('aria-expanded', 'false')
     await expect(legend).toBeHidden()

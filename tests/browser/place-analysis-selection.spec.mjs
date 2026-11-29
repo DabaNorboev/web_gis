@@ -97,7 +97,9 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
         expect(analyses[0].place).toEqual({ kind: 'point', lon: validations[1].lon, lat: validations[1].lat })
         await expect.poll(async () => (await preview()).type).toBe('FeatureCollection')
 
-        const move = page.getByRole('button', { name: 'Переместить точку', includeHidden: true })
+        const place = page.locator('header .pa-search-point')
+        const move = page.getByRole('button', { name: 'Переместить точку' })
+        await place.click()
         await move.click()
         await expect(page.getByText(/Перенос точки\. Перетащите маркер/)).toBeVisible()
         outside = true
@@ -110,12 +112,13 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
         expect(analyses).toHaveLength(3)
         const cancel = page.locator('.pa-move-hint').getByRole('button', { name: 'Отмена' })
         await cancel.click()
-        await expect(move).toBeFocused()
-        await expect(move).toHaveAttribute('aria-pressed', 'false')
+        await expect(place).toBeFocused()
+        await expect(place).toHaveAttribute('aria-expanded', 'false')
 
         outside = false
+        await place.click()
         await move.click()
-        await expect(move).toHaveAttribute('aria-pressed', 'true')
+        await expect(place).toHaveAttribute('aria-pressed', 'true')
         const endMove = await beginDrag(page, page.locator('.pa-map-pending.is-moving'), phone)
         expect(analyses).toHaveLength(3)
         expect(validations).toHaveLength(3)
@@ -126,7 +129,7 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
             JSON.stringify({ kind: 'point', lon: validations[3].lon, lat: validations[3].lat }),
         ]))
         expect(validations[3].lon).not.toBe(validations[1].lon)
-        await expect(move).toHaveAttribute('aria-pressed', 'false')
+        await expect(place).toHaveAttribute('aria-expanded', 'false')
         await expect(cardStatus(page, 'poi')).toHaveText('Готово')
     } finally {
         if (phone) await page.close()

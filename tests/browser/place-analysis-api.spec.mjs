@@ -107,7 +107,7 @@ test('API blocks arrive and retry independently; real POI selection and server c
     await expect(page.getByRole('heading', { name: 'Сначала выберите место', exact: true })).toBeVisible()
     await expect(page.locator('.pa-map-marker, .pa-map-station')).toHaveCount(0)
     await choosePoint(page)
-    await expect(page.getByRole('heading', { name: 'Точка на карте', exact: true, level: 1 })).toBeVisible()
+    await expect(page.locator('header .pa-search-point')).toHaveText('Точка на карте')
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Готово')
     await expect(card(page, 'air').getByRole('status')).toHaveText('Загрузка…')
     await expect.poll(() => calls.length).toBe(3)
@@ -171,8 +171,6 @@ test('date change reloads only satellite; late replies are discarded and radius 
     await slider.press('Escape')
     await expect(radius).toBeHidden()
     await expect(page.getByRole('button', { name: 'Радиус 1000 м', exact: true })).toBeFocused()
-    const context = page.getByRole('region', { name: 'Анализируемое место' })
-    await expect(context.getByRole('heading')).toHaveText('Точка на карте')
     await expect(page.locator('.pa-map-marker')).toHaveCount(0)
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Загрузка…')
     await expect(page.locator('.pa-map-radius-label')).toHaveText('500 м · предыдущий')
@@ -339,6 +337,10 @@ test('exact address and keyboard station choice show zero and two distinct gaps'
     await expect(page.locator('.pa-map-station')).toHaveCount(0)
     await expect(page.getByText(/ближайшая/i)).toHaveCount(0)
     await page.keyboard.press('Tab')
+    if (page.viewportSize().width <= 820) {
+        await expect(page.getByRole('button', { name: /^Действия для места:/ })).toBeFocused()
+        await page.keyboard.press('Tab')
+    }
     await expect(page.locator('.pa-guide summary')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.locator('#pa-load-air')).toBeFocused()
@@ -491,7 +493,7 @@ test('only an explicit station choice fits the circle and docking keeps the load
     await expect(page.locator('.pa-map-station')).toHaveCount(0)
     await toggleStations.check()
     await expect(page.locator('.pa-map-station')).toHaveCount(2)
-    await page.getByRole('button', { name: 'Карта и слои', exact: true }).click()
+    await page.getByRole('button', { name: 'Слои карты', exact: true }).click()
     expect(await camera()).toEqual(initialCamera)
 
     await airTab(page).click()
@@ -991,7 +993,7 @@ test('archive ranges preserve station history across panels and count numeric ho
     else await page.getByRole('button', { name: 'Открыть график внизу' }).click()
     const dock = mobile ? side : page.locator('#pa-air-dock')
     if (testInfo.project.name === 'short-desktop') {
-        await page.setViewportSize({ width: 2200, height: 900 })
+        await page.setViewportSize({ width: 2280, height: 900 })
         await expect.poll(() => dock.evaluate(element => {
             const header = element.querySelector('.pa-station-detail__header').getBoundingClientRect()
             const body = element.querySelector('.pa-station-detail__body')

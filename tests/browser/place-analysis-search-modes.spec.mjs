@@ -222,22 +222,15 @@ for (const external of [false, true]) {
                 await expect(ready(page)).toHaveText('Готово')
                 expect(f.requests.every(r => r.place.kind === 'point' && r.place.lon === sourcePoint.lon && r.place.lat === sourcePoint.lat)).toBe(true)
                 if (action === 'point') {
-                    const mobile = page.viewportSize().width <= 820
-                    const actions = page.locator(mobile ? '.pa-sheet-reference' : '.pa-selection-context')
+                    await page.locator('header .pa-search-point').click()
+                    const actions = page.getByRole('region', { name: 'Анализируемое место' })
                     const addressButton = actions.getByRole('button', { name: 'Использовать адрес', exact: true })
                     const addressLabel = actions.getByText('Рядом:', { exact: true })
                     await expect(addressButton).toBeVisible()
-                    if (mobile) {
-                        await addressButton.scrollIntoViewIfNeeded()
-                        await expect(addressButton).toBeInViewport()
-                        await expect(addressLabel).toBeVisible()
-                    } else {
-                        const addressBox = await addressButton.boundingBox()
-                        const labelBox = await addressLabel.boundingBox()
-                        expect(labelBox.x + labelBox.width).toBeLessThan(addressBox.x)
-                        expect(labelBox.y).toBeLessThan(addressBox.y + addressBox.height)
-                        expect(labelBox.y + labelBox.height).toBeGreaterThan(addressBox.y)
-                    }
+                    await expect(addressButton).toBeInViewport()
+                    await expect(addressLabel).toBeVisible()
+                    await addressButton.press('Escape')
+                    await expect(page.locator('header .pa-search-point')).toBeFocused()
                 }
             }
             expect(f.calls).toHaveLength(0); expect(f.requests).toHaveLength(3)
@@ -388,7 +381,7 @@ test('local keyboard selects a concrete object with a complete compact address',
     expect(f.resolutions).toHaveLength(0); expect(f.requests).toHaveLength(0)
     await input(page).press('Enter')
     await expect(ready(page)).toHaveText('Готово')
-    await expect(page.getByText(shortLabel, { exact: true })).toHaveCount(1)
+    await expect(page.locator('header .pa-search-point')).toHaveText(shortLabel)
     await expect(page.getByText(rawLabel, { exact: true })).toHaveCount(0)
     expect(f.resolutions).toEqual(['osm:way:502'])
     expect(f.requests.every(r => r.place.address_id === 'osm:way:502')).toBe(true)

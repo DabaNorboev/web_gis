@@ -50,7 +50,7 @@ test('vegetation defaults off, radius updates POI only, and preference survives 
     await expect(card(page, 'satellite')).toHaveCount(0)
     await openMapLayers(page)
     await expect(page.locator('[data-layer-key="satellite"]')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Карта и слои', exact: true }).press('Escape')
+    await page.getByRole('button', { name: 'Слои карты', exact: true }).press('Escape')
     await expect.poll(() => tilesPresent(page)).toBe(false)
 
     await enterRadius(page, 500, 800, () => expect(calls).toHaveLength(2))
