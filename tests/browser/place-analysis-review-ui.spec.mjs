@@ -20,12 +20,47 @@ async function setup(page,partial=false){
  await pick(page);await page.getByRole('button',{name:'Анализировать точку',exact:true}).click();await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово');return calls
 }
 async function pick(page){await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Выбранная точка'})).toBeVisible()}
+
+test('place controls are in the header and wrap without moving tabs into it', async ({ page }, info) => {
+    const widths = { 'phone-320': 320, 'phone-390': 390, 'short-desktop': 1440, 'very-short-desktop': 960 }
+    const width = widths[info.project.name] ?? page.viewportSize().width
+    await page.setViewportSize({ width, height: width <= 960 ? 500 : 900 })
+    await page.goto('/')
+    const header = page.getByRole('banner')
+    const search = header.getByRole('search')
+    const point = header.getByRole('button', { name: 'Точка на карте', exact: true })
+    const radius = header.getByRole('button', { name: 'Радиус 500 м', exact: true })
+    const analyze = header.getByRole('button', { name: 'Анализировать место', exact: true })
+    const tabs = page.getByRole('complementary', { name: 'Панель анализа места' }).getByRole('tablist')
+    await expect(analyze).toBeDisabled()
+    await expect(tabs).toBeVisible()
+    const [field, pick, range, apply, bar, results] = await Promise.all(
+        [search, point, radius, analyze, header, tabs].map(item => item.boundingBox()),
+    )
+    expect(pick.y).toBe(range.y)
+    expect(results.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1)
+    if (width > 1050) {
+        expect(pick.y).toBe(field.y)
+        expect(apply.y).toBe(field.y)
+        expect(pick.x).toBeGreaterThan(field.x + field.width)
+    } else {
+        expect(pick.y).toBeGreaterThanOrEqual(field.y + field.height)
+        if (width <= 480) expect(apply.y).toBeGreaterThanOrEqual(pick.y + pick.height)
+        else expect(apply.y).toBe(pick.y)
+    }
+    await radius.click()
+    await expect(header.getByRole('slider', { name: 'Радиус анализа', exact: true })).toBeVisible()
+    await expect(analyze).toBeInViewport()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await header.getByRole('slider', { name: 'Радиус анализа', exact: true }).press('Escape')
+    await expect(radius).toBeFocused()
+})
+
 test('pending card stays above markers; selected marker stays at its geographic screen anchor; explicit reverse belongs to search',async({page})=>{
  await setup(page)
  await switchAddressMode(page)
  await expect(page.getByRole('button',{name:'Найти адрес поблизости',exact:true})).toBeVisible()
- await expect(page.locator('.pa-header__controls .pa-place-button')).toHaveCount(0)
- await expect(page.locator('.pa-sidebar-search').getByRole('button', { name: 'Точка на карте' })).toBeVisible()
+ await expect(page.getByRole('banner').getByRole('button', { name: 'Точка на карте', exact: true })).toBeVisible()
  await expect(page.locator('[data-geocoding] button').filter({hasText:'Найти адрес поблизости'})).toHaveCount(1)
  await expect(page.locator('.pa-point-reference')).toHaveCount(1)
  await page.getByRole('tab',{name:'Объекты',exact:true}).click();await page.getByRole('button',{name:'Аптеки (1)',exact:true}).click()

@@ -564,64 +564,49 @@ onBeforeUnmount(() => {
                 </svg>
                 <span>Place<span>Lens</span></span>
             </a>
+            <div class="pa-search-fields">
+                <LocalAddressSearch ref="localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="acceptLocalAddress"
+                    @external-search="setSearchMode('geoapify', true)" />
+                <GeocodingSearch ref="geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
+                    @selected="acceptGeocodingSelection" @retired="retireGeocodingSelection" @authorization-expired="geocodingAuthorizationExpired = $event" @preview="previewGeocoding" @point="onMapPoint" />
+                <div class="pa-search-mode" @focusout="leaveSearchMode"
+                    @keydown.esc.stop="closeSearchMode">
+                    <button ref="searchModeToggle" class="pa-search-mode__toggle" type="button" aria-label="Режим поиска"
+                        :title="searchMode === 'local' ? 'Режим поиска · локальный' : 'Режим поиска · Geoapify'"
+                        :class="{ 'is-external': searchMode === 'geoapify' }" :aria-expanded="searchModeOpen"
+                        aria-controls="pa-search-mode-options" @click="searchModeOpen = !searchModeOpen">
+                        <SlidersHorizontal :size="17" aria-hidden="true" />
+                    </button>
+                    <div v-show="searchModeOpen" id="pa-search-mode-options" class="pa-search-mode__options" role="group" aria-label="Поиск адреса">
+                        <button class="pa-outline" type="button" :aria-pressed="searchMode === 'local'" @click="setSearchMode('local')">Локальный поиск</button>
+                        <button class="pa-outline" type="button" :aria-pressed="searchMode === 'geoapify'" @click="setSearchMode('geoapify')">Через интернет (Geoapify)</button>
+                    </div>
+                </div>
+            </div>
+            <div class="pa-place-controls">
+                <button ref="placeButton" class="pa-search-point" type="button" :aria-pressed="pickMode"
+                    @click="pickMode ? cancelPick() : startPointPick()">
+                    <MapPin :size="16" aria-hidden="true" /> Точка на карте
+                </button>
+                <div class="pa-radius" @keydown.esc.stop="closeRadius">
+                    <button ref="radiusToggle" class="pa-outline pa-radius__toggle" type="button" :aria-expanded="radiusOpen"
+                        aria-controls="pa-radius-options" @click="radiusOpen = !radiusOpen">
+                        Радиус {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
+                    </button>
+                    <div v-show="radiusOpen" id="pa-radius-options" class="pa-radius__options">
+                        <label for="pa-radius-number">Радиус анализа:</label>
+                        <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="50" @change="normalizeRadius">
+                        <span class="pa-radius__unit">м</span>
+                        <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50" aria-label="Радиус анализа" @change="normalizeRadius">
+                    </div>
+                </div>
+                <button class="pa-primary pa-apply-analysis" type="button" :disabled="!analysis.input.value || !!geocodingSelection && geocodingAuthorizationExpired" :aria-describedby="!hasSelection ? 'pa-selection-hint' : undefined" @click="runAnalysis">{{ radiusPending ? `Пересчитать для ${nextRadius} м` : 'Анализировать место' }}</button>
+            </div>
+            <p v-if="pickMode" class="pa-pick-hint" role="status">Выберите точку на карте: клик или Enter в текущем центре. Escape — отмена.</p>
         </header>
 
         <div ref="workspace" class="pa-body" :class="{ 'is-resizing': sidebarDragging }" :style="sidebarStyle">
             <aside id="pa-panel" class="pa-panel" aria-label="Панель анализа места">
-                <div class="pa-sidebar-search">
-                    <div class="pa-search-fields">
-                        <LocalAddressSearch ref="localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="acceptLocalAddress"
-                            @external-search="setSearchMode('geoapify', true)" />
-                        <GeocodingSearch ref="geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
-                            @selected="acceptGeocodingSelection" @retired="retireGeocodingSelection" @authorization-expired="geocodingAuthorizationExpired = $event" @preview="previewGeocoding" @point="onMapPoint" />
-                        <div class="pa-search-mode" @focusout="leaveSearchMode"
-                            @keydown.esc.stop="closeSearchMode">
-                            <button ref="searchModeToggle" class="pa-search-mode__toggle" type="button" aria-label="Режим поиска"
-                                :title="searchMode === 'local' ? 'Режим поиска · локальный' : 'Режим поиска · Geoapify'"
-                                :class="{ 'is-external': searchMode === 'geoapify' }" :aria-expanded="searchModeOpen"
-                                aria-controls="pa-search-mode-options" @click="searchModeOpen = !searchModeOpen">
-                                <SlidersHorizontal :size="17" aria-hidden="true" />
-                            </button>
-                            <div v-show="searchModeOpen" id="pa-search-mode-options" class="pa-search-mode__options" role="group" aria-label="Поиск адреса">
-                                <button class="pa-outline" type="button" :aria-pressed="searchMode === 'local'" @click="setSearchMode('local')">Локальный поиск</button>
-                                <button class="pa-outline" type="button" :aria-pressed="searchMode === 'geoapify'" @click="setSearchMode('geoapify')">Через интернет (Geoapify)</button>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="pa-place-controls">
-                        <button ref="placeButton" class="pa-search-point" type="button" :aria-pressed="pickMode"
-                            @click="pickMode ? cancelPick() : startPointPick()">
-                            <MapPin :size="16" aria-hidden="true" /> Точка на карте
-                        </button>
-                        <div class="pa-radius" @keydown.esc.stop="closeRadius">
-                            <button ref="radiusToggle" class="pa-outline pa-radius__toggle" type="button" :aria-expanded="radiusOpen"
-                                aria-controls="pa-radius-options" @click="radiusOpen = !radiusOpen">
-                                Радиус {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
-                            </button>
-                            <div v-show="radiusOpen" id="pa-radius-options" class="pa-radius__options">
-                                <label for="pa-radius-number">Радиус анализа:</label>
-                                <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="50" @change="normalizeRadius">
-                                <span class="pa-radius__unit">м</span>
-                                <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50" aria-label="Радиус анализа" @change="normalizeRadius">
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <p v-if="pickMode" class="pa-pick-hint" role="status">Выберите точку на карте: клик или Enter в текущем центре. Escape — отмена.</p>
-                <div class="pa-api-actions">
-                    <section v-if="hasSelection" class="pa-analysis-selection" aria-label="Анализируемое место">
-                        <strong>{{ analysisPlaceLabel }}</strong>
-                        <span>Радиус анализа {{ mapRadius }} м</span>
-                    </section>
-                    <p v-else class="pa-note">Выберите адресный объект или точку карты.</p>
-                    <div class="pa-api-actions__main">
-                        <button class="pa-primary" type="button" :disabled="!analysis.input.value || !!geocodingSelection && geocodingAuthorizationExpired" :aria-describedby="!hasSelection ? 'pa-selection-hint' : undefined" @click="runAnalysis">{{ radiusPending ? `Пересчитать для ${nextRadius} м` : 'Анализировать место' }}</button>
-                        <p v-if="radiusPending && displayedGeometry" class="pa-radius-note" role="status">На карте прежний контур · {{ mapRadius }} м</p>
-                        <PointAddressReference v-if="referencePoint && !pendingPoint" :candidates="pointCandidates" :status="pointStatus"
-                            :transition-pending="transitionPending" :transition-error="transitionError"
-                            @analyze="pointReference.analyzeAddress" @retry="pointReference.retry" />
-                    </div>
-                </div>
                 <nav class="pa-tabs" role="tablist" aria-label="Разделы анализа">
                     <button
                         v-for="tab in tabOrder"
@@ -640,6 +625,17 @@ onBeforeUnmount(() => {
                         @keydown="tabKey"
                     ><component :is="tabIcons[tab]" :size="15" aria-hidden="true" />{{ tabLabels[tab] }}</button>
                 </nav>
+
+                <div v-if="hasSelection" class="pa-selection-context">
+                    <section class="pa-analysis-selection" aria-label="Анализируемое место">
+                        <strong>{{ analysisPlaceLabel }}</strong>
+                        <span>Радиус анализа {{ mapRadius }} м</span>
+                    </section>
+                    <p v-if="radiusPending && displayedGeometry" class="pa-radius-note" role="status">На карте прежний контур · {{ mapRadius }} м</p>
+                    <PointAddressReference v-if="referencePoint && !pendingPoint" :candidates="pointCandidates" :status="pointStatus"
+                        :transition-pending="transitionPending" :transition-error="transitionError"
+                        @analyze="pointReference.analyzeAddress" @retry="pointReference.retry" />
+                </div>
 
                 <div :id="`pa-panel-${activeTab}`" class="pa-panel__scroll" role="tabpanel" :aria-labelledby="`pa-tab-${activeTab}`">
                     <PlaceAnalysisGuide v-if="hasSelection && (activeTab === 'air' || activeTab === 'satellite')" :key="activeTab" :topic="activeTab" />
