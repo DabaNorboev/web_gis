@@ -317,13 +317,19 @@ export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): 
     if (extent.some((n, i) => Math.abs(n - v.analysis_bounds[i]) > 1e-7)) return invalid()
     return v as PlaceAnalysisResponse
 }
-export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal: AbortSignal): Promise<void> {
+export type SelectionPreview = Pick<PlaceAnalysisResponse, 'analysis_area' | 'radius_m'>
+
+export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal: AbortSignal, radius?: number): Promise<SelectionPreview | null> {
     const response = await requestJson('/api/v1/place-analysis/selection', {
         method: 'POST', signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lon, lat }),
+        body: JSON.stringify(radius === undefined ? { lon, lat } : { lon, lat, radius_m: radius }),
     })
     if (!record(response) || response.status !== 'INSIDE') throw new ApiRequestError('invalid_response')
+    if (radius === undefined || response.analysis_area === undefined) return null
+    if (!point(response.point) || response.point.lon !== lon || response.point.lat !== lat
+        || response.radius_m !== radius || !geometry(response.analysis_area) || response.analysis_area.type !== 'Polygon') return invalid()
+    return { analysis_area: response.analysis_area, radius_m: radius } as SelectionPreview
 }
 
 export async function fetchPlaceAnalysis(input: PlaceAnalysisInput, signal?: AbortSignal): Promise<PlaceAnalysisResponse> {
