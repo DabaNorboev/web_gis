@@ -317,11 +317,11 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     await expect(note).toBeHidden()
     await openMapSettings(page)
     await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
+    // Fitting the analysis area can land on either side of zoom 15.
+    // The visibility cutoff is checked below at explicit zoom levels.
     expect(await layer()).toMatchObject({
         type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 15,
-        layout: { visibility: 'none' },
     })
-    expect(await drawn()).toEqual([])
 
     await zoomToFootprints()
     await expect.poll(() => page.evaluate(() => {
