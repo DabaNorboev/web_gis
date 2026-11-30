@@ -258,10 +258,11 @@ function analysisWithAir(request, summary) {
 const airTab = page => page.getByRole('tab', { name: 'Воздух', exact: true })
 const airSeries = page => page.getByRole('region', { name: 'История PM2,5' })
 
-test('nearest station reading opens Air; an off-screen station can be shown again', async ({ page }) => {
+test('nearest station reading opens Air; an off-screen station can be shown again', async ({ page }, info) => {
+    if (info.project.name === 'phone-320') await page.setViewportSize({ width: 320, height: 500 })
     const { summary, histories } = airFixture(airSnapshot.snapshot_version, 0, [[0], [12], [11], [8]])
     for (const [index, station] of summary.stations.entries()) {
-        Object.assign(station, { name: `Станция ${index + 1}`, lon: 92.85 + index * .006, lat: 56.01,
+        Object.assign(station, { name: `Станция ${index + 1}`, lon: 92.878 + index * .006, lat: 56.028,
             crs: 'EPSG:4326', distance_m: 1600 + index * 100,
             coordinate_reason: 'A11_OPERATOR_MAP_INTERPRETATION',
             coordinate_provenance: { raw_file: 'raw/air-project9-api.json', source_id: station.id } })
@@ -281,6 +282,19 @@ test('nearest station reading opens Air; an off-screen station can be shown agai
     await overview.click({ position: { x: 12, y: 16 } })
     await expect(airTab(page)).toHaveAttribute('aria-selected', 'true')
     const list = page.getByRole('list', { name: 'Станции мониторинга воздуха' })
+    await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.97, 56.05], zoom: 16 }))
+    const locateNearest = page.getByRole('button', { name: 'Показать ближайшую станцию', exact: true })
+    await expect(locateNearest).toBeVisible()
+    await locateNearest.press('Enter')
+    await expect(locateNearest).toHaveCount(0)
+    const nearestMarker = stationMarker(page, nearest.station_id)
+    await expect(nearestMarker.locator('.pa-map-station__icon')).toBeInViewport()
+    await expect.poll(() => nearestMarker.evaluate(marker => {
+        const box = marker.getBoundingClientRect()
+        return marker.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })).toBe(true)
+    await showAnalysisSheet(page)
+    await expect(list.getByRole('button', { name: 'Станция 1', exact: true })).toHaveAttribute('aria-pressed', 'false')
     await expect(list.getByRole('button')).toHaveCount(3)
     await page.getByRole('button', { name: 'Ещё 1', exact: true }).click()
     await expect(list.getByRole('button')).toHaveCount(4)
@@ -380,6 +394,10 @@ test('exact address and keyboard station choice show zero and two distinct gaps'
     }
     expect(calls).toHaveLength(3)
     expect(historyCalls).toBe(1)
+    const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
+    await layers.press('Enter')
+    await expect(page.getByText('В выпуске нет станций с координатами для карты.', { exact: false })).toBeVisible()
+    await layers.press('Escape')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Готово')
 })
@@ -879,6 +897,7 @@ test('station markers default to the last numeric hour and restore it after a ma
     const automatic = page.getByRole('region', { name: 'Последний час PM2,5' })
     await expect(automatic).toHaveCount(0)
     const marker = stationMarker(page, '1001')
+    await expect(marker.locator('.pa-map-station__icon')).toBeVisible()
     await expect(marker.locator('.pa-map-station__hour')).toHaveText('0')
     await expect(marker).toHaveAccessibleName(/PM2,5 · 0 мкг\/м³/)
     await expect(stationMarker(page, '1002')).toHaveText('—')
@@ -908,6 +927,7 @@ test('station markers default to the last numeric hour and restore it after a ma
     await expect(automatic.getByRole('status')).toHaveText('В выпуске нет числовых наблюдений.')
     await expect(automatic.locator('time')).toHaveCount(0)
     await expect(marker.locator('.pa-map-station__hour')).toBeHidden()
+    await expect(marker.locator('.pa-map-station__icon')).toBeVisible()
     expect(hourCalls).toHaveLength(3)
 })
 

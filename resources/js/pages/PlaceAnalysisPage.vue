@@ -279,6 +279,9 @@ const poiNumbers = computed(() => new Map(activeTab.value === 'objects'
     ? listedPois.value.map((poi, index) => [poi.id, index + 1]) : []))
 const selectedStationId = ref<string | null>(null)
 const stationContext = shallowRef<AnalysisPoint | null>(null)
+const nearestMappedStation = computed(() => airData.value?.stations
+    .filter(station => station.crs === 'EPSG:4326' && station.distance_m !== null)
+    .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity))[0])
 const mapStations = computed(() => airData.value?.stations.flatMap(station =>
     station.crs === 'EPSG:4326' ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : [],
 ) ?? [])
@@ -339,13 +342,22 @@ function setMapCategories(visible: boolean) {
 }
 const showSatellite = ref(true)
 const showStations = ref(true)
-const showAirHour = computed(() => (activeTab.value === 'air' || showStations.value)
+const showAirHour = computed(() => showStations.value
     && !pickMode.value && !moveMode.value && !pendingPoint.value && !geocodingPreview.value
     && !!mapRef.value?.visibleStationIds.length
     && (selectedHour.value !== null || airData.value?.last_numeric_observed_at_raw === null))
-const showStationLocation = computed<boolean>(() => showStations.value && !!stationContext.value && !!selectedStationId.value
-    && !!mapRef.value?.mapReady && !mapRef.value.visibleStationIds.includes(selectedStationId.value)
-    && !pickMode.value && !moveMode.value && !pendingPoint.value && !geocodingPreview.value)
+const stationToShow = computed(() => {
+    const view = mapRef.value
+    if (!showStations.value || !view?.mapReady || pickMode.value || moveMode.value || pendingPoint.value || geocodingPreview.value) return null
+    if (stationContext.value && selectedStationId.value && !view.visibleStationIds.includes(selectedStationId.value)) {
+        return { point: stationContext.value, label: 'Показать станцию' }
+    }
+    const nearest = nearestMappedStation.value
+    if (activeTab.value === 'air' && displayedGeometry.value && !view.visibleStationIds.length && nearest?.crs === 'EPSG:4326') {
+        return { point: { lon: nearest.lon, lat: nearest.lat }, label: 'Показать ближайшую станцию' }
+    }
+    return null
+})
 const showRadius = ref(true)
 const showServiceBoundary = ref(true)
 const mapMenu = ref<'layers' | 'view' | null>(null)
@@ -813,9 +825,11 @@ function selectStationFromMap(id: string) {
 }
 
 function showStationOnMap() {
+    const target = stationToShow.value
+    if (!target) return
     if (mobile.value) sheetPosition.value = 'collapsed'
     void nextTick(() => {
-        mapRef.value?.fitContext()
+        mapRef.value?.fitStation(target.point)
         mapRef.value?.focusMap()
     })
 }
@@ -1160,7 +1174,8 @@ onBeforeUnmount(() => {
                         </section>
                         <div v-if="activeTab === 'air'" class="pa-legend">
                             <strong class="pa-legend__title">Условные обозначения</strong>
-                            <div class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> Станция мониторинга</div>
+                            <div v-if="mapStations.length" class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> Станция мониторинга</div>
+                            <p v-else-if="airData?.stations.length" class="pa-legend__note">В выпуске нет станций с координатами для карты. Список станций доступен во вкладке «Воздух».</p>
                             <div class="pa-legend__row"><CircleDashed class="pa-legend__icon" :size="14" aria-hidden="true" /> Радиус анализа ({{ mapRadius }} м)</div>
                         </div>
                     </aside>
@@ -1238,7 +1253,7 @@ onBeforeUnmount(() => {
                             <button v-if="selectionIssue === 'outside'" type="button" class="pa-outline" @click="returnToCity">Вернуться к Красноярску</button>
                         </p>
                     </template>
-                    <template v-if="showAirHour || showStationLocation" #air-hour>
+                    <template v-if="showAirHour || stationToShow" #air-hour>
                         <section v-if="showAirHour" class="pa-air-map-hour"
                             :class="{ 'pa-air-map-hour--overview': activeTab !== 'air' && !explicitHour }"
                             :aria-label="explicitHour ? 'Выбранный час PM2,5' : 'Последний час PM2,5'">
@@ -1260,8 +1275,8 @@ onBeforeUnmount(() => {
                             </div>
                             <button v-if="selectedHour && hourState.phase === 'error'" class="pa-outline" type="button" @click="loadHour">Повторить</button>
                         </section>
-                        <div v-if="showStationLocation" class="pa-air-map-hour">
-                            <button class="pa-outline" type="button" @click="showStationOnMap">Показать станцию</button>
+                        <div v-if="stationToShow" class="pa-air-map-hour">
+                            <button class="pa-outline" type="button" @click="showStationOnMap">{{ stationToShow.label }}</button>
                         </div>
                     </template>
                 </PlaceAnalysisMap>

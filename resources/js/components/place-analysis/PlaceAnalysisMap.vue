@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, render, watch, type Component } from 'vue'
-import { BusFront, Pill, ShoppingBasket, Trees, TriangleAlert, Baby, GraduationCap } from '@lucide/vue'
+import { BusFront, Pill, RadioTower, ShoppingBasket, Trees, TriangleAlert, Baby, GraduationCap } from '@lucide/vue'
 import {
     Map as MapLibreMap,
     LngLatBounds,
@@ -238,7 +238,8 @@ function applyMarkerOrder() {
         marker.getElement().style.zIndex = String(id === props.selectedPoi ? 80 : id === props.highlightedPoi ? 79 : 20 + rank('objects'))
     }
     for (const marker of stationMarkers) {
-        marker.getElement().style.zIndex = String(20 + rank('stations'))
+        const element = marker.getElement()
+        element.style.zIndex = String(element.dataset.stationId === props.selectedStation ? 78 : 20 + rank('stations'))
     }
 }
 
@@ -532,6 +533,7 @@ function syncMarkersNow() {
             const element = document.createElement('button')
             element.type = 'button'
             element.className = `pa-map-station${station.id === props.selectedStation ? ' is-selected' : ''}`
+            render(h(RadioTower, { size: 15, class: 'pa-map-station__icon', 'aria-hidden': 'true' }), element)
             const caption = document.createElement('span')
             caption.className = 'pa-map-station__hour'
             caption.setAttribute('aria-hidden', 'true')
@@ -652,7 +654,11 @@ function fitContext() {
     if (!props.draftMode && !props.moveMode) fitMapBounds(false)
 }
 
-function fitMapBounds(focusPlace: boolean) {
+function fitStation(point: AnalysisPoint) {
+    fitMapBounds(false, point)
+}
+
+function fitMapBounds(focusPlace: boolean, station = props.stationContext) {
     if (!map || !ready || !container.value) return
     const bounds = new LngLatBounds()
     const previewBounds = !focusPlace && props.addressPreview?.groups[0]?.bounds
@@ -665,14 +671,15 @@ function fitMapBounds(focusPlace: boolean) {
     } else {
         return
     }
-    if (!focusPlace && !previewBounds && props.stationContext) {
-        bounds.extend([props.stationContext.lon, props.stationContext.lat])
+    const stationInFrame = !focusPlace && !previewBounds ? station : null
+    if (stationInFrame) {
+        bounds.extend([stationInFrame.lon, stationInFrame.lat])
     }
-    const padding = contextPadding()
+    const padding = contextPadding(Boolean(stationInFrame))
     if (padding) map.fitBounds(bounds, { padding, maxZoom: previewBounds ? 16.5 : 15.15, duration: 0 })
 }
 
-function contextPadding() {
+function contextPadding(frameStation = false) {
     const area = container.value?.getBoundingClientRect()
     if (!area?.width || !area.height) return null
     const shell = container.value?.closest('.pa-map-shell')
@@ -680,8 +687,11 @@ function contextPadding() {
     const stacked = window.matchMedia('(max-width: 820px)').matches
     const draftCardWidth = !stacked && props.draftMode ? shell?.querySelector('.pa-point-card')?.clientWidth ?? 0 : 0
     const bottom = cameraBottomInset(area.height)
+    const zoomBottom = frameStation ? shell?.querySelector('.pa-map-zoom')?.getBoundingClientRect().bottom : undefined
+    // Leave room for the station badge below the floating zoom buttons.
+    const top = Math.max(stacked ? 24 : 32, zoomBottom === undefined ? 0 : zoomBottom - area.top + 22)
     return {
-        top: stacked ? 24 : 32,
+        top,
         left: stacked ? 16 : Math.max(32, Math.min(draftCardWidth + 24, area.width * .38)),
         bottom: (stacked ? 16 : 32) + bottom,
         right: stacked ? 60 : Math.min((menu?.clientWidth ?? 0) + 32, area.width - 120),
@@ -1041,7 +1051,7 @@ function showCity(point: AnalysisPoint) {
     focusMap()
 }
 
-defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitDraftArea, fitRadiusComparison, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
+defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitStation, fitDraftArea, fitRadiusComparison, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
 
 onMounted(initMap)
 onBeforeUnmount(() => {
