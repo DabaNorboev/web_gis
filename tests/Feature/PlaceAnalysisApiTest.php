@@ -57,6 +57,35 @@ class PlaceAnalysisApiTest extends TestCase
             ->assertUnprocessable()->assertDontSee('private-canary');
     }
 
+    public function test_selection_preview_returns_the_server_circle_after_the_boundary_check(): void
+    {
+        $point = ['lon' => .12, 'lat' => .23];
+        $geometry = ['analysis_area' => ['type' => 'Polygon', 'coordinates' => [[[.1, .2], [.2, .2], [.2, .3], [.1, .2]]]],
+            'analysis_bounds' => [.1, .2, .2, .3]];
+        $this->mock(GeocodingScope::class, function ($m) use ($point) {
+            $m->shouldReceive('covers')->with($point)->once()->andReturn(true);
+            $m->shouldReceive('covers')->with(['lon' => .24, 'lat' => .36])->once()->andReturn(false);
+        });
+        $this->mock(AnalysisArea::class, fn ($m) => $m->shouldReceive('forPoint')->with(.12, .23, 800)->once()->andReturn($geometry));
+
+        $this->postJson(self::PATH.'/selection', $point + ['radius_m' => 800])->assertOk()
+            ->assertExactJson(['status' => 'INSIDE', 'point' => $point, 'radius_m' => 800] + $geometry);
+        $this->postJson(self::PATH.'/selection', ['lon' => .24, 'lat' => .36, 'radius_m' => 800])
+            ->assertUnprocessable()->assertJsonPath('code', 'OUTSIDE_SERVICE_AREA')->assertJsonMissingPath('analysis_area');
+        foreach ([199, 1001, '800', 500.1] as $invalid) {
+            $this->postJson(self::PATH.'/selection', $point + ['radius_m' => $invalid])->assertUnprocessable();
+        }
+    }
+
+    public function test_selection_preview_failure_keeps_private_details_out_of_the_response(): void
+    {
+        $this->mock(AnalysisArea::class, fn ($m) => $m->shouldReceive('forPoint')->once()->andThrow(new RuntimeException('private-canary')));
+
+        $this->postJson(self::PATH.'/selection', ['lon' => .12, 'lat' => .23, 'radius_m' => 500])
+            ->assertStatus(503)->assertJsonPath('code', 'SELECTION_PREVIEW_UNAVAILABLE')->assertDontSee('private-canary')
+            ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer');
+    }
+
     public function test_outside_address_is_rejected_using_the_resolved_coordinates(): void
     {
         $address = ['id' => 'osm:way:1', 'object' => ['lon' => .4, 'lat' => .5]];

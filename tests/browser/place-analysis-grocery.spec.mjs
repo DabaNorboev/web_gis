@@ -1,11 +1,12 @@
 import { test, expect } from '@playwright/test'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
+import { showAnalysisSheet } from './support/map-controls.mjs'
 
 async function choosePoint(page) {
     await expect.poll(() => page.evaluate(() => !!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).focus()
     await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
 }
 function groceryResponse(request, mode = 'objects') {
     const response = responseFor(request, { poi: mode === 'error' ? 'ERROR' : 'READY' })
@@ -37,7 +38,8 @@ test('grocery source polygons and points share list/map selection; missing categ
     await page.route('**/api/v1/place-analysis', route => { const r = groceryResponse(route.request().postDataJSON()); if (r.blocks.poi) response = r; return route.fulfill({ json: r }) })
     await page.goto('/analysis'); await choosePoint(page)
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
-    await page.getByRole('tab', { name: 'Объекты', exact: true }).click()
+    await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
+    await page.getByRole('button', { name: 'Продукты (2)', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Продукты (2)', exact: true })).toHaveClass(/is-active/)
     const row = page.getByRole('button', { name: 'Synthetic grocery polygon 31 м по прямой', exact: true })
     await row.click(); await expect(row).toHaveAttribute('aria-pressed', 'true')
@@ -51,26 +53,30 @@ test('grocery source polygons and points share list/map selection; missing categ
     await expect(page.locator('.pa-map-marker')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map').getSource('pa-poi').serialize().data.features.length)).toBe(0)
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
-    await page.locator('.pa-map').scrollIntoViewIfNeeded()
+    await showAnalysisSheet(page, 'collapsed')
+    await page.evaluate(({ lon, lat }) =>
+        window.__smokeMapIn('.pa-map').jumpTo({ center: [lon, lat], zoom: 14.5 }), response.place.point)
     await page.locator('.pa-map-marker[data-poi-id="osm:node:100"]').click()
     await expect(page.getByRole('button', { name: 'Synthetic grocery point 0 м по прямой', exact: true })).toHaveAttribute('aria-pressed', 'true')
     // Select the actual full source polygon through the map canvas, not its distant marker.
-    await page.locator('.pa-map').scrollIntoViewIfNeeded()
+    await showAnalysisSheet(page, 'collapsed')
     const hit = await page.evaluate(p => { const q = window.__smokeMapIn('.pa-map').project([p.lon+.003,p.lat]); return { x: q.x, y: q.y } }, response.place.point)
     await page.locator('.pa-map .maplibregl-canvas').click({ position: hit })
     await expect(row).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('dialog', { name: 'Выбранная точка' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Подтвердите точку' })).toHaveCount(0)
 })
 
 for (const mode of ['zero','partial','error']) {
     test(`grocery ${mode} state is distinct from unavailable categories`, async ({ page }) => {
         await page.route('**/api/v1/place-analysis', route => route.fulfill({ json: groceryResponse(route.request().postDataJSON(), mode) }))
         await page.goto('/analysis'); await choosePoint(page)
-        await page.getByRole('tab', { name: 'Объекты', exact: true }).click()
+        await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
         if (mode === 'zero') {
+            await page.getByRole('button', { name: 'Продукты (0)', exact: true }).click()
             await expect(page.getByText('Продукты · 0 в круге', { exact: true })).toBeVisible()
             await expect(page.getByRole('button', { name: 'Продукты (0)', exact: true })).toBeVisible()
         } else if (mode === 'partial') {
+            await page.getByRole('button', { name: 'Продукты (—)', exact: true }).click()
             await expect(page.getByRole('status').filter({ hasText: 'Продукты · показано 2 в круге. Данные загружены частично.' })).toBeVisible()
             await expect(page.getByRole('button', { name: 'Продукты (—)', exact: true })).toBeVisible()
             await expect(page.locator('.pa-objects > li')).toHaveCount(2)

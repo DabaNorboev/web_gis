@@ -53,7 +53,13 @@ export interface AnalysisPoi {
     access: string | null; source: string; dataset_import_id: number | null
     observed_at: string | null; source_updated_at: string | null
 }
-export interface PoiData { official_stop_summary?: { found_count: number | null; source_without_coordinates: number | null; excluded_outside_scope?: number }; items: AnalysisPoi[]; count: number | null; counts_by_category: PoiCategories<number | null> }
+export interface PoiData {
+    official_stop_summary?: { found_count: number | null; source_without_coordinates: number | null; excluded_outside_scope?: number }
+    items: AnalysisPoi[]
+    count: number | null
+    counts_by_category: PoiCategories<number | null>
+    dataset_by_category?: PoiCategories<number | null>
+}
 export interface SatelliteScene {
     scene_id: string; product_uri: string; tile: string; platform: string; baseline: string; datatake: string
     acquired_at_catalog: string; acquired_at_granule: string
@@ -190,6 +196,17 @@ export interface AirStationHistory extends AirSnapshotRef {
     source: 'air.krasn.ru/project/9'
     rows: AirObservation[]
     pm10_rows?: AirObservation[]
+}
+export interface AirDailyReading {
+    hours: number
+    value: number | null
+}
+export interface AirDailyHistory extends AirStationHistoryRequest {
+    source: 'air.krasn.ru/project/9'
+    aggregation: 'daily'
+    unit: 'µg/m³'
+    minimum_hours: 18
+    days: { day: string; pm2_5: AirDailyReading; pm10: AirDailyReading }[]
 }
 export interface AirSnapshotHourRequest {
     snapshot_version: string

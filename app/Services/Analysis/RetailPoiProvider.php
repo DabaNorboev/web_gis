@@ -14,7 +14,7 @@ class RetailPoiProvider
     public function analyze(array $point, int $radius): array
     {
         $coverage = $completeness = $availability = $items = [];
-        $counts = [];
+        $counts = $datasets = [];
         $providers = ['grocery' => $this->grocery, 'pharmacy' => $this->pharmacy, 'official_stop' => $this->officialStops, 'park' => $this->parks];
         $education = config('place_analysis.education_enabled');
         if ($education) {
@@ -34,6 +34,7 @@ class RetailPoiProvider
             $completeness[$category] = $result->completeness;
             $availability[$category] = ['status' => $result->status, 'code' => $result->code, 'message' => $result->coverage['reason']];
             $counts[$category] = $result->count;
+            $datasets[$category] = $result->datasetImportId;
             $stopSummary = $result->officialStopSummary ?? $stopSummary;
             $ready = $ready || $result->status === 'READY';
             $failed = $failed || $result->status === 'ERROR';
@@ -68,6 +69,7 @@ class RetailPoiProvider
             'availability_by_category' => $availability,
             'coverage' => ['status' => $summary, 'reason' => 'Покрытие определяется отдельно по категориям.', 'available_radius_m' => null, 'by_category' => $coverage],
             'completeness' => ['status' => in_array('PARTIAL', array_column($completeness, 'status'), true) ? 'PARTIAL' : 'UNKNOWN', 'reason' => 'Полнота источников относительно реального мира неизвестна.', 'by_category' => $completeness],
-            'data' => $ready ? ['official_stop_summary' => $stopSummary, 'items' => $items, 'count' => $total, 'counts_by_category' => $counts] : null];
+            'data' => $ready ? ['official_stop_summary' => $stopSummary, 'items' => $items, 'count' => $total, 'counts_by_category' => $counts,
+                'dataset_by_category' => $datasets] : null];
     }
 }

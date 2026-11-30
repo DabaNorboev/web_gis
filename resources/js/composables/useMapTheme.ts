@@ -1,18 +1,25 @@
-import { onMounted, onBeforeUnmount, readonly, ref } from 'vue'
-import { mapThemeStorageKey, parseMapTheme, type MapTheme } from '@/utils/mapTheme'
+import { computed, onMounted, onBeforeUnmount, readonly, ref, type Ref } from 'vue'
+import { mapThemes, mapThemeStorageKey, type MapTheme } from '@/utils/mapTheme'
 
-const theme = ref<MapTheme>('light')
+const selectedTheme = ref<MapTheme | null>(null)
 let initialized = false
-export function useMapTheme() {
+export function useMapTheme(siteScheme?: Readonly<Ref<'light' | 'dark'>>) {
+    const theme = computed(() => selectedTheme.value ?? siteScheme?.value ?? 'light')
     function restore() {
-        try { theme.value = parseMapTheme(window.localStorage.getItem(mapThemeStorageKey)) } catch { /* Private browser storage may be disabled. */ }
+        try {
+            const saved = window.localStorage.getItem(mapThemeStorageKey)
+            selectedTheme.value = mapThemes.find(({ key }) => key === saved)?.key ?? null
+        } catch { /* Private browser storage may be disabled. */ }
     }
-    function setTheme(value: MapTheme) {
-        theme.value = parseMapTheme(value)
-        try { window.localStorage.setItem(mapThemeStorageKey, theme.value) } catch { /* The current session still works. */ }
+    function setTheme(value: MapTheme | null) {
+        selectedTheme.value = value
+        try {
+            if (value === null) window.localStorage.removeItem(mapThemeStorageKey)
+            else window.localStorage.setItem(mapThemeStorageKey, value)
+        } catch { /* The current session still works. */ }
     }
     function storage(event: StorageEvent) { if (event.key === mapThemeStorageKey || event.key === null) restore() }
     onMounted(() => { if (!initialized) { restore(); initialized = true }; window.addEventListener('storage', storage) })
     onBeforeUnmount(() => window.removeEventListener('storage', storage))
-    return { theme: readonly(theme), setTheme }
+    return { theme, selectedTheme: readonly(selectedTheme), setTheme }
 }

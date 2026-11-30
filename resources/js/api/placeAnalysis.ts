@@ -1,6 +1,6 @@
 import { validGeocodedPlace, sameSnapshot } from './geocoding'
 import { ApiRequestError, requestJson } from './errors'
-import type { AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
+import type { AirDailyHistory, AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
 
 export const analysisBlockKeys: AnalysisBlockKey[] = ['poi', 'satellite', 'air']
 const coreCategories = ['grocery', 'pharmacy', 'official_stop', 'park'] as const
@@ -239,6 +239,26 @@ export async function fetchAirStationHistory(request: AirStationHistoryRequest, 
     const data = await requestJson(path, { signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
     return validateAirStationHistory(data, { snapshot_version, station_id })
 }
+export async function fetchAirDailyHistory(request: AirStationHistoryRequest, signal: AbortSignal): Promise<AirDailyHistory> {
+    const { snapshot_version, station_id } = request
+    if (!sha256(snapshot_version) || !stationId(station_id)) throw new ApiRequestError('http', 422, 'INVALID_REQUEST')
+    const path = `/api/v1/air/snapshots/${snapshot_version}/stations/${station_id}/history?period=30d`
+    const data = await requestJson(path, { signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
+    if (!record(data) || data.snapshot_version !== snapshot_version || data.station_id !== station_id
+        || data.source !== airSource || data.aggregation !== 'daily' || data.unit !== 'µg/m³'
+        || data.minimum_hours !== 18 || !Array.isArray(data.days) || data.days.length !== 30) {
+        throw new ApiRequestError('invalid_response')
+    }
+    const start = sourceHour(`${data.days[0]?.day} 00:00:00`)
+    const validReading = (reading: unknown) => record(reading) && integer(reading.hours, 0, 24)
+        && (Number(reading.hours) >= 18 ? typeof reading.value === 'number' && Number.isFinite(reading.value) : reading.value === null)
+    if (!data.days.every((item, index) => record(item) && date(item.day)
+        && sourceHour(`${item.day} 00:00:00`) === start + index * 24 * hourMs
+        && validReading(item.pm2_5) && validReading(item.pm10))) {
+        throw new ApiRequestError('invalid_response')
+    }
+    return data as unknown as AirDailyHistory
+}
 export function validateAirSnapshotHour(v: unknown, request: AirSnapshotHourRequest): AirSnapshotHour {
     if (!record(v) || !airSnapshot(v) || v.snapshot_version !== request.snapshot_version
         || v.observed_at_raw !== request.observed_at_raw || !inAirWindow(v.observed_at_raw, v.window_raw)
@@ -274,6 +294,8 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
     if (v.status !== 'READY' || v.code !== null || !record(v.data)) return false
     const d = v.data
     if (key === 'poi') return coverage(v.coverage) && categories.every(c => coverage(v.coverage.by_category?.[c]) && completeness(v.completeness.by_category?.[c]))
+        && (d.dataset_by_category === undefined || record(d.dataset_by_category)
+            && categories.every(c => d.dataset_by_category[c] === null || integer(d.dataset_by_category[c], 1)))
         && Array.isArray(d.items) && new Set(d.items.map((p: any) => p?.id)).size === d.items.length && d.items.every((p: any) => record(p)
             && typeof p.id === 'string' && /^(osm:(node|way|relation):[1-9][0-9]*|official-stop:.+)$/.test(p.id) && categories.includes(p.category)
             && (p.source_version === undefined || nullableText(p.source_version))
@@ -317,13 +339,19 @@ export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): 
     if (extent.some((n, i) => Math.abs(n - v.analysis_bounds[i]) > 1e-7)) return invalid()
     return v as PlaceAnalysisResponse
 }
-export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal: AbortSignal): Promise<void> {
+export type SelectionPreview = Pick<PlaceAnalysisResponse, 'analysis_area' | 'radius_m'>
+
+export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal: AbortSignal, radius?: number): Promise<SelectionPreview | null> {
     const response = await requestJson('/api/v1/place-analysis/selection', {
         method: 'POST', signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lon, lat }),
+        body: JSON.stringify(radius === undefined ? { lon, lat } : { lon, lat, radius_m: radius }),
     })
     if (!record(response) || response.status !== 'INSIDE') throw new ApiRequestError('invalid_response')
+    if (radius === undefined || response.analysis_area === undefined) return null
+    if (!point(response.point) || response.point.lon !== lon || response.point.lat !== lat
+        || response.radius_m !== radius || !geometry(response.analysis_area) || response.analysis_area.type !== 'Polygon') return invalid()
+    return { analysis_area: response.analysis_area, radius_m: radius } as SelectionPreview
 }
 
 export async function fetchPlaceAnalysis(input: PlaceAnalysisInput, signal?: AbortSignal): Promise<PlaceAnalysisResponse> {

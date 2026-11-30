@@ -2,6 +2,7 @@ import { pointReference } from '../../frontend/fixtures/point-address-reference.
 import { expect } from '@playwright/test'
 import { candidate, selection, envelope, iso } from '../../frontend/fixtures/geocoding.mjs'
 import { responseFor } from '../../frontend/fixtures/place-analysis.mjs'
+import { startPointSelection } from './map-controls.mjs'
 export async function fixtures(page, { candidateOverrides = {}, lookupError, confirmError, expired = false, expiresSoon = false } = {}) {
     const calls = [], requests = [], c = candidate(candidateOverrides)
     let current = selection(c, expiresSoon ? { expires_at: iso(7000), snapshot_expires_at: iso(7000) } : expired ? { expires_at: iso(-1000) } : {})
@@ -32,10 +33,16 @@ export async function fixtures(page, { candidateOverrides = {}, lookupError, con
     })
     return { calls, requests, c, get selected() { return current } }
 }
+export async function switchAddressMode(page) {
+    await page.getByRole('button', { name: 'Режим поиска', exact: true }).click()
+    const options = page.getByRole('group', { name: 'Поиск адреса', exact: true })
+    await options.getByRole('button', { pressed: false }).click()
+}
+
 export async function point(page) {
-    await page.getByRole('button', { name: 'Точка на карте', exact: true }).click()
+    await startPointSelection(page)
     await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
 }
 export async function preview(page) {
     const input = page.getByRole('combobox', { name: 'Поиск адреса' })

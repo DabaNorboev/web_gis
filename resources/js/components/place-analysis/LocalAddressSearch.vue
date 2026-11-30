@@ -8,7 +8,7 @@ import type { AddressResult } from '@/types/address'
 import type { AnalysisAddress } from '@/types/placeAnalysis'
 
 const props = defineProps<{ query: string; enabled: boolean }>()
-const emit = defineEmits<{ 'update:query': [string]; selected: [AnalysisAddress] }>()
+const emit = defineEmits<{ 'update:query': [string]; selected: [AnalysisAddress]; externalSearch: [] }>()
 const query = ref(props.query)
 watch(() => props.query, value => { query.value = value }, { flush: 'sync' })
 watch(query, value => emit('update:query', value), { flush: 'sync' })
@@ -107,7 +107,7 @@ function leaveList(event: FocusEvent) {
         activeIndex.value = -1
     }
 }
-defineExpose({ clearDraft, preview, highlightFromMap, choose })
+defineExpose({ clearDraft, preview, highlightFromMap, choose, focusInput: () => queryInput.value?.focus() })
 function key(event: KeyboardEvent) {
     if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
         event.preventDefault(); open.value = true
@@ -159,8 +159,11 @@ function key(event: KeyboardEvent) {
             <p v-if="empty && !unavailable" class="pa-note">Проверьте название улицы и номер дома.</p>
             <div class="pa-search-feedback__actions">
                 <button v-if="empty && !unavailable" class="pa-outline" type="button" @click="queryInput?.focus()">Уточнить адрес</button>
+                <button v-if="empty && !unavailable" class="pa-outline" type="button" aria-describedby="pa-external-search-notice"
+                    @click="emit('externalSearch')">Попробовать внешний поиск</button>
                 <button v-if="status === 'error'" class="pa-outline" type="button" @click="queryInput?.focus(); submit()">Повторить поиск</button>
             </div>
+            <p v-if="empty && !unavailable" id="pa-external-search-notice" class="pa-note">Текст запроса будет передан Geoapify.</p>
         </div>
     </div>
 </template>

@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AddressResolverController;
 use App\Http\Controllers\Api\V1\AddressSearchController;
 use App\Http\Controllers\Api\V1\AirSnapshotHourController;
 use App\Http\Controllers\Api\V1\AirStationHistoryController;
+use App\Http\Controllers\Api\V1\CurrentWeatherController;
 use App\Http\Controllers\Api\V1\GeocodingController;
 use App\Http\Controllers\Api\V1\ImageryBasemapController;
 use App\Http\Controllers\Api\V1\PlaceAnalysisController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Api\V1\PointAddressController;
 use App\Http\Controllers\Api\V1\SatelliteTileController;
 use App\Http\Controllers\Api\V1\TransportAnalysisController;
 use App\Http\Controllers\Api\V1\TripAnalysisController;
+use App\Http\Controllers\Api\V1\WindStationController;
 use App\Http\Middleware\LimitGeocodingRequest;
 use App\Http\Middleware\LimitPlaceAnalysisRequest;
 use App\Http\Middleware\LimitPointAddressRequest;
@@ -24,6 +26,9 @@ Route::post('v1/place-analysis', PlaceAnalysisController::class)
 Route::post('v1/place-analysis/selection', [PlaceAnalysisController::class, 'selection'])
     ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:120,1,place-selection']);
 
+Route::post('v1/place-analysis/wind-station', WindStationController::class)
+    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,wind-station']);
+
 Route::get('v1/air/snapshots/{snapshot}/hour', AirSnapshotHourController::class)
     ->where('snapshot', '[a-f0-9]{64}')
     ->middleware('throttle:60,1,air-hour');
@@ -31,6 +36,12 @@ Route::get('v1/air/snapshots/{snapshot}/hour', AirSnapshotHourController::class)
 Route::get('v1/air/snapshots/{snapshot}/stations/{station}/history', AirStationHistoryController::class)
     ->where(['snapshot' => '[a-f0-9]{64}', 'station' => '[1-9][0-9]{0,15}'])
     ->middleware('throttle:60,1,air-history');
+
+Route::get('v1/weather/current', CurrentWeatherController::class)
+    ->middleware('throttle:30,1,current-weather');
+
+Route::get('v1/weather/wind-rose', [CurrentWeatherController::class, 'windRose'])
+    ->middleware('throttle:30,1,wind-rose');
 
 Route::get('v1/transport/analysis', TransportAnalysisController::class);
 

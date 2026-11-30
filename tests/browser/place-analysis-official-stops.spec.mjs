@@ -1,3 +1,4 @@
+import { startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
@@ -24,13 +25,13 @@ for(const mode of ['ready','zero','partial','limited','error'])test(`official st
     await page.goto('/analysis')
     await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter')
-    await page.getByRole('button',{name:'Анализировать точку',exact:true}).click()
+    await page.getByRole('button',{name:'Использовать точку',exact:true}).click()
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
-    await page.getByRole('tab',{name:'Объекты',exact:true}).click()
+    await page.getByRole('tab',{name:'Что рядом',exact:true}).click()
     await page.getByRole('button',{name:`Остановки (${mode==='error'?'—':mode==='zero'?'0':mode==='limited'?'7':'2'})`,exact:true}).click()
     if(mode==='ready'||mode==='partial'||mode==='limited'){
         await expect(page.locator('.pa-objects > li')).toHaveCount(2)
-        await expect(page.locator('.pa-stop-found')).toHaveText(`Остановки · ${mode==='limited'?7:2} в круге`)
+        await expect(page.locator('.pa-stop-found')).toHaveText(mode==='limited' ? 'Остановки · 7 в круге · в списке 2' : 'Остановки · 2 в круге')
         await expect(page.locator('.pa-stop-unlocated')).toHaveText('В исходном наборе 2 записи без координат. Неизвестно, относятся ли они к этой окрестности')
         await expect(page.locator('.pa-map-marker')).toHaveCount(2)
         const row=page.locator('.pa-objects [data-poi-id="official-stop:3965"] > button');await row.click()
@@ -63,12 +64,12 @@ test('official found count follows radius and place; failed category never becom
     await page.route('**/api/v1/place-analysis',route=>{const r=route.request().postDataJSON();return route.fulfill({json:officialResponse(r,fail?'error':r.place.lon>93?'zero':r.radius_m===1000?'limited':'ready')})})
     await page.goto('/analysis')
     await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
-    async function choose(center){await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');if(center)await page.evaluate(async center=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));window.__smokeMapIn('.pa-map').jumpTo({center})},center);await page.keyboard.press('Enter');await page.getByRole('button',{name:'Анализировать точку',exact:true}).click();await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово');await page.getByRole('tab',{name:'Объекты',exact:true}).click()}
+    async function choose(center){await startPointSelection(page);if(center)await page.evaluate(async center=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));window.__smokeMapIn('.pa-map').jumpTo({center})},center);await page.keyboard.press('Enter');await page.getByRole('button',{name:'Использовать точку',exact:true}).click();await page.getByRole('tab',{name:'Что рядом',exact:true}).click();await expect(page.locator('.pa-found-summary')).toBeVisible()}
     await choose();await page.getByRole('button',{name:'Остановки (2)',exact:true}).click()
     await expect(page.locator('.pa-stop-found')).toHaveText('Остановки · 2 в круге')
+    await page.getByRole('button', { name: 'Радиус 500 м', exact: true }).click()
     await page.locator('#pa-radius-number').fill('1000');await page.locator('#pa-radius-number').press('Tab')
-    await page.getByRole('button', { name: 'Пересчитать для 1000 м', exact: true }).click()
-    await expect(page.locator('.pa-stop-found')).toHaveText('Остановки · 7 в круге')
+    await expect(page.locator('.pa-stop-found')).toHaveText('Остановки · 7 в круге · в списке 2')
     await expect(page.locator('.pa-objects > li')).toHaveCount(2) // A limited list must not redefine found_count.
     // Pan after entering pick mode: focusing the map can resize/refit its viewport.
     await choose([93.1,56.1]);await page.getByRole('button',{name:'Остановки (0)',exact:true}).click()

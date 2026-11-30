@@ -3,23 +3,22 @@ import type { Map, StyleSpecification } from 'maplibre-gl'
 export const mapThemes = [
     { key: 'light', label: 'Светлая' },
     { key: 'streets', label: 'Улицы' },
+    { key: 'bright', label: 'Яркая' },
     { key: 'dark', label: 'Тёмная' },
 ] as const
 export type MapTheme = typeof mapThemes[number]['key']
 export const mapThemeStorageKey = 'placelens:map-theme:v1'
-export function parseMapTheme(value: unknown): MapTheme {
-    return mapThemes.some(theme => theme.key === value) ? value as MapTheme : 'light'
-}
 
 // Local cartographic variants of the existing licensed OpenMapTiles style.
 // Sources, geometry, fonts, sprites, filters and Russian label fallback stay intact.
 export function themedBasemap(base: StyleSpecification, theme: MapTheme): StyleSpecification {
     const style = structuredClone(base)
-    if (theme === 'streets') return style
+    if (theme === 'bright') return style
     const dark = theme === 'dark'
     const palette = dark
         ? { ground: '#202832', land: '#252f38', green: '#293d38', water: '#213e51', building: '#3c4651', edge: '#535f6c', road: '#56616f', casing: '#28323c', major: '#697580', text: '#cbd4dc', muted: '#9eacb9', halo: '#202832' }
         : { ground: '#f5f6f3', land: '#f0f2ee', green: '#e5ece4', water: '#dceaf0', building: '#e0e4e2', edge: '#cbd1d0', road: '#ffffff', casing: '#dce0dd', major: '#e1ded2', text: '#52616a', muted: '#74828a', halo: '#f7f8f5' }
+    if (theme === 'streets') Object.assign(palette, { ground: '#f3efe8', land: '#f0ece5', green: '#dce8d6', water: '#cde3ea', building: '#ddd8cf', edge: '#c7c1b6', casing: '#dad4c7', major: '#ecdbaf' })
     for (const layer of style.layers) {
         const sourceLayer = 'source-layer' in layer ? layer['source-layer'] : ''
         if (layer.type === 'background') layer.paint = { ...layer.paint, 'background-color': palette.ground }

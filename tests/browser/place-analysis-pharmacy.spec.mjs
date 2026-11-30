@@ -28,9 +28,9 @@ for (const pharmacyStatus of ['READY','UNAVAILABLE','ERROR']) {
         await expect.poll(() => page.evaluate(() => !!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
         await page.getByRole('button', { name: 'Точка на карте', exact: true }).focus()
         await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
-        await page.getByRole('button', { name: 'Анализировать точку', exact: true }).click()
+        await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
         await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
-        await page.getByRole('tab', { name: 'Объекты', exact: true }).click()
+        await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
         await expect(page.getByRole('button', { name: 'Продукты (1)', exact: true })).toBeVisible()
         await page.getByRole('button', { name: pharmacyStatus === 'READY' ? 'Аптеки (1)' : 'Аптеки (—)', exact: true }).click()
         if (pharmacyStatus === 'READY') {

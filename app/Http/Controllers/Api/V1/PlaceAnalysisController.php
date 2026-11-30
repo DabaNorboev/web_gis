@@ -13,9 +13,10 @@ class PlaceAnalysisController extends Controller
 {
     public function selection(PlaceSelectionRequest $request, PlaceServiceArea $serviceArea): JsonResponse
     {
-        $serviceArea->requireCovered($request->validated());
+        $point = $request->safe()->only(['lon', 'lat']);
+        $result = $serviceArea->selection($point, $request->validated('radius_m'));
 
-        return response()->json(['status' => 'INSIDE'])->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
+        return response()->json($result)->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
     public function __invoke(PlaceAnalysisRequest $request, PlaceAnalysisService $service): JsonResponse

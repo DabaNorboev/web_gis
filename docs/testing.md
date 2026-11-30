@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-22
+updated: 2026-11-30
 verified: not verified
 ---
 
@@ -27,11 +27,9 @@ verified: not verified
 Реальная готовность дополнительно требует проверки закреплённого ORS и отказов
 API в изолированном окружении; выполненный протокол — [walking-backend](features/walking-backend.md).
 
-Пеший UI дополнительно проверяется `walking-contract.test.mjs`, регрессиями
-состояния в `trips.test.mjs`/`comparison-trips.test.mjs`/`comparison-link.test.mjs`
-и `tests/browser/walking-trips.spec.mjs` на четырёх viewport. Эти проверки
-исполняют настоящий frontend с синтетическими ответами API; работа ORS и
-реальный доступ к объекту ими не подтверждаются. Production build можно
+Сохранённые клиентские контракты поездок проверяются в `walking-contract.test.mjs`,
+`trips.test.mjs`, `comparison-trips.test.mjs` и `comparison-link.test.mjs`.
+Прежняя страница поездок перенаправляет на анализ одного места. Production build можно
 направить в новый каталог через `npm run build -- --outDir <новый-каталог>`,
 сохраняя опубликованный `public/build`.
 
@@ -64,9 +62,8 @@ API в изолированном окружении; выполненный п�
 |---|---|---|
 | Представление адресного поиска | `docker compose exec --user node node node --test tests/frontend/address-search-presentation.test.mjs` | Без backend/БД; добавить typecheck для TS, browser-сценарий при изменении подключения/взаимодействия |
 | Grocery А8 | `docker compose exec php composer test:postgis -- --filter=GroceryPoiTest`; `tests/etl/test_prepare_osm_grocery.py` в существующем ETL-образе; browser `place-analysis-grocery.spec.mjs` | Только защищённая `web_gis_test`; fixtures и транзакционный импорт; v2 rules/categories/scope через PostGIS, учёт/исключения relations, отказ старого формата и поздний отказ после деактивации. ETL: node-only/nested-only запрещают публикацию; внешнее исключение только по полным координатам. `A8_LEGACY_GROCERY_FILE` включает проверку сохранённого v1, `A8_GROCERY_FILE` явно включает тест подготовленного реального файла, `A8_GROCERY_QA_DIR` — запись новых QA-ответов в отдельный каталог и opt-in Node `grocery-real-response.test.mjs`; рабочие данные не меняются. ETL без сети/БД, временный output; browser — синтетические API/временная сборка |
-| Анализ места `/analysis` и демо `/analysis?demo=1` | `docker compose exec --user node node node --test tests/frontend/place-analysis-demo.test.mjs`; `docker compose exec --user node node npm run test:smoke -- tests/browser/place-analysis.spec.mjs`; `docker compose exec php php artisan test --filter=PlaceAnalysisPageTest` | Демо и API fixtures без рабочей БД/HTTP; `place-analysis-api.test.mjs` и `place-analysis-state.test.mjs` проверяют эхо, независимость, epochs/abort/timeout; browser `place-analysis-api.spec.mjs` — независимую доставку/ошибки/unavailable/контур и выбор объекта/станций; `place-analysis-point-address.test.mjs` — legacy resolver, browser `place-analysis-point-address.spec.mjs` — явный внешний reverse; `place-analysis-search-modes.spec.mjs` — локальный старт, переключение, общая карточка точки/локальный resolver и сохранность результатов; `place-analysis-address.spec.mjs` и `place-analysis-geocoding.spec.mjs` — preview/confirm/reconfirm, точность, сроки, клавиатура и отсутствие начальной метки; typecheck и сборка в отдельный каталог. Browser требует Chromium и проверяет экран, компоновку шапки и поиска, единые кнопки карточек/точки, сохранение настроек и порядка слоёв, связанный выбор POI списком/маркером, keyboard-only точку, тему подложки, сворачивание слоёв, радиус/неизвестный набор, станции, атрибуцию и адрес на четырёх viewport, не заменяя A6-приёмку |
-| Состояние самостоятельных поездок | `docker compose exec --user node node node --test tests/frontend/trips.test.mjs tests/frontend/walking-contract.test.mjs` | Без backend/БД; добавить typecheck и browser для URL/history, фокуса или подключения к странице; при общей логике — регрессии сравнения/ссылки |
-| Пеший UI | `docker compose exec --user node node npm run test:smoke -- tests/browser/walking-trips.spec.mjs` | Временная сборка и browser-отчёты, все четыре viewport; API синтетический. Дополнить frontend/typecheck по таблице выше; ORS/доступ этим не проверяются |
+| Анализ места `/` и совместимые перенаправления | `docker compose exec --user node node npm run test:smoke -- tests/browser/place-analysis.spec.mjs`; `docker compose exec php php artisan test --filter=PlaceAnalysisPageTest` | Временная сборка и синтетический API. Проверяет редиректы, отсутствие демо и сохранность прежних записей браузера. |
+| Клиентские контракты поездок | `docker compose exec --user node node node --test tests/frontend/trips.test.mjs tests/frontend/walking-contract.test.mjs` | Без backend и БД. При общей логике добавить регрессии сравнения и ссылок |
 | Пеший API | `docker compose exec php composer test -- --filter=WalkingTripAnalysisTest` | Очищает config cache, синтетические snapshot/HTTP и временные файлы; добавить затронутые unit/privacy и GIS-проверки при изменении соответствующих границ |
 | Автомобильный geometry guard | `docker compose exec php composer test:postgis -- --testsuite=PostGISReadOnly --filter=RoutingGeometryGuardTest` | Очищает config cache, только защищённая `web_gis_test`; не проверяет импорты/запись или пеший guard. При их изменении выбрать соответствующие наборы |
 
@@ -292,7 +289,7 @@ git diff --check
 
 Регрессия publisher проверяет пропуск более старого окна даже при пропусках наблюдений в активном выпуске. После пропуска сохраняются версия, время последнего успеха, строки истории и просроченный выпуск. Следующее более новое окно успешно публикуется и запускает обычную уборку. PHPUnit проверяет сообщение Artisan о пропуске.
 
-В том же прогоне проверяется один исходный час по всем станциям выпуска. PHP проверяет ноль, оба вида пропусков, окно, неверный параметр, смену версии и повреждённый выпуск. Файл `snapshot-hours.json` в `AIR_API_TEST_EXCHANGE` передаёт два реальных ответа PHP в TypeScript. Chromium с фикстурами проверяет выбор мышью, касанием и клавиатурой, состояние загрузки, поздний ответ старого выпуска, ручное обновление при 409 и сохранение места, радиуса, охвата карты и даты спутника.
+В том же прогоне проверяются общий час и дневная история. Для «30 дней» целевой тест выполняется в `AirSnapshotApiTest`; в Playwright используйте `place-analysis-api.spec.mjs --grep "daily history"`. PHP проверяет ноль, оба вида пропусков, окно, неверный параметр, смену версии и повреждённый выпуск. Файл `snapshot-hours.json` в `AIR_API_TEST_EXCHANGE` передаёт два реальных ответа PHP в TypeScript. Chromium с фикстурами проверяет выбор мышью, касанием и клавиатурой, состояние загрузки, поздний ответ старого выпуска, ручное обновление при 409 и сохранение места, радиуса, охвата карты и даты спутника.
 
 22.11.2026 в локальной ветке прошли 26 Python-тестов воздуха, 173 стандартных PHP-теста (один пропущен), 251 frontend-тест (пять пропущены), typecheck и сборка во временный каталог. Прошли 84 браузерных проверки анализа и спутника и дополнительный сценарий выбора часа при 320×500. В HTTP-ядре Laravel с архивом А12 на чтение проверены первый и последний часы. По восемь значений совпали с историями соответствующих станций.
 

@@ -78,6 +78,7 @@ class OfficialStopPoiProvider
                 ['status' => $partial ? 'PARTIAL' : 'UNKNOWN', 'reason' => $reason],
                 $items,
                 ['found_count' => $foundCount, 'source_without_coordinates' => is_array($invalid) ? count($invalid) : null, 'excluded_outside_scope' => $excluded],
+                datasetImportId: $snapshot->id,
             );
         });
     }

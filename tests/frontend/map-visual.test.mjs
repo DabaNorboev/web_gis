@@ -18,10 +18,10 @@ test('nearest-object action is available only for the exact source ID present in
     assert.equal(mappedNearestId(null, 'parks'), undefined)
 })
 
-test('all three real vector themes retain sources, labels, bus exclusions and licenses without mutating the base', () => {
+test('all four real vector themes retain sources, labels, bus exclusions and licenses without mutating the base', () => {
     const original = structuredClone(base)
     const colors = []
-    for (const key of ['light', 'streets', 'dark']) {
+    for (const key of ['light', 'streets', 'bright', 'dark']) {
         const style = themeUtils.themedBasemap(base, key)
         assert.deepEqual(style.sources, base.sources)
         assert.equal(style.sprite, base.sprite)
@@ -30,7 +30,7 @@ test('all three real vector themes retain sources, labels, bus exclusions and li
         for (const id of ['poi_bus', 'poi_busstop']) assert.equal(style.layers.find(layer => layer.id === id).layout.visibility, 'none')
         colors.push(style.layers.find(layer => layer.id === 'background').paint['background-color'])
     }
-    assert.equal(new Set(colors).size, 3)
+    assert.equal(new Set(colors).size, 4)
     assert.deepEqual(base, original)
 })
 
@@ -47,7 +47,7 @@ test('theme round trips restore paint exactly and never touch analytical sources
             else layer.paint[property] = value
         },
     }
-    for (const theme of ['dark', 'light', 'streets']) themeUtils.applyBasemapTheme(map, base, theme)
+    for (const theme of ['dark', 'light', 'streets', 'bright']) themeUtils.applyBasemapTheme(map, base, theme)
     for (const layer of base.layers) assert.deepEqual(rendered.get(layer.id).paint, layer.paint)
     assert.deepEqual(state, before)
     assert.equal(state.source, source)

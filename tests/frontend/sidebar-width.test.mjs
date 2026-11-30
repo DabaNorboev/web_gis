@@ -3,19 +3,34 @@ import assert from 'node:assert/strict'
 import { loadModule } from './support/vue-component.mjs'
 import { computed, ref } from 'vue'
 
-function setup(initial, stored = null, brokenStorage = false) {
+function setup(initial, stored = null, brokenStorage = false, page = 'profile') {
     let size = initial
     const mounted = [], cleanups = [], writes = []
-    const win = { matchMedia: () => ({ matches: size >= 768 }), addEventListener() {}, removeEventListener() {}, localStorage: {
+    const win = { matchMedia: () => ({ matches: page === 'analysis' ? size > 820 : size >= 768 }), addEventListener() {}, removeEventListener() {}, localStorage: {
         getItem() { if (brokenStorage) throw Error(); return stored }, setItem(key, value) { if (brokenStorage) throw Error(); writes.push([key, value]) }, removeItem(key) { if (brokenStorage) throw Error(); writes.push([key, null]) },
     } }
     class Observer { constructor(cb) { this.cb = cb; Observer.latest = this } observe() {} disconnect() {} }
     const factory = loadModule(new URL('../../resources/js/composables/useSidebarWidth.ts', import.meta.url), { vue: { computed, ref, onMounted: fn => mounted.push(fn), onBeforeUnmount: fn => cleanups.push(fn) } }, { window: win, ResizeObserver: Observer }).useSidebarWidth
-    const state = factory(ref({ getBoundingClientRect: () => ({ width: size }) }), 'profile')
+    const state = factory(ref({ getBoundingClientRect: () => ({ width: size }) }), page)
     mounted.forEach(fn => fn())
     return { state, writes, resize(value) { size = value; Observer.latest.cb() }, dispose() { cleanups.forEach(fn => fn()) } }
 }
 const key = (state, value) => state.keydown({ key: value, preventDefault() {} })
+
+test('analysis starts at 500 px and keeps an existing preferred width until reset', () => {
+    const check = setup(1440, '420', false, 'analysis')
+    try {
+        assert.equal(check.state.width.value, 420)
+        check.state.reset()
+        assert.equal(check.state.width.value, 500)
+        check.resize(821)
+        assert.equal(check.state.width.value, 399)
+        check.resize(820)
+        assert.deepEqual(check.state.style.value, {})
+        check.resize(1440)
+        assert.equal(check.state.width.value, 500)
+    } finally { check.dispose() }
+})
 
 test('saved wide sidebar clamps on smaller desktops, disappears on mobile and recovers without losing preference', () => {
     const check = setup(1440, '630')

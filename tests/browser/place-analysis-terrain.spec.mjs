@@ -1,8 +1,10 @@
-import { openMapLayers, openMapSettings } from './support/map-controls.mjs'
+import { enableVegetation, openMapLayers, openMapSettings } from './support/map-controls.mjs'
 import { expect, test } from '@playwright/test'
 import { GeoJSONVT } from '@maplibre/geojson-vt'
 import { fromGeojsonVt } from '@maplibre/vt-pbf'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
+
+test.beforeEach(async ({ page }) => enableVegetation(page))
 
 const terrainTiles = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**'
 const terrainPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAAB/klEQVR42u3TQQ0AAAgDsUlHClL3xwJNquCSy2zgLQkwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADIABVMAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABMIAEGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAbAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHgKPTkEOHbz54BAAAAAElFTkSuQmCC', 'base64') // 160 m, encoded as Terrarium RGB.
@@ -44,21 +46,21 @@ async function openAnalysis(page) {
 
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
     await page.locator('.pa-map').press('Enter')
-    await page.getByRole('button', { name: 'Анализировать точку', exact: true }).press('Enter')
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).press('Enter')
     const marker = page.locator('.pa-map-marker[data-poi-id="osm:node:1"]')
     await expect(marker).toBeVisible()
     await openMapSettings(page)
     return { mode, flat, relief, marker, analysisRequests }
 }
 
-test('3D loads terrain on demand and preserves the analysis and camera across mode changes', async ({ page }) => {
+test('3D loads terrain on demand and fits the selected place while preserving analysis', async ({ page }) => {
     const requests = []
     await page.route(terrainTiles, route => {
         requests.push(route.request().url())
         return route.fulfill(terrainReply)
     })
     const { mode, flat, relief, marker, analysisRequests } = await openAnalysis(page)
-    await page.getByRole('tab', { name: 'Снимки и NDVI', exact: true }).press('Enter')
+    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
     const date = page.getByLabel('Дата снимка', { exact: true })
     await date.selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
@@ -77,7 +79,8 @@ test('3D loads terrain on demand and preserves the analysis and camera across mo
 
     const controlBounds = await mode.boundingBox()
     const zoomControls = await page.locator('.pa-map-zoom').boundingBox()
-    expect(controlBounds.x + controlBounds.width).toBeLessThan(zoomControls.x)
+    expect(controlBounds.x + controlBounds.width <= zoomControls.x
+        || controlBounds.y >= zoomControls.y + zoomControls.height).toBe(true)
     await relief.press('Space')
     await expect(relief).toHaveAttribute('aria-pressed', 'true')
     await expect(relief).toBeFocused()
@@ -85,8 +88,16 @@ test('3D loads terrain on demand and preserves the analysis and camera across mo
     const tilted = await readMap(page)
     expect(tilted).toMatchObject({ terrain: 'pa-terrain', exaggeration: 1.5, hasTerrainSource: true, circle: initial.circle })
     expect(tilted.pitch).toBeCloseTo(55, 8)
-    expect(tilted.center).toEqual(initial.center)
-    expect(tilted.zoom).toBeCloseTo(initial.zoom, 8)
+    expect(tilted.center).not.toEqual(initial.center)
+    expect(await page.evaluate(() => {
+        const map = window.__smokeMapIn('.pa-map')
+        const circle = map.getSource('pa-radius').serialize().data.geometry.coordinates[0]
+        const { clientWidth, clientHeight } = map.getContainer()
+        return circle.every(coordinate => {
+            const { x, y } = map.project(coordinate)
+            return x >= 0 && x <= clientWidth && y >= 0 && y <= clientHeight
+        })
+    })).toBe(true)
     expect(requests.length).toBeGreaterThan(0)
     await expect(page.getByRole('link', { name: 'Рельеф AWS Terrain Tiles' })).toHaveCount(1)
     await expect(marker).toBeVisible()
@@ -122,7 +133,7 @@ test('satellite basemap refreshes attribution and preserves terrain and analysis
     await page.route('**/api/v1/basemap/imagery/*/*/*', route => route.fulfill({ contentType: 'image/png', body: imageryPng }))
     await page.route(terrainTiles, route => route.fulfill(terrainReply))
     const { relief, marker, analysisRequests } = await openAnalysis(page)
-    await page.getByRole('tab', { name: 'Снимки и NDVI', exact: true }).press('Enter')
+    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
     const date = page.getByLabel('Дата снимка', { exact: true })
     await date.selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
@@ -164,7 +175,8 @@ test('satellite basemap refreshes attribution and preserves terrain and analysis
             line: map.getPaintProperty('pa-radius-line', 'line-color'),
         }
     })
-    expect(radiusPaint).toEqual({ casing: '#17372d', line: '#f1fff5' })
+    expect(radiusPaint).toEqual({ casing: '#fff', line: '#245b45' })
+    await expect(page.locator('.maplibregl-ctrl-scale')).toHaveText(/\d+\s+(м|км)/)
 
     const imageryOutsideCircle = () => page.evaluate(() => new Promise(resolve => {
         const map = window.__smokeMapIn('.pa-map')
@@ -286,6 +298,10 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
         const map = window.__smokeMapIn('.pa-map')
         return map.getStyle().layers.find(layer => layer.id === 'pa-buildings-3d') ?? null
     })
+    // Opening 3D frames the whole analysis area. Zoom in separately to inspect buildings.
+    const zoomToFootprints = () => page.evaluate(() => {
+        window.__smokeMapIn('.pa-map').jumpTo({ center: [92.852, 56.011], zoom: 15.7 })
+    })
     const drawn = () => page.evaluate(() => {
         const map = window.__smokeMapIn('.pa-map')
         return [...new Set(map.queryRenderedFeatures({ layers: ['pa-buildings-3d'] }).map(feature => feature.properties.name))]
@@ -294,16 +310,20 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     const note = page.getByText('При приближении видны здания с приблизительными высотами.', { exact: true })
     expect(await layer()).toBeNull()
     await expect(note).toHaveCount(0)
+    await openMapSettings(page)
     await relief.press('Space')
     await expect(note).toBeVisible()
+    await openMapLayers(page)
+    await expect(note).toBeHidden()
+    await openMapSettings(page)
     await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
+    // Fitting the analysis area can land on either side of zoom 15.
+    // The visibility cutoff is checked below at explicit zoom levels.
     expect(await layer()).toMatchObject({
         type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 15,
-        layout: { visibility: 'none' },
     })
-    expect(await drawn()).toEqual([])
 
-    await page.evaluate(() => window.__smokeMapIn('.pa-map').setZoom(15.7))
+    await zoomToFootprints()
     await expect.poll(() => page.evaluate(() => {
         const features = window.__smokeMapIn('.pa-map').querySourceFeatures('openmaptiles', { sourceLayer: 'building' })
         return new Set(features.map(feature => feature.properties.name)).size
@@ -330,6 +350,9 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     await basemap.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
     await expect(credit).toBeVisible()
     await expect(note).toBeVisible()
+    await openMapLayers(page)
+    await expect(note).toBeHidden()
+    await openMapSettings(page)
     await expect.poll(drawn).toEqual(['complete'])
     expect(await readMap(page)).toEqual(beforeSatellite)
 
@@ -343,12 +366,16 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     expect(await layer()).toBeNull()
     await relief.press('Enter')
     await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
+    await zoomToFootprints()
     await expect.poll(drawn).toEqual(['complete'])
     await expectBuildingsAboveImagery()
 
     await basemap.getByRole('button', { name: 'Карта', exact: true }).press('Enter')
     await expect(credit).toHaveCount(0)
     await expect(note).toBeVisible()
+    await openMapLayers(page)
+    await expect(note).toBeHidden()
+    await openMapSettings(page)
     await expect.poll(drawn).toEqual(['complete'])
 
     await flat.press('Enter')

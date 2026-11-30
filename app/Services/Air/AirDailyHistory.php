@@ -1,0 +1,72 @@
+<?php
+
+namespace App\Services\Air;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use PDO;
+use PDOException;
+
+class AirDailyHistory
+{
+    public const MINIMUM_HOURS = 18;
+
+    public function read(string $version, string $station, string $source, string $endRaw): ?array
+    {
+        $path = config('air.root').'/hourly-history.sqlite3';
+        if (! in_array('sqlite', PDO::getAvailableDrivers(), true) || is_link($path) || ! is_file($path) || ! is_readable($path)) {
+            return null;
+        }
+
+        // Use the source's calendar dates without asserting a timezone for its observations.
+        $end = (new DateTimeImmutable($endRaw, new DateTimeZone('UTC')))->setTime(0, 0);
+        $start = $end->modify('-30 days');
+        try {
+            $archive = new PDO('sqlite:'.$path, options: [
+                PDO::SQLITE_ATTR_OPEN_FLAGS => PDO::SQLITE_OPEN_READONLY,
+                PDO::ATTR_TIMEOUT => 1,
+            ]);
+            $archive->beginTransaction();
+            $pin = $archive->query('SELECT end_exclusive, snapshot_version FROM archive_state WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+            if ($pin === false || $pin['snapshot_version'] !== $version || $pin['end_exclusive'] !== $endRaw) {
+                return null;
+            }
+            $query = $archive->prepare(<<<'SQL'
+                SELECT substr(observed_at_raw, 1, 10) AS day, indicator, count(value) AS hours, avg(value) AS mean
+                FROM observations
+                WHERE source = :source AND station_id = :station
+                  AND observed_at_raw >= :start AND observed_at_raw < :end
+                GROUP BY day, indicator
+                SQL);
+            $query->execute(['source' => $source, 'station' => $station,
+                'start' => $start->format('Y-m-d H:i:s'), 'end' => $end->format('Y-m-d H:i:s')]);
+            $readings = [];
+            foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $hours = (int) $row['hours'];
+                $value = $row['mean'] === null ? null : (float) $row['mean'];
+                if ($hours > 24 || ($hours >= self::MINIMUM_HOURS && ($value === null || ! is_finite($value)))) {
+                    return null;
+                }
+                $readings[$row['indicator']][$row['day']] = [
+                    'hours' => $hours,
+                    'value' => $hours >= self::MINIMUM_HOURS ? $value : null,
+                ];
+            }
+            $archive->commit();
+        } catch (PDOException) {
+            return null;
+        }
+
+        $days = [];
+        for ($day = $start; $day < $end; $day = $day->modify('+1 day')) {
+            $date = $day->format('Y-m-d');
+            $days[] = [
+                'day' => $date,
+                'pm2_5' => $readings['pm2_5'][$date] ?? ['hours' => 0, 'value' => null],
+                'pm10' => $readings['pm10'][$date] ?? ['hours' => 0, 'value' => null],
+            ];
+        }
+
+        return $days;
+    }
+}
