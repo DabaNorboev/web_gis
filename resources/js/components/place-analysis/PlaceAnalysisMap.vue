@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref, render, watch, type Component } from 'vue'
-import { BusFront, Pill, RadioTower, ShoppingBasket, Trees, TriangleAlert, Baby, GraduationCap } from '@lucide/vue'
+import { ArrowUp, BusFront, Pill, RadioTower, ShoppingBasket, Trees, TriangleAlert, Baby, GraduationCap } from '@lucide/vue'
 import {
     Map as MapLibreMap,
     LngLatBounds,
@@ -32,6 +32,7 @@ import type { Feature, FeatureCollection, Polygon, MultiPolygon, Point } from 'g
 import { airReadingLabel } from '@/utils/airObservation'
 import type { AirObservation, SatelliteLayerKey, SatelliteRasterSource } from '@/types/placeAnalysis'
 import type { RadiusComparison } from '@/utils/radiusComparison'
+import type { StationLink } from '@/api/weather'
 
 const props = withDefaults(defineProps<{
     addressPreview?: AddressSearchPreview | null
@@ -66,6 +67,8 @@ const props = withDefaults(defineProps<{
     poiNumbers: ReadonlyMap<string, number>
     selectedStation: string | null
     stationContext: AnalysisPoint | null
+    windArrow: { reference: AnalysisPoint; direction: number; label: string } | null
+    windStationLine: StationLink | null
     pendingDraggable?: boolean
     pendingStreet?: boolean
     draftArea?: Polygon | null
@@ -80,7 +83,7 @@ const stations = computed(() => props.stations)
 const poiCategory = computed(() => props.tab === 'objects' ? props.categoryFilter : null)
 const addedRadiusPoiIds = computed(() => new Set(props.radiusComparison?.categories.flatMap(row => row.added.map(poi => poi.id))))
 
-const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': [] }>()
+const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
 const theme = computed(() => props.theme)
 const categoryIcons: Record<PoiCategory, Component> = {
     grocery: ShoppingBasket, pharmacy: Pill, official_stop: BusFront, park: Trees, school: GraduationCap, kindergarten: Baby,
@@ -109,6 +112,7 @@ let basemapRetryTimer: ReturnType<typeof setTimeout> | undefined
 const retriedBasemapTiles = new WeakSet<NonNullable<MapSourceDataEvent['tile']>>()
 const pendingBasemapRetries = new Map<string, { z: number; x: number; y: number }>()
 let map: MapLibreMap | null = null
+let windMarker: Marker | null = null
 const imageryBasemap = useImageryBasemap({
     map: () => map,
     replacedBaseLayers: () => baseStyle().layers.filter(layer => layer.id !== 'road_label').map(layer => layer.id),
@@ -189,6 +193,11 @@ function addLayers() {
         'line-width': ['case', ['get', 'selected'], 3, 1],
     } })
     map.addSource('pa-draft-radius', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addSource('pa-wind-station', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+    map.addLayer({ id: 'pa-wind-station-casing', type: 'line', source: 'pa-wind-station',
+        paint: { 'line-color': '#f6f8f7', 'line-width': 3, 'line-opacity': .88 } })
+    map.addLayer({ id: 'pa-wind-station-line', type: 'line', source: 'pa-wind-station',
+        paint: { 'line-color': '#515d58', 'line-width': 1.5, 'line-dasharray': [2, 2.5] } })
     map.addLayer({ id: 'pa-draft-radius-fill', type: 'fill', source: 'pa-draft-radius',
         paint: { 'fill-color': '#b86a18', 'fill-opacity': .1 } })
     map.addLayer({ id: 'pa-draft-radius-line', type: 'line', source: 'pa-draft-radius',
@@ -516,6 +525,41 @@ function syncMarkers() {
     }
 }
 
+function syncWind() {
+    const instance = map
+    const source = instance?.getSource<GeoJSONSource>('pa-wind-station')
+    if (!instance || !source) return
+    const link = props.windStationLine
+    source.setData(link ? {
+        type: 'LineString',
+        coordinates: [[link.place.lon, link.place.lat], [link.station.lon, link.station.lat]],
+    } : { type: 'FeatureCollection', features: [] })
+    const arrow = props.windArrow
+    if (!arrow) {
+        windMarker?.remove()
+        windMarker = null
+        return
+    }
+    if (!windMarker) {
+        const element = document.createElement('button')
+        element.type = 'button'
+        element.className = 'pa-map-wind-arrow'
+        element.setAttribute('aria-label', 'Текущий ветер в Красноярске')
+        element.setAttribute('aria-controls', 'pa-wind-summary')
+        render(h(ArrowUp, { size: 22, 'stroke-width': 2.8, 'aria-hidden': 'true' }), element)
+        element.addEventListener('click', event => {
+            event.stopPropagation()
+            emit('open-wind')
+        })
+        windMarker = new Marker({ element, rotationAlignment: 'map', pitchAlignment: 'viewport' })
+            .setLngLat([arrow.reference.lon, arrow.reference.lat]).addTo(instance)
+    }
+    const element = windMarker.getElement()
+    element.title = arrow.label
+    element.setAttribute('aria-description', arrow.label)
+    windMarker.setLngLat([arrow.reference.lon, arrow.reference.lat]).setRotation((arrow.direction + 180) % 360)
+}
+
 function syncMarkersNow() {
     const instance = map
     if (!instance) return
@@ -658,6 +702,21 @@ function fitStation(point: AnalysisPoint) {
     fitMapBounds(false, point)
 }
 
+function keepStationClearOfWind() {
+    if (!props.stationContext) return
+    const marker = stationMarkers.find(item => item.getElement().dataset.stationId === props.selectedStation)?.getElement()
+    const card = container.value?.closest('.pa-map-shell')?.querySelector('.pa-wind--map')
+    if (!marker || !card) return
+    const cardBounds = card.getBoundingClientRect()
+    const label = marker.querySelector('.pa-map-station__name')
+    if ([marker, label].some(element => {
+        if (!element) return false
+        const bounds = element.getBoundingClientRect()
+        return bounds.right > cardBounds.left && bounds.left < cardBounds.right
+            && bounds.bottom > cardBounds.top && bounds.top < cardBounds.bottom
+    })) fitStation(props.stationContext)
+}
+
 function fitMapBounds(focusPlace: boolean, station = props.stationContext) {
     if (!map || !ready || !container.value) return
     const bounds = new LngLatBounds()
@@ -688,13 +747,14 @@ function contextPadding(frameStation = false) {
     const draftCardWidth = !stacked && props.draftMode ? shell?.querySelector('.pa-point-card')?.clientWidth ?? 0 : 0
     const bottom = cameraBottomInset(area.height)
     const zoomBottom = frameStation ? shell?.querySelector('.pa-map-zoom')?.getBoundingClientRect().bottom : undefined
+    const windWidth = frameStation ? shell?.querySelector('.pa-wind--map')?.getBoundingClientRect().width ?? 0 : 0
     // Leave room for the station badge below the floating zoom buttons.
     const top = Math.max(stacked ? 24 : 32, zoomBottom === undefined ? 0 : zoomBottom - area.top + 22)
     return {
         top,
         left: stacked ? 16 : Math.max(32, Math.min(draftCardWidth + 24, area.width * .38)),
         bottom: (stacked ? 16 : 32) + bottom,
-        right: stacked ? 60 : Math.min((menu?.clientWidth ?? 0) + 32, area.width - 120),
+        right: stacked ? 60 : Math.min(Math.max((menu?.clientWidth ?? 0) + 32, windWidth ? windWidth + 48 : 0), area.width - 120),
     }
 }
 
@@ -902,6 +962,7 @@ function initMap() {
         addLayers()
         syncDraftRadius()
         syncRadiusComparison()
+        syncWind()
         for (const layer of satelliteClipLayers(() => ({ enabled: props.satelliteScope === 'circle' && props.showSatellite && !!props.satelliteLayers, area: props.analysisArea }))) map.addLayer(layer)
         syncLayers()
         syncPoiMarkers()
@@ -943,6 +1004,7 @@ function initMap() {
 
 watch(() => props.draftArea, syncDraftRadius)
 watch(() => props.radiusComparison, syncRadiusComparison)
+watch([() => props.windArrow, () => props.windStationLine], syncWind)
 
 watch(theme, value => {
     if (!map || !ready) return
@@ -1051,7 +1113,7 @@ function showCity(point: AnalysisPoint) {
     focusMap()
 }
 
-defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitStation, fitDraftArea, fitRadiusComparison, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
+defineExpose({ focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint, fitContext, fitStation, keepStationClearOfWind, fitDraftArea, fitRadiusComparison, mapReady, terrainEnabled, setTerrainMode, basemapMode, selectBasemap, canZoomIn, canZoomOut, zoomMap })
 
 onMounted(initMap)
 onBeforeUnmount(() => {
@@ -1066,6 +1128,7 @@ onBeforeUnmount(() => {
     pinMarker?.remove()
     pendingMarker?.remove()
     radiusLabel?.remove()
+    windMarker?.remove()
     if (statusTimer) { clearTimeout(statusTimer); statusTimer = null }
     resizeObserver?.disconnect()
     resizeObserver = null

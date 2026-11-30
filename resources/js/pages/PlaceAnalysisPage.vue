@@ -20,7 +20,10 @@ import type { GeocodingSelection } from '@/types/geocoding'
 import PlaceAnalysisResults from '@/components/place-analysis/PlaceAnalysisResults.vue'
 import PlaceAnalysisAir from '@/components/place-analysis/PlaceAnalysisAir.vue'
 import PlaceAnalysisGuide from '@/components/place-analysis/PlaceAnalysisGuide.vue'
+import PlaceAnalysisWind from '@/components/place-analysis/PlaceAnalysisWind.vue'
 import { useAirSnapshotRequest } from '@/composables/useAirSnapshotRequest'
+import { useMapWind } from '@/composables/useMapWind'
+import type { StationLink } from '@/api/weather'
 import { checkPlaceServiceArea, fetchAirDailyHistory, fetchAirSnapshotHour, fetchAirStationHistory, type SelectionPreview } from '@/api/placeAnalysis'
 import { ApiRequestError } from '@/api/errors'
 import { airHourLabel } from '@/utils/airObservation'
@@ -33,6 +36,7 @@ import type {
 } from '@/types/placeAnalysis'
 import { satelliteLayerLabel } from '@/utils/satellite'
 import { compareRadii } from '@/utils/radiusComparison'
+import { windReading } from '@/utils/wind'
 import '../../css/place-analysis.css'
 
 const searchMode = ref<'local' | 'geoapify'>('local')
@@ -347,6 +351,32 @@ function setMapCategories(visible: boolean) {
 }
 const showSatellite = ref(true)
 const showStations = ref(true)
+const showWind = ref(false)
+const windEnabled = computed(() => showWind.value && activeTab.value === 'air')
+const windMapVisible = computed(() => windEnabled.value && !pickMode.value && !pendingPoint.value
+    && !moveMode.value && !geocodingPreview.value)
+const windStationLine = computed<StationLink | null>(previous => {
+    const station = historyStation.value
+    if (!windMapVisible.value || !showStations.value || !hasSelection.value || station?.crs !== 'EPSG:4326') return null
+    const { lon, lat } = mapCenter.value
+    if (previous && previous.place.lon === lon && previous.place.lat === lat
+        && previous.station.lon === station.lon && previous.station.lat === station.lat) return previous
+    return { place: { lon, lat }, station: { lon: station.lon, lat: station.lat } }
+})
+const { roseOpen, current, rose, stationSide } = useMapWind(windEnabled, windStationLine)
+const { state: currentWind, retry: retryCurrentWind } = current
+const { state: windRose, retry: retryWindRose } = rose
+const windArrow = computed(() => {
+    if (!windMapVisible.value || currentWind.value.phase !== 'ready') return null
+    const { reference, wind_direction_deg: direction } = currentWind.value.data
+    return direction === null ? null : { reference, direction, label: windReading(currentWind.value.data) }
+})
+const mobileWindLabel = computed(() => currentWind.value.phase === 'ready' && currentWind.value.data.wind_speed_m_s !== null
+    ? `Ветер · ${windReading(currentWind.value.data)}` : 'Ветер')
+function focusWindSummary() {
+    if (mobile.value) sheetPosition.value = 'full'
+    void nextTick(() => document.getElementById('pa-wind-summary')?.focus())
+}
 const showAirHour = computed(() => showStations.value
     && !pickMode.value && !moveMode.value && !pendingPoint.value && !geocodingPreview.value
     && !!mapRef.value?.visibleStationIds.length
@@ -390,6 +420,13 @@ const ndviLegendVisible = computed(() => showSatellite.value && satelliteOpacity
     && satelliteMode.value === 'ndvi' && !!satelliteLayers.value?.ndvi && !!satelliteLegend.value)
 const resultsPanel = useTemplateRef<HTMLElement>('resultsPanel')
 const mapRef = useTemplateRef<InstanceType<typeof PlaceAnalysisMap>>('mapRef')
+const mapWindCard = useTemplateRef<InstanceType<typeof PlaceAnalysisWind>>('mapWindCard')
+watch(mapWindCard, (card, _previous, cleanup) => {
+    if (!card) return
+    const observer = new ResizeObserver(() => mapRef.value?.keepStationClearOfWind())
+    observer.observe(card.$el)
+    cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const sheetPanel = useTemplateRef<HTMLElement>('sheetPanel')
 const sheetHandle = useTemplateRef<HTMLButtonElement>('sheetHandle')
 const pointCard = useTemplateRef<HTMLElement>('pointCard')
@@ -1023,6 +1060,9 @@ onBeforeUnmount(() => {
                         </div>
 
                         <div ref="resultsPanel" :id="`pa-panel-${activeTab}`" class="pa-panel__scroll" role="tabpanel" :aria-labelledby="`pa-tab-${activeTab}`">
+                            <PlaceAnalysisWind v-if="mobile && windEnabled" class="pa-wind--sheet"
+                                :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="stationSide"
+                                @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
                             <PlaceAnalysisGuide v-if="hasSelection && (activeTab === 'air' || activeTab === 'satellite')" :key="activeTab" :topic="activeTab" />
                             <div v-if="!hasSelection" id="pa-selection-hint" class="pa-selection-hint">
                                 <MapPin :size="28" aria-hidden="true" />
@@ -1150,6 +1190,11 @@ onBeforeUnmount(() => {
                                 <output>{{ Math.round(satelliteOpacity * 100) }}%</output>
                             </label>
                         </div>
+                        <label v-if="activeTab === 'air'" class="pa-layer-row">
+                            <input v-model="showWind" type="checkbox">
+                            <Wind :size="15" aria-hidden="true" />
+                            <span>Ветер</span>
+                        </label>
                         <label class="pa-layer-row">
                             <input v-model="showServiceBoundary" type="checkbox">
                             <span class="pa-service-boundary-swatch" aria-hidden="true" />
@@ -1180,6 +1225,8 @@ onBeforeUnmount(() => {
                         <div v-if="activeTab === 'air'" class="pa-legend">
                             <strong class="pa-legend__title">Условные обозначения</strong>
                             <div v-if="mapStations.length" class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> Станция мониторинга</div>
+                            <div v-if="windArrow" class="pa-legend__row"><Wind class="pa-legend__icon" :size="14" aria-hidden="true" /> Стрелка показывает, куда дует ветер</div>
+                            <div v-if="windStationLine" class="pa-legend__row"><span class="pa-wind-line-key" aria-hidden="true" /> Выбранное место и станция</div>
                             <p v-else-if="airData?.stations.length" class="pa-legend__note">В выпуске нет станций с координатами для карты. Список станций доступен во вкладке «Воздух».</p>
                             <div class="pa-legend__row"><CircleDashed class="pa-legend__icon" :size="14" aria-hidden="true" /> Радиус анализа ({{ mapRadius }} м)</div>
                         </div>
@@ -1227,6 +1274,9 @@ onBeforeUnmount(() => {
                     :highlighted-poi="highlightedPoi" :poi-numbers="poiNumbers"
                     :selected-station="selectedStationId"
                     :station-context="stationContext"
+                    :wind-arrow="windArrow"
+                    :wind-station-line="windStationLine"
+                    @open-wind="focusWindSummary"
                     :pending-point="geocodingPreview ?? pendingPoint ?? movingPoint"
                     :pending-draggable="!!geocodingPreview || !!pendingPoint || moveMode"
                     :draft-area="draftPreview?.radius_m === nextRadius ? draftPreview.analysis_area : null"
@@ -1285,6 +1335,14 @@ onBeforeUnmount(() => {
                         </div>
                     </template>
                 </PlaceAnalysisMap>
+
+                <PlaceAnalysisWind v-if="!mobile && windMapVisible" ref="mapWindCard" class="pa-wind--map"
+                    :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="stationSide"
+                    @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
+                <button v-if="mobile && windMapVisible && (sheetClosed || sheetPosition === 'half')"
+                    type="button" class="pa-outline pa-wind-mobile" aria-controls="pa-wind-summary" @click="focusWindSummary">
+                    <Wind :size="16" aria-hidden="true" /> {{ mobileWindLabel }}
+                </button>
 
                 <div v-if="moveMode" ref="moveHint" class="pa-move-hint" @keydown.esc.stop="cancelPoint">
                     <p role="status">Перенос точки. Перетащите маркер или нажмите Enter, чтобы взять центр карты. Расчёт начнётся после проверки места.</p>

@@ -76,7 +76,7 @@ grep -qi 'Cache-Control: no-store' "$audit_dir/point-large.txt"
 printf 'STAGE: point label privacy, no-store and size limit checked\n'
 stage='place analysis body limits and headers'
 # Exact 8 KiB is accepted in memory; the next byte is rejected, including chunked input.
-for selection in '' /selection; do
+for selection in '' /selection /wind-station; do
 for length in 8192 8193; do
  payload=$(head -c "$length" /dev/zero | tr '\0' x)
  for framing in length chunked; do

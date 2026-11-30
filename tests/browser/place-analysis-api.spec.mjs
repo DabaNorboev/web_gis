@@ -1234,3 +1234,153 @@ test('pinned A11 map and list open the same station weeks', async ({ page }) => 
     await expect(card(page, 'satellite').getByRole('status')).toHaveText('Наблюдение готово')
     expect(requests.sort()).toEqual(['air', 'poi', 'satellite', 'satellite'])
 })
+
+for (const theme of ['light', 'dark']) {
+    test(`wind is optional and independent of station readings (${theme})`, async ({ page }, info) => {
+        if (info.project.name === 'phone-320') await page.setViewportSize({ width: 320, height: 500 })
+        await page.emulateMedia({ colorScheme: theme })
+        const mobile = page.viewportSize().width <= 820
+        const { summary, histories } = airFixture()
+        Object.assign(summary.stations[0], {
+            lon: 92.86, lat: 56.015, crs: 'EPSG:4326', distance_m: 800, coordinate_reason: 'A11_OPERATOR_MAP_INTERPRETATION',
+            coordinate_provenance: { raw_file: 'raw/air-project9-api.json', source_id: '1001' },
+        })
+        summary.last_numeric_observed_at_raw = hour(3)
+        await page.route('**/api/v1/air/snapshots/*/hour?*', route => {
+            const { station_id, rows, ...metadata } = histories[0]
+            return route.fulfill({ json: {
+                ...metadata, observed_at_raw: hour(3),
+                rows: histories.map(history => ({ ...history.rows[3], station_id: history.station_id })),
+            } })
+        })
+        for (const history of histories) {
+            await page.route(`**${historyPath(history.snapshot_version, history.station_id)}`, route => route.fulfill({ json: history }))
+        }
+        await page.route('**/api/v1/place-analysis', route =>
+            route.fulfill({ json: analysisWithAir(route.request().postDataJSON(), summary) }))
+        let currentCalls = 0, roseCalls = 0, sideCalls = 0
+        await page.route('**/api/v1/weather/current', route => {
+            currentCalls++
+            if (currentCalls === 2) return route.fulfill({ status: 503, json: { code: 'WEATHER_UNAVAILABLE' } })
+            return route.fulfill({ json: {
+                reference: { lon: 92.85, lat: 56.01 }, valid_at: '2026-11-29T01:00:00Z',
+                temperature_c: -3, wind_speed_m_s: currentCalls === 3 ? 0 : 4,
+                wind_direction_deg: currentCalls === 3 ? null : 0,
+            } })
+        })
+        await page.route('**/api/v1/weather/wind-rose', route => {
+            roseCalls++
+            if (roseCalls === 1) return route.fulfill({ status: 503, json: { code: 'WEATHER_UNAVAILABLE' } })
+            return route.fulfill({ json: {
+                start_date: '2026-10-30', end_date: '2026-11-28', timezone: 'Asia/Krasnoyarsk', model: 'ECMWF IFS',
+                expected_hours: 720, missing_hours: 20, calm_hours: 100, calm_share: 1 / 7,
+                sectors: Array.from({ length: 8 }, (_, index) => ({
+                    direction_deg: 45 * index, hours: index === 0 ? 600 : 0, share: index === 0 ? 6 / 7 : 0,
+                })),
+            } })
+        })
+        await page.route('**/api/v1/place-analysis/wind-station', route => {
+            sideCalls++
+            expect(route.request().postDataJSON()).toMatchObject({
+                direction_from_deg: 0, station: { lon: 92.86, lat: 56.015 },
+            })
+            return route.fulfill({ json: { side: 'from' } })
+        })
+        await openPointAir(page)
+        await expect(page.locator('html')).toHaveAttribute('data-site-theme', theme)
+        const located = stationButton(page, 'Станция Альфа')
+        const unlocated = stationButton(page, 'Станция Бета')
+        await located.click()
+        const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
+        const wind = page.getByRole('checkbox', { name: 'Ветер', exact: true })
+        const stations = page.locator('[data-layer-key="stations"] input[type=checkbox]')
+        const arrow = page.getByRole('button', { name: 'Текущий ветер в Красноярске', exact: true })
+        const panel = page.getByRole('region', { name: 'Ветер в Красноярске', exact: true })
+        const rose = panel.getByRole('button', { name: 'Роза ветров', exact: true })
+        const line = () => page.evaluate(() => window.__smokeMapIn('.pa-map').getSource('pa-wind-station').serialize().data.type)
+
+        if (!mobile) await page.evaluate(() => {
+            const map = window.__smokeMapIn('.pa-map')
+            const marker = map.project([92.86, 56.015])
+            map.panBy([marker.x - map.getCanvas().clientWidth + 32, marker.y - 100], { duration: 0 })
+        })
+        await openMapLayers(page)
+        await expect(wind).not.toBeChecked()
+        expect([currentCalls, roseCalls, sideCalls]).toEqual([0, 0, 0])
+        await wind.check()
+        await layers.click()
+        await expect(arrow).toHaveCount(1)
+        await expect.poll(line).toBe('LineString')
+        await expect(panel).toContainText('с севера')
+        await expect(panel).toContainText('По текущей городской модели')
+        await expect(stationMarker(page, '1001').locator('.pa-map-station__hour')).toHaveText('12')
+        if (!mobile) await expect.poll(() => stationMarker(page, '1001').evaluate(marker => {
+            const box = marker.getBoundingClientRect()
+            return marker.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+        })).toBe(true)
+        expect([currentCalls, roseCalls, sideCalls]).toEqual([1, 0, 1])
+
+        await showAnalysisSheet(page, 'collapsed')
+        await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.85, 56.01], bearing: 35, zoom: 13 }))
+        await expect(arrow).toBeInViewport()
+        await expect(arrow).toHaveCSS('transform', /matrix/)
+        await expect.poll(() => arrow.evaluate(element => element.style.transform)).toContain('rotateZ(145deg)')
+        await arrow.press('Enter')
+        await expect(panel).toBeFocused()
+        if (mobile) await expect(page.locator('#pa-panel')).toHaveAttribute('data-position', 'full')
+        expect(roseCalls).toBe(0)
+        await rose.press('Enter')
+        await expect(panel.getByText('История ветра недоступна.')).toBeVisible()
+        await panel.getByRole('button', { name: 'Повторить историю' }).click()
+        await expect(panel).toContainText('30.10.2026 – 28.11.2026')
+        await expect(panel).toContainText('Пропуски 20 из 720 ч')
+        await expect(panel.locator('svg.pa-wind__chart path')).toHaveCount(1)
+
+        const radius = page.getByRole('button', { name: 'Радиус 500 м' })
+        await radius.click()
+        const radiusInput = page.getByRole('spinbutton', { name: 'Радиус анализа:' })
+        await radiusInput.fill('750')
+        const objectsAtNewRadius = page.waitForResponse(response => {
+            if (!response.url().endsWith('/api/v1/place-analysis')) return false
+            const request = response.request().postDataJSON()
+            return request.radius_m === 750 && request.blocks.includes('poi')
+        })
+        await radiusInput.press('Enter')
+        await objectsAtNewRadius
+        await radiusInput.press('Escape')
+        await expect(panel).toContainText('30.10.2026 – 28.11.2026')
+        expect([currentCalls, roseCalls, sideCalls]).toEqual([1, 2, 1])
+
+        await unlocated.click()
+        await expect(panel).not.toContainText('По текущей городской модели')
+        await expect.poll(line).toBe('FeatureCollection')
+        expect([currentCalls, roseCalls, sideCalls]).toEqual([1, 2, 1])
+        await rose.press('Escape')
+        await expect(rose).toBeFocused()
+        await expect(rose).toHaveAttribute('aria-expanded', 'false')
+        await located.click()
+
+        await showAnalysisSheet(page, 'collapsed')
+        await openMapLayers(page)
+        await stations.uncheck()
+        await expect.poll(line).toBe('FeatureCollection')
+        await expect(arrow).toHaveCount(1)
+        await stations.check()
+        await expect.poll(line).toBe('LineString')
+        await wind.uncheck()
+        await expect(arrow).toHaveCount(0)
+        await expect(stationMarker(page, '1001').locator('.pa-map-station__hour')).toHaveText('12')
+        await expect.poll(line).toBe('FeatureCollection')
+        await wind.check()
+        await layers.click()
+        if (mobile) await page.getByRole('button', { name: 'Ветер', exact: true }).click()
+        await expect(panel.getByText('Текущая погода недоступна.')).toBeVisible()
+        await expect.poll(line).toBe('LineString')
+        await panel.getByRole('button', { name: 'Повторить погоду' }).click()
+        await expect(panel.getByText('Штиль', { exact: true })).toBeVisible()
+        await expect(arrow).toHaveCount(0)
+        await expect.poll(line).toBe('LineString')
+        await expect(stationMarker(page, '1001').locator('.pa-map-station__hour')).toHaveText('12')
+        expect([currentCalls, roseCalls]).toEqual([3, 2])
+    })
+}
