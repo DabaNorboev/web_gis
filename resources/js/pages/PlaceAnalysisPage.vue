@@ -21,7 +21,7 @@ import PlaceAnalysisResults from '@/components/place-analysis/PlaceAnalysisResul
 import PlaceAnalysisAir from '@/components/place-analysis/PlaceAnalysisAir.vue'
 import PlaceAnalysisGuide from '@/components/place-analysis/PlaceAnalysisGuide.vue'
 import { useAirSnapshotRequest } from '@/composables/useAirSnapshotRequest'
-import { checkPlaceServiceArea, fetchAirSnapshotHour, fetchAirStationHistory, type SelectionPreview } from '@/api/placeAnalysis'
+import { checkPlaceServiceArea, fetchAirDailyHistory, fetchAirSnapshotHour, fetchAirStationHistory, type SelectionPreview } from '@/api/placeAnalysis'
 import { ApiRequestError } from '@/api/errors'
 import { airHourLabel } from '@/utils/airObservation'
 import { useAirDockHeight } from '@/composables/useAirDockHeight'
@@ -319,7 +319,12 @@ function clearPickedHour(focusMap = false) {
     if (focusMap) mapRef.value?.focusMap()
 }
 const chartDocked = ref(false)
-const airRange = ref<'recent' | 'archive'>('recent')
+const airRange = ref<'recent' | 'archive' | 'daily'>('recent')
+const { state: dailyAirState, load: loadDailyAir } = useAirSnapshotRequest(
+    airSnapshotVersion,
+    computed(() => airRange.value === 'daily' ? historyStation.value?.id ?? null : null),
+    (snapshot_version, station_id, signal) => fetchAirDailyHistory({ snapshot_version, station_id }, signal),
+)
 const inlineAirHistory = useTemplateRef('inlineAirHistory')
 const airDockContent = useTemplateRef('airDockContent')
 const desktopChartDocked = computed(() => chartDocked.value && !mobile.value)
@@ -1316,9 +1321,10 @@ onBeforeUnmount(() => {
             </div>
         </div>
         <Teleport v-if="historyStation && chartTarget" :to="chartTarget">
-            <PlaceAnalysisAir v-model:range="airRange" :station="historyStation" :state="historyState" :docked="desktopChartDocked" :mobile="mobile"
+            <PlaceAnalysisAir v-model:range="airRange" :station="historyStation" :state="historyState" :daily-state="dailyAirState"
+                :docked="desktopChartDocked" :mobile="mobile"
                 :selected-hour="selectedHour" @hour="pickedHour = $event"
-                @retry="loadHistory" @toggle-dock="toggleChartDock" />
+                @retry="loadHistory" @retry-daily="loadDailyAir" @toggle-dock="toggleChartDock" />
         </Teleport>
     </div>
 </template>

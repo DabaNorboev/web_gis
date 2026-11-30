@@ -2,17 +2,19 @@
 import { computed, ref, watch } from 'vue'
 import type { AirSnapshotState } from '@/composables/useAirSnapshotRequest'
 import { airDateLabel as dateLabel, airHourLabel as observationLabel, airReadingLabel as rowLabel, airStationDistanceLabel } from '@/utils/airObservation'
-import type { AirObservation, AirStationHistory, AnalysisStation } from '@/types/placeAnalysis'
+import type { AirDailyHistory, AirObservation, AirStationHistory, AnalysisStation } from '@/types/placeAnalysis'
+import PlaceAnalysisDailyAir from '@/components/place-analysis/PlaceAnalysisDailyAir.vue'
 
 const props = defineProps<{
     station: AnalysisStation
     state: AirSnapshotState<AirStationHistory>
+    dailyState: AirSnapshotState<AirDailyHistory>
     selectedHour: string | null
     docked: boolean
     mobile: boolean
 }>()
-const emit = defineEmits<{ retry: []; 'toggle-dock': []; hour: [literal: string] }>()
-const range = defineModel<'recent' | 'archive'>('range', { required: true })
+const emit = defineEmits<{ retry: []; 'retry-daily': []; 'toggle-dock': []; hour: [literal: string] }>()
+const range = defineModel<'recent' | 'archive' | 'daily'>('range', { required: true })
 const stationHeading = ref<HTMLHeadingElement | null>(null)
 const axisNumber = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 3, notation: 'compact' })
 const releaseTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Krasnoyarsk' })
@@ -145,15 +147,15 @@ function retry() {
             </button>
         </div>
         <div class="pa-station-detail__body">
-            <div class="pa-air-status" role="status">
+            <div v-if="range !== 'daily'" class="pa-air-status" role="status">
                 <p v-if="state.phase === 'loading'">Загрузка истории…</p>
                 <p v-else-if="state.phase === 'snapshot-changed'">Локальный снимок изменился. Нажмите «Обновить» рядом со списком станций.</p>
                 <p v-else-if="state.phase === 'error'">Не удалось загрузить историю станции.</p>
             </div>
-            <button v-if="state.phase === 'error'" class="pa-outline" type="button" @click="retry">Повторить загрузку истории</button>
-            <section v-else-if="state.phase === 'ready'" class="pa-history" aria-labelledby="pa-air-history">
+            <button v-if="range !== 'daily' && state.phase === 'error'" class="pa-outline" type="button" @click="retry">Повторить загрузку истории</button>
+            <section v-else-if="state.phase === 'ready' || range === 'daily'" class="pa-history" aria-labelledby="pa-air-history">
                 <div class="pa-history__overview">
-                    <div class="pa-history__summary">
+                    <div v-if="state.phase === 'ready'" class="pa-history__summary">
                         <div class="pa-air-latest">
                             <p>Последнее измерение {{ metricLabel }} на станции:</p>
                             <template v-if="latest">
@@ -166,7 +168,7 @@ function retry() {
                         </div>
                         <div class="pa-air-meta">
                             <p v-if="range === 'recent' && selectedPeriod" class="pa-note">График: {{ selectedPeriod }}</p>
-                            <p v-if="archivePeriod" class="pa-note">Архив: {{ archivePeriod }}</p>
+                            <p v-if="range !== 'daily' && archivePeriod" class="pa-note">Архив: {{ archivePeriod }}</p>
                             <p class="pa-note">
                                 Обновлено:
                                 <time :datetime="state.data.last_success_at" :title="`${releaseUtc.format(new Date(state.data.last_success_at))} UTC`">
@@ -178,8 +180,8 @@ function retry() {
                     <div class="pa-history__main">
                         <div class="pa-history__heading">
                             <div>
-                                <h3 id="pa-air-history">{{ comparisons ? 'История PM2,5 и PM₁₀' : currentMetric === 'pm10' ? 'История PM₁₀' : 'История PM2,5' }}</h3>
-                                <p class="pa-note pa-air-coverage" role="status">
+                                <h3 id="pa-air-history">{{ range === 'daily' ? 'История по дням' : comparisons ? 'История PM2,5 и PM₁₀' : currentMetric === 'pm10' ? 'История PM₁₀' : 'История PM2,5' }}</h3>
+                                <p v-if="range !== 'daily'" class="pa-note pa-air-coverage" role="status">
                                     <template v-if="comparisons">PM2,5 </template>{{ chart.valueCount }} из {{ rows.length }} часов со значениями
                                     <template v-if="comparisons"> · PM₁₀ {{ chart.comparisonCount }} из {{ rows.length }}</template>
                                 </p>
@@ -187,62 +189,66 @@ function retry() {
                             <select v-model="range" class="pa-outline"
                                 :aria-label="comparisons ? 'Период общего графика' : currentMetric === 'pm10' ? 'Период графика PM₁₀' : 'Период графика PM2,5'">
                                 <option value="recent">48 часов</option>
-                                <option value="archive">Весь архив</option>
+                                <option value="archive">До 7 дней</option>
+                                <option value="daily">30 дней</option>
                             </select>
                         </div>
-                        <div v-if="pm10Archive.length" class="pa-air-metrics" role="group" aria-label="Показатель графика">
-                            <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm25'" @click="metric = 'pm25'">PM2,5</button>
-                            <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm10'" @click="metric = 'pm10'">PM₁₀</button>
-                            <button type="button" class="pa-outline" :aria-pressed="comparisons" @click="metric = 'both'">Вместе</button>
-                        </div>
-                        <div v-if="comparisons" class="pa-air-series-key" aria-label="Цвета рядов">
-                            <span>PM2,5</span><span>PM₁₀</span>
-                        </div>
-                        <div v-if="rows.length" class="pa-chart">
-                            <span class="pa-chart__unit">мкг/м³</span>
-                            <div class="pa-chart__plot">
-                                <div class="pa-chart__scale" aria-hidden="true">
-                                    <span v-for="(tick, index) in chart.ticks" :key="index">{{ axisNumber.format(tick) }}</span>
-                                </div>
-                                <div class="pa-chart__series">
-                                    <div v-if="chart.ticks.length > 1" class="pa-chart__grid">
-                                        <span v-for="(_, index) in chart.ticks" :key="index"></span>
+                        <PlaceAnalysisDailyAir v-if="range === 'daily'" :state="dailyState" @retry="emit('retry-daily')" />
+                        <template v-else>
+                            <div v-if="pm10Archive.length" class="pa-air-metrics" role="group" aria-label="Показатель графика">
+                                <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm25'" @click="metric = 'pm25'">PM2,5</button>
+                                <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm10'" @click="metric = 'pm10'">PM₁₀</button>
+                                <button type="button" class="pa-outline" :aria-pressed="comparisons" @click="metric = 'both'">Вместе</button>
+                            </div>
+                            <div v-if="comparisons" class="pa-air-series-key" aria-label="Цвета рядов">
+                                <span>PM2,5</span><span>PM₁₀</span>
+                            </div>
+                            <div v-if="rows.length" class="pa-chart">
+                                <span class="pa-chart__unit">мкг/м³</span>
+                                <div class="pa-chart__plot">
+                                    <div class="pa-chart__scale" aria-hidden="true">
+                                        <span v-for="(tick, index) in chart.ticks" :key="index">{{ axisNumber.format(tick) }}</span>
                                     </div>
-                                    <div v-if="chart.valueCount || chart.comparisonCount" class="pa-chart__baseline" :style="{ bottom: `${chart.zero}%` }"></div>
-                                    <div class="pa-chart__bars" :style="{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }"
-                                        role="group" :aria-label="comparisons ? 'Выбор часа PM2,5 и PM₁₀' : `Выбор часа ${metricLabel}`" @keydown="moveHourFocus"
-                                        @pointermove="readHour" @pointerdown="readHour" @pointerleave="clearHour" @pointercancel="pointer = null">
-                                        <button v-for="(row, index) in rows" :key="row.observed_at_raw" type="button" class="pa-chart__bin"
-                                            :class="{ 'is-active': pointer?.index === index, 'is-comparing': comparisons }" :data-missing-reason="row.missing_reason"
-                                            :tabindex="tabHour === row.observed_at_raw ? 0 : -1" :aria-pressed="selectedHour === row.observed_at_raw"
-                                            :aria-label="hourButtonLabel(row, comparedRows[index])"
-                                            @focus="focusedHour = row.observed_at_raw" @click="emit('hour', row.observed_at_raw)">
-                                            <span v-if="chart.bars[index]" class="pa-bar" :class="{ 'is-zero': row.value === 0, 'pa-bar--pm10': currentMetric === 'pm10' }"
-                                                :style="chart.bars[index]"></span>
-                                            <span v-if="chart.comparisonBars[index]" class="pa-bar pa-bar--pm10"
-                                                :class="{ 'is-zero': comparedRows[index]?.value === 0 }" :style="chart.comparisonBars[index]"></span>
-                                        </button>
+                                    <div class="pa-chart__series">
+                                        <div v-if="chart.ticks.length > 1" class="pa-chart__grid">
+                                            <span v-for="(_, index) in chart.ticks" :key="index"></span>
+                                        </div>
+                                        <div v-if="chart.valueCount || chart.comparisonCount" class="pa-chart__baseline" :style="{ bottom: `${chart.zero}%` }"></div>
+                                        <div class="pa-chart__bars" :style="{ gridTemplateColumns: `repeat(${rows.length}, minmax(0, 1fr))` }"
+                                            role="group" :aria-label="comparisons ? 'Выбор часа PM2,5 и PM₁₀' : `Выбор часа ${metricLabel}`" @keydown="moveHourFocus"
+                                            @pointermove="readHour" @pointerdown="readHour" @pointerleave="clearHour" @pointercancel="pointer = null">
+                                            <button v-for="(row, index) in rows" :key="row.observed_at_raw" type="button" class="pa-chart__bin"
+                                                :class="{ 'is-active': pointer?.index === index, 'is-comparing': comparisons }" :data-missing-reason="row.missing_reason"
+                                                :tabindex="tabHour === row.observed_at_raw ? 0 : -1" :aria-pressed="selectedHour === row.observed_at_raw"
+                                                :aria-label="hourButtonLabel(row, comparedRows[index])"
+                                                @focus="focusedHour = row.observed_at_raw" @click="emit('hour', row.observed_at_raw)">
+                                                <span v-if="chart.bars[index]" class="pa-bar" :class="{ 'is-zero': row.value === 0, 'pa-bar--pm10': currentMetric === 'pm10' }"
+                                                    :style="chart.bars[index]"></span>
+                                                <span v-if="chart.comparisonBars[index]" class="pa-bar pa-bar--pm10"
+                                                    :class="{ 'is-zero': comparedRows[index]?.value === 0 }" :style="chart.comparisonBars[index]"></span>
+                                            </button>
+                                        </div>
+                                        <div v-if="activeRow && pointer" class="pa-chart__reading" aria-hidden="true"
+                                            :class="{ 'is-left': pointer.x > 0.5, 'is-above': pointer.y > 0.5, 'is-comparing': comparisons }"
+                                            :style="{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` }">
+                                            <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(activeRow.observed_at_raw) }}</time>
+                                            <strong><template v-if="comparisons">PM2,5 </template>{{ reading(activeRow) }}</strong>
+                                            <strong v-if="activeComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(activeComparison) }}</strong>
+                                        </div>
                                     </div>
-                                    <div v-if="activeRow && pointer" class="pa-chart__reading" aria-hidden="true"
-                                        :class="{ 'is-left': pointer.x > 0.5, 'is-above': pointer.y > 0.5, 'is-comparing': comparisons }"
-                                        :style="{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` }">
-                                        <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(activeRow.observed_at_raw) }}</time>
-                                        <strong><template v-if="comparisons">PM2,5 </template>{{ reading(activeRow) }}</strong>
-                                        <strong v-if="activeComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(activeComparison) }}</strong>
+                                    <div class="pa-chart__labels" aria-hidden="true">
+                                        <span>{{ observationLabel(rows[0]!.observed_at_raw, false) }}</span>
+                                        <span v-for="tick in timeTicks" :key="tick.time" class="pa-chart__tick" :style="{ left: `${tick.position}%` }">
+                                            {{ observationLabel(tick.time, false) }}
+                                        </span>
+                                        <span v-if="rows.length > 1">{{ observationLabel(rows.at(-1)!.observed_at_raw, false) }}</span>
                                     </div>
-                                </div>
-                                <div class="pa-chart__labels" aria-hidden="true">
-                                    <span>{{ observationLabel(rows[0]!.observed_at_raw, false) }}</span>
-                                    <span v-for="tick in timeTicks" :key="tick.time" class="pa-chart__tick" :style="{ left: `${tick.position}%` }">
-                                        {{ observationLabel(tick.time, false) }}
-                                    </span>
-                                    <span v-if="rows.length > 1">{{ observationLabel(rows.at(-1)!.observed_at_raw, false) }}</span>
                                 </div>
                             </div>
-                        </div>
+                        </template>
                     </div>
                 </div>
-                <details class="pa-air-values">
+                <details v-if="range !== 'daily'" class="pa-air-values">
                     <summary>Таблица значений</summary>
                     <div class="pa-air-values__scroll" role="region" aria-label="Почасовая таблица" tabindex="0">
                         <table>

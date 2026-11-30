@@ -158,6 +158,27 @@ class AirProvider
         return $pm10 === null ? $data : $data + ['pm10_rows' => $pm10];
     }
 
+    public function dailyHistory(string $version, string $id, AirDailyHistory $archive): array
+    {
+        $release = $this->read($version);
+        if ($release === null) {
+            return ['code' => 'AIR_SOURCE_UNAVAILABLE'];
+        }
+        if ($release['snapshot_version'] !== $version) {
+            return ['code' => 'AIR_SNAPSHOT_CHANGED'];
+        }
+        if (! isset($release['coverage'][$id])) {
+            return ['code' => 'AIR_STATION_NOT_FOUND'];
+        }
+        $days = $archive->read($version, $id, self::SOURCE, $release['window_raw']['end_exclusive']);
+
+        return $days === null ? ['code' => 'AIR_ARCHIVE_UNAVAILABLE'] : [
+            'snapshot_version' => $version, 'station_id' => $id, 'source' => self::SOURCE,
+            'aggregation' => 'daily', 'unit' => 'µg/m³', 'minimum_hours' => AirDailyHistory::MINIMUM_HOURS,
+            'days' => $days,
+        ];
+    }
+
     private function pm10Rows(?string $body, string $id, array $primary): ?array
     {
         if ($body === null) {

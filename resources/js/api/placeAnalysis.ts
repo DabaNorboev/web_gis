@@ -1,6 +1,6 @@
 import { validGeocodedPlace, sameSnapshot } from './geocoding'
 import { ApiRequestError, requestJson } from './errors'
-import type { AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
+import type { AirDailyHistory, AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
 
 export const analysisBlockKeys: AnalysisBlockKey[] = ['poi', 'satellite', 'air']
 const coreCategories = ['grocery', 'pharmacy', 'official_stop', 'park'] as const
@@ -238,6 +238,26 @@ export async function fetchAirStationHistory(request: AirStationHistoryRequest, 
     const path = `/api/v1/air/snapshots/${snapshot_version}/stations/${station_id}/history`
     const data = await requestJson(path, { signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
     return validateAirStationHistory(data, { snapshot_version, station_id })
+}
+export async function fetchAirDailyHistory(request: AirStationHistoryRequest, signal: AbortSignal): Promise<AirDailyHistory> {
+    const { snapshot_version, station_id } = request
+    if (!sha256(snapshot_version) || !stationId(station_id)) throw new ApiRequestError('http', 422, 'INVALID_REQUEST')
+    const path = `/api/v1/air/snapshots/${snapshot_version}/stations/${station_id}/history?period=30d`
+    const data = await requestJson(path, { signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
+    if (!record(data) || data.snapshot_version !== snapshot_version || data.station_id !== station_id
+        || data.source !== airSource || data.aggregation !== 'daily' || data.unit !== 'µg/m³'
+        || data.minimum_hours !== 18 || !Array.isArray(data.days) || data.days.length !== 30) {
+        throw new ApiRequestError('invalid_response')
+    }
+    const start = sourceHour(`${data.days[0]?.day} 00:00:00`)
+    const validReading = (reading: unknown) => record(reading) && integer(reading.hours, 0, 24)
+        && (Number(reading.hours) >= 18 ? typeof reading.value === 'number' && Number.isFinite(reading.value) : reading.value === null)
+    if (!data.days.every((item, index) => record(item) && date(item.day)
+        && sourceHour(`${item.day} 00:00:00`) === start + index * 24 * hourMs
+        && validReading(item.pm2_5) && validReading(item.pm10))) {
+        throw new ApiRequestError('invalid_response')
+    }
+    return data as unknown as AirDailyHistory
 }
 export function validateAirSnapshotHour(v: unknown, request: AirSnapshotHourRequest): AirSnapshotHour {
     if (!record(v) || !airSnapshot(v) || v.snapshot_version !== request.snapshot_version

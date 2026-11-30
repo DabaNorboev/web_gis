@@ -8,6 +8,7 @@ use App\Services\Analysis\SatelliteProvider;
 use App\Services\Gis\AnalysisArea;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use PDO;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -234,6 +235,37 @@ class AirSnapshotApiTest extends TestCase
         $this->getJson($newPath)->assertOk()->assertJsonPath('snapshot_version', $otherVersion);
         File::append($this->root.'/releases/'.$otherVersion.'/observations.jsonl', 'damage');
         $this->getJson($newPath)->assertServiceUnavailable()->assertJsonPath('code', 'AIR_SOURCE_UNAVAILABLE');
+        Http::assertNothingSent();
+    }
+
+    public function test_daily_history_reads_only_the_current_archive_and_preserves_zero_and_incomplete_days(): void
+    {
+        $this->python('tests/air/test_refresh.py', 'publish-fixture', $this->root);
+        $version = json_decode(File::get($this->root.'/active.json'), true, flags: JSON_THROW_ON_ERROR)['snapshot_version'];
+        $db = new PDO('sqlite:'.$this->root.'/hourly-history.sqlite3');
+        $insert = $db->prepare('INSERT INTO observations VALUES (?, ?, ?, ?, ?, 1, ?, ?)');
+        foreach (range(0, 23) as $hour) {
+            foreach ([['07', 'pm2_5', 17, 9], ['08', 'pm2_5', 18, 0], ['08', 'pm10', 24, 12]] as [$day, $indicator, $count, $value]) {
+                $insert->execute(['air.krasn.ru/project/9', '1001', sprintf('2026-08-%s %02d:00:00', $day, $hour),
+                    $indicator, $hour < $count ? $value : null, $version, '[]']);
+            }
+        }
+        $url = $this->historyPath($version, '1001');
+        $this->getJson($url.'?period=30d')->assertOk()->assertJsonCount(30, 'days')
+            ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertJsonPath('snapshot_version', $version)->assertJsonPath('station_id', '1001')
+            ->assertJsonPath('minimum_hours', 18)
+            ->assertJsonPath('days.27.pm2_5.hours', 0)->assertJsonPath('days.27.pm2_5.value', null)
+            ->assertJsonPath('days.28.pm2_5.hours', 17)->assertJsonPath('days.28.pm2_5.value', null)
+            ->assertJsonPath('days.29.day', '2026-08-08')
+            ->assertJsonPath('days.29.pm2_5.hours', 18)->assertJsonPath('days.29.pm2_5.value', 0)
+            ->assertJsonPath('days.29.pm10.hours', 24)->assertJsonPath('days.29.pm10.value', 12);
+        $this->getJson($url.'?period%5B%5D=30d')->assertUnprocessable();
+        $this->getJson($this->historyPath($version, '999').'?period=30d')->assertNotFound();
+        $this->getJson($this->historyPath(str_repeat('0', 64), '1001').'?period=30d')->assertConflict();
+        $db->exec('DELETE FROM archive_state');
+        $this->getJson($url.'?period=30d')->assertServiceUnavailable()->assertJsonPath('code', 'AIR_ARCHIVE_UNAVAILABLE');
+        $this->getJson($url)->assertOk()->assertJsonCount(4, 'rows');
         Http::assertNothingSent();
     }
 

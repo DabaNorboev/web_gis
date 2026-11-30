@@ -197,6 +197,17 @@ export interface AirStationHistory extends AirSnapshotRef {
     rows: AirObservation[]
     pm10_rows?: AirObservation[]
 }
+export interface AirDailyReading {
+    hours: number
+    value: number | null
+}
+export interface AirDailyHistory extends AirStationHistoryRequest {
+    source: 'air.krasn.ru/project/9'
+    aggregation: 'daily'
+    unit: 'µg/m³'
+    minimum_hours: 18
+    days: { day: string; pm2_5: AirDailyReading; pm10: AirDailyReading }[]
+}
 export interface AirSnapshotHourRequest {
     snapshot_version: string
     observed_at_raw: string

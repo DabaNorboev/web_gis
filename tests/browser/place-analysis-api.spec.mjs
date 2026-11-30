@@ -1003,7 +1003,7 @@ test('archive ranges preserve station history across panels and count numeric ho
     await hourlyValues(page).click()
     await expect(airSeries(page).getByRole('row')).toHaveCount(49)
 
-    await range.selectOption({ label: 'Весь архив' })
+    await range.selectOption({ label: 'До 7 дней' })
     await expect(airSeries(page).getByText('70 из 72 часов со значениями')).toBeVisible()
     await expect(bins).toHaveCount(72)
     await expect(airSeries(page).getByRole('row')).toHaveCount(73)
@@ -1060,6 +1060,57 @@ test('archive ranges preserve station history across panels and count numeric ho
     await expect(airSeries(page).getByRole('row', { name: `${displayedHour(70)} Пустое значение` })).toBeVisible()
     await expect(airSeries(page).getByRole('row', { name: `${displayedHour(71)} Пропущен час` })).toBeVisible()
     expect(historyRequests).toEqual(['1001', '1002'])
+})
+
+test('daily history opens on demand and distinguishes zero, gaps and incomplete days', async ({ page }, info) => {
+    if (info.project.name === 'phone-320') await page.setViewportSize({ width: 320, height: 500 })
+    const { summary, histories: [history] } = airFixture()
+    const path = historyPath(history.snapshot_version, history.station_id)
+    let hourlyRequests = 0
+    let dailyRequests = 0
+    await page.route('**/api/v1/place-analysis', route =>
+        route.fulfill({ json: analysisWithAir(route.request().postDataJSON(), summary) }))
+    await page.route(url => url.pathname === path && !url.search, route => {
+        hourlyRequests++
+        return route.fulfill({ json: history })
+    })
+    await page.route(url => url.pathname === path && url.searchParams.get('period') === '30d', route => {
+        dailyRequests++
+        if (dailyRequests === 1) return route.fulfill({ status: 503, json: { code: 'AIR_ARCHIVE_UNAVAILABLE' } })
+        const days = Array.from({ length: 30 }, (_, index) => ({
+            day: new Date(Date.UTC(2026, 6, 11 + index)).toISOString().slice(0, 10),
+            pm2_5: index === 29 ? { hours: 18, value: 0 } : { hours: index === 28 ? 17 : 0, value: null },
+            pm10: index === 29 ? { hours: 24, value: 12 } : { hours: 0, value: null },
+        }))
+        return route.fulfill({ json: {
+            snapshot_version: history.snapshot_version, station_id: history.station_id,
+            source: history.source, aggregation: 'daily', unit: 'µg/m³', minimum_hours: 18, days,
+        } })
+    })
+    await openPointAir(page)
+    await stationButton(page, 'Станция Альфа').click()
+    await showAnalysisSheet(page, 'full')
+    const range = page.getByLabel('Период графика PM2,5', { exact: true })
+    await expect(range).toHaveValue('recent')
+    expect(dailyRequests).toBe(0)
+    await range.selectOption('daily')
+    await expect(page.getByRole('region', { name: 'История по дням' }).getByText('Не удалось открыть историю за 30 дней.')).toBeVisible()
+    await page.getByRole('button', { name: 'Повторить загрузку за 30 дней' }).click()
+    const daily = page.getByRole('region', { name: 'Средние концентрации за сутки' })
+    const detail = daily.getByRole('status')
+    const day = daily.getByRole('slider', { name: 'Посмотреть день' })
+    await expect(detail).toContainText(/0 мкг\/м³.*18 из 24/)
+    await day.press('ArrowLeft')
+    await expect(detail).toContainText(/Недостаточно данных.*17 из 24/)
+    await day.press('Home')
+    await expect(detail).toContainText(/Нет данных.*0 из 24/)
+    await daily.getByLabel('Показатель за 30 дней').selectOption('pm10')
+    await day.press('End')
+    await expect(detail).toContainText(/12 мкг\/м³.*24 из 24/)
+    await range.selectOption('recent')
+    await expect(airSeries(page).getByRole('group', { name: 'Выбор часа PM2,5' })).toBeVisible()
+    expect(hourlyRequests).toBe(1)
+    expect(dailyRequests).toBe(2)
 })
 
 test('short screen can scroll through the graph and hourly values', async ({ page, viewport }) => {
