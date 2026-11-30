@@ -8,9 +8,6 @@ export const mapThemes = [
 ] as const
 export type MapTheme = typeof mapThemes[number]['key']
 export const mapThemeStorageKey = 'placelens:map-theme:v1'
-export function parseMapTheme(value: unknown): MapTheme {
-    return mapThemes.some(theme => theme.key === value) ? value as MapTheme : 'light'
-}
 
 // Local cartographic variants of the existing licensed OpenMapTiles style.
 // Sources, geometry, fonts, sprites, filters and Russian label fallback stay intact.

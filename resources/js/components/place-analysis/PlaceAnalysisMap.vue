@@ -17,8 +17,7 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import basemap from '@/maps/basemap.json'
 import googleMapsLogo from '@/maps/google-maps-attribution.png'
 import { useImageryBasemap } from '@/composables/useImageryBasemap'
-import { useMapTheme } from '@/composables/useMapTheme'
-import { applyBasemapTheme, themedBasemap } from '@/utils/mapTheme'
+import { applyBasemapTheme, themedBasemap, type MapTheme } from '@/utils/mapTheme'
 import {
     categoryMeta,
     type AnalysisLayer,
@@ -39,6 +38,7 @@ const props = withDefaults(defineProps<{
     showPlacePin?: boolean
     geometryStale?: boolean
     center: AnalysisPoint
+    theme: MapTheme
     bottomInset?: () => number
     coveredBottom?: number
     radius: number
@@ -81,7 +81,7 @@ const poiCategory = computed(() => props.tab === 'objects' ? props.categoryFilte
 const addedRadiusPoiIds = computed(() => new Set(props.radiusComparison?.categories.flatMap(row => row.added.map(poi => poi.id))))
 
 const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': [] }>()
-const { theme } = useMapTheme()
+const theme = computed(() => props.theme)
 const categoryIcons: Record<PoiCategory, Component> = {
     grocery: ShoppingBasket, pharmacy: Pill, official_stop: BusFront, park: Trees, school: GraduationCap, kindergarten: Baby,
 }

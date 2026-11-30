@@ -48,7 +48,7 @@ defineProps<{ topic: 'air' | 'satellite' }>()
     margin-bottom: 12px;
     border: 1px solid var(--pa-border);
     border-radius: 9px;
-    background: #f5f8f5;
+    background: light-dark(#f5f8f5, #203027);
     color: var(--pa-ink);
     font-size: 13px;
     line-height: 1.5;
@@ -63,7 +63,7 @@ defineProps<{ topic: 'air' | 'satellite' }>()
 .pa-guide__body { padding: 0 12px 12px; }
 .pa-guide__body :is(h3, p, figure) { margin: 0 0 8px; }
 .pa-guide__body :last-child { margin-bottom: 0; }
-.pa-guide figure { padding: 8px; border-radius: 6px; background: #fff; }
+.pa-guide figure { padding: 8px; border-radius: 6px; background: var(--pa-surface); }
 .pa-guide figcaption { color: var(--pa-muted); font-size: 12px; }
 .pa-guide__example {
     display: grid;

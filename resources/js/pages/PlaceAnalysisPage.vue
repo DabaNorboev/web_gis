@@ -6,7 +6,8 @@ import {
     ShoppingBasket, Trees, TriangleAlert, Wind, X, Baby, GraduationCap,
 } from '@lucide/vue'
 import { useMapTheme } from '@/composables/useMapTheme'
-import { mapThemes } from '@/utils/mapTheme'
+import { useSiteTheme } from '@/composables/useSiteTheme'
+import { mapThemes, type MapTheme } from '@/utils/mapTheme'
 import PlaceAnalysisMap from '@/components/place-analysis/PlaceAnalysisMap.vue'
 import { categoryMeta, categoryOrder, poiName, type AnalysisLayer, type AnalysisTab, type PlaceSelection, type AnalysisPoint, type PoiCategory, type SatelliteMode } from '@/place-analysis'
 import LocalAddressSearch from '@/components/place-analysis/LocalAddressSearch.vue'
@@ -352,8 +353,12 @@ const mapCategoriesOpen = ref(true)
 const layerOrderOpen = ref(false)
 const layersToggle = useTemplateRef<HTMLButtonElement>('layersToggle')
 const mapViewToggle = useTemplateRef<HTMLButtonElement>('mapViewToggle')
-const { theme, setTheme } = useMapTheme()
-const mapTheme = computed({ get: () => theme.value, set: setTheme })
+const { siteTheme, colorScheme } = useSiteTheme()
+const { theme: resolvedMapTheme, selectedTheme: selectedMapTheme, setTheme: setMapTheme } = useMapTheme(colorScheme)
+const mapTheme = computed<MapTheme | ''>({
+    get: () => selectedMapTheme.value ?? '',
+    set: value => setMapTheme(value || null),
+})
 
 function closeMapControls(event: KeyboardEvent) {
     if (!mapMenu.value) return
@@ -914,7 +919,16 @@ onBeforeUnmount(() => {
                     :aria-expanded="settingsOpen" aria-controls="pa-preferences" @click="settingsOpen = !settingsOpen">
                     <Settings :size="18" aria-hidden="true" /><span>Настройки</span>
                 </button>
-                <section v-show="settingsOpen" id="pa-preferences" class="pa-preferences" aria-label="Дополнительные данные">
+                <section v-show="settingsOpen" id="pa-preferences" class="pa-preferences" aria-label="Настройки PlaceLens">
+                    <h2>Внешний вид</h2>
+                    <label class="pa-preference-theme">
+                        <span>Тема сайта</span>
+                        <select v-model="siteTheme">
+                            <option value="system">Системная</option>
+                            <option value="light">Светлая</option>
+                            <option value="dark">Тёмная</option>
+                        </select>
+                    </label>
                     <h2>Обзор места</h2>
                     <label class="pa-layer-row">
                         <input v-model="placeSummaryEnabled" type="checkbox">
@@ -1055,6 +1069,7 @@ onBeforeUnmount(() => {
                         <label class="pa-map-theme">
                             <span>Тема</span>
                             <select v-model="mapTheme" aria-label="Тема подложки карты">
+                                <option value="">Как на сайте</option>
                                 <option v-for="item in mapThemes" :key="item.key" :value="item.key">{{ item.label }}</option>
                             </select>
                         </label>
@@ -1106,7 +1121,7 @@ onBeforeUnmount(() => {
                                     <input type="checkbox" :checked="!hiddenMapCategories.includes(category)"
                                         @change="hiddenMapCategories = hiddenMapCategories.includes(category)
                                             ? hiddenMapCategories.filter(item => item !== category) : [...hiddenMapCategories, category]">
-                                    <component :is="categoryIcons[category]" :size="16" :style="{ color: categoryMeta[category].color }" aria-hidden="true" />
+                                    <component :is="categoryIcons[category]" :size="16" :class="`pa-summary-icon--${category}`" aria-hidden="true" />
                                     <span>{{ category === 'grocery' ? 'Магазины' : categoryMeta[category].label }}</span>
                                 </label>
                             </div>
@@ -1160,6 +1175,7 @@ onBeforeUnmount(() => {
                 </div>
                 <PlaceAnalysisMap
                     ref="mapRef"
+                    :theme="resolvedMapTheme"
                     :center="mapCenter"
                     :bottom-inset="mapBottomInset"
                     :covered-bottom="sheetInset"
