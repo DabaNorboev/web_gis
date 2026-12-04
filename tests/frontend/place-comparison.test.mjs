@@ -112,3 +112,29 @@ test('B date selector keeps its catalogue while loading and rejects a late previ
         assert.equal(b.satellite.value.selected.date, '2024-08-15')
     } finally { dispose() }
 })
+
+test('retry after the resolved address moves reloads every block of B', async () => {
+    const { calls, b, dispose } = harness()
+    try {
+        const address = { input: { kind: 'address', address_id: 'osm:node:1' }, point: { lon: .4, lat: .5 }, label: 'Synthetic B' }
+        const first = b.choose(address, { radius: 500, date: '2024-08-15' })
+        ok(calls[0])
+        ok(calls[1])
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(b.satelliteCatalog.value.available_dates.length, 2)
+
+        const changed = responseFor(calls[2].request, { air: 'READY' })
+        changed.place.point.lon = .41
+        calls[2].resolve(changed)
+        await first
+        assert.equal(b.state.blocks.air.error.code, 'ADDRESS_POINT_CHANGED')
+        assert.equal(b.satelliteCatalog.value, null)
+        assert.equal(b.state.map.value, null)
+
+        b.retry('air')
+        assert.deepEqual(calls.slice(3).map(call => call.request.blocks[0]), ['poi', 'satellite', 'air'])
+        calls.slice(3).forEach(ok)
+        await new Promise(resolve => setImmediate(resolve))
+        assert.ok(Object.values(b.state.blocks).every(block => block.phase === 'ready'))
+    } finally { dispose() }
+})

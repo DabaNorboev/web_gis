@@ -130,3 +130,86 @@ test('using an address reference from the B draft keeps the first analysis', asy
     expect(calls.slice(3).every(r => r.place.kind === 'address' && r.place.address_id === 'osm:way:1')).toBe(true)
     expect(new URL(page.url()).search).toBe('')
 })
+
+test('editing the B search cancels the previous address check, even if its answer is delivered', async ({ page }) => {
+    const calls = await setup(page)
+    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ json: searchResponse(new URL(route.request().url()).searchParams.get('q')) }))
+    await page.route('**/api/v1/addresses/osm%3Away%3A101', route => route.fulfill({ json: addressResponse(places.a.id) }))
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    await page.route('**/api/v1/place-analysis/selection', async route => {
+        if (route.request().postDataJSON().lon !== .4) return route.fallback()
+        await held
+        await route.fulfill({ json: { status: 'INSIDE' } })
+    })
+    await page.addInitScript(() => {
+        const fetch = window.fetch.bind(window)
+        window.fetch = async (url, options) => {
+            if (url !== '/api/v1/place-analysis/selection' || JSON.parse(options.body).lon !== .4) return fetch(url, options)
+            const response = await fetch(url, { ...options, signal: undefined })
+            window.delayedCoverage = { delivered: true, cancelled: options.signal.aborted }
+            return response
+        }
+    })
+    try {
+        await chooseA(page)
+        await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+        await expect.poll(() => calls.length).toBe(3)
+        await compare(page).getByRole('button', { name: 'Выбрать адрес Б' }).click()
+        const input = compare(page).getByRole('combobox', { name: 'Поиск адреса места Б' })
+        await input.fill('Тестовая улица, 1')
+        await input.press('Enter')
+        const request = page.waitForRequest(item => item.url().endsWith('/place-analysis/selection') && item.postDataJSON().lon === .4)
+        await compare(page).getByRole('option').getByRole('button').click()
+        await request
+        await input.fill('Новая улица, 3')
+        release()
+        await expect.poll(() => page.evaluate(() => window.delayedCoverage)).toEqual({ delivered: true, cancelled: true })
+        await expect(input).toHaveValue('Новая улица, 3')
+        await expect(side(page, 'Место Б')).toHaveCount(0)
+        expect(calls).toHaveLength(3)
+    } finally { release() }
+})
+
+test('map filters follow the shown side and opening a POI from A returns to its list', async ({ page }) => {
+    await setup(page)
+    await page.route('**/api/v1/place-analysis', route => {
+        const request = normalized(route.request().postDataJSON())
+        const result = responseFor(request, { poi: 'READY', satellite: 'READY', air: 'READY' })
+        const block = result.blocks.poi
+        if (block && request.place.lon > 92.91) {
+            block.method_version = 'poi-v4-geography-source-geometry-education'
+            block.data.items.push({ ...block.data.items[0], id: 'osm:node:115', category: 'school', name: 'Школа места Б' })
+            block.data.counts_by_category.school = 1
+            block.data.counts_by_category.kindergarten = 0
+            block.data.count = 2
+            for (const category of ['school', 'kindergarten']) {
+                block.coverage.by_category[category] = block.coverage.by_category.park
+                block.completeness.by_category[category] = block.completeness.by_category.park
+            }
+        }
+        return route.fulfill({ json: result })
+    })
+    await chooseA(page)
+    await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+    await chooseBPoint(page, 92.92)
+    await page.getByRole('button', { name: 'Использовать точку для Б' }).press('Enter')
+    const school = page.locator('.pa-map-marker--school')
+    await expect(school).toHaveCount(1)
+    const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
+    await layers.press('Enter')
+    const categories = page.getByRole('button', { name: 'Категории объектов на карте' })
+    if (await categories.getAttribute('aria-expanded') === 'false') await categories.press('Enter')
+    const schoolSwitch = page.getByRole('group', { name: 'Объекты на карте' }).getByRole('checkbox', { name: 'Школы', exact: true })
+    await schoolSwitch.uncheck()
+    await expect(school).toHaveCount(0)
+    await schoolSwitch.check()
+    await expect(school).toHaveCount(1)
+    await layers.press('Enter')
+    await side(page, 'Место А').getByRole('button', { name: 'Показать А на карте' }).click()
+    await expect(school).toHaveCount(0)
+    await page.locator('.pa-map-marker--pharmacy').evaluate(marker => marker.click())
+    await expect(compare(page)).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Что рядом' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.pa-objects').getByRole('button', { pressed: true })).toContainText('Synthetic API pharmacy')
+})

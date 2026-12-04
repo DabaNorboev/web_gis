@@ -12,6 +12,7 @@ export interface PlaceComparisonSummary {
 function phaseText(state: AnalysisBlockState): string | null {
     if (state.phase === 'loading') return 'Загрузка…'
     if (state.phase === 'error') {
+        if (state.error?.code === 'ADDRESS_POINT_CHANGED') return state.error.message
         return ['SELECTION_EXPIRED', 'SNAPSHOT_EXPIRED'].includes(state.error?.code ?? '')
             ? 'Подтверждение устарело. Выберите место заново.' : 'Ошибка загрузки'
     }

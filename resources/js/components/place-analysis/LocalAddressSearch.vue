@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useAddressSearch } from '@/composables/useAddressSearch'
 import { localAddressLabel, localAddressType } from '@/utils/addressLabels'
 import { resolveAddress } from '@/api/searchProfiles'
+import { requestWithinBudget } from '@/api/errors'
 import type { AddressSearchPreview } from '@/utils/addressMap'
 import type { AddressResult } from '@/types/address'
 import type { AnalysisAddress } from '@/types/placeAnalysis'
@@ -70,7 +71,13 @@ watch(highlighted, option => {
 })
 const pending = ref(false), error = ref(false)
 let epoch = 0, controller: AbortController | null = null
-function reset() { epoch++; controller?.abort(); pending.value = false; error.value = false }
+function reset() {
+    epoch++
+    controller?.abort()
+    controller = null
+    pending.value = false
+    error.value = false
+}
 watch(() => props.enabled, reset, { flush: 'sync' })
 watch(query, reset, { flush: 'sync' })
 onBeforeUnmount(reset)
@@ -79,15 +86,19 @@ async function choose(id: string) {
     reset()
     const current = epoch, request = new AbortController()
     controller = request; pending.value = true
-    const timer = setTimeout(() => { request.abort(); if (current === epoch) { reset(); error.value = true } }, 10000)
     try {
-        const resolved = await resolveAddress(id, request.signal)
+        const resolved = await requestWithinBudget(request, 10_000, signal => resolveAddress(id, signal))
         if (current !== epoch) return
         queryInput.value?.focus()
         search.resetDraft()
         emit('selected', resolved.address)
     } catch { if (current === epoch) error.value = true }
-    finally { clearTimeout(timer); if (current === epoch) pending.value = false }
+    finally {
+        if (current === epoch) {
+            controller = null
+            pending.value = false
+        }
+    }
 }
 function clearDraft() { reset(); search.resetDraft() }
 function submit() { clearDraft(); void search.search() }
@@ -117,7 +128,7 @@ function key(event: KeyboardEvent) {
         if (!count) return
         focusOption(event.key === 'ArrowDown' ? (activeIndex.value + 1) % count
             : activeIndex.value <= 0 ? count - 1 : activeIndex.value - 1)
-        void nextTick(() => document.getElementById(`pa-local-${activeIndex.value}`)?.scrollIntoView({ block: 'nearest' }))
+        void nextTick(() => document.getElementById(`${props.idPrefix}-${activeIndex.value}`)?.scrollIntoView({ block: 'nearest' }))
     }
     if (event.key === 'Enter') {
         event.preventDefault()

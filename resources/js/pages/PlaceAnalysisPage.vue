@@ -25,7 +25,7 @@ import { useAirSnapshotRequest } from '@/composables/useAirSnapshotRequest'
 import { useMapWind } from '@/composables/useMapWind'
 import type { StationLink } from '@/api/weather'
 import { checkPlaceServiceArea, fetchAirDailyHistory, fetchAirSnapshotHour, fetchAirStationHistory, type SelectionPreview } from '@/api/placeAnalysis'
-import { ApiRequestError } from '@/api/errors'
+import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 import { airHourLabel } from '@/utils/airObservation'
 import { useAirDockHeight } from '@/composables/useAirDockHeight'
 import { usePlaceAnalysis } from '@/composables/usePlaceAnalysis'
@@ -35,7 +35,7 @@ import { placeComparisonSummary, placeComparisonDifferences } from '@/utils/plac
 import { useSidebarWidth } from '@/composables/useSidebarWidth'
 import { useAnalysisSheet } from '@/composables/useAnalysisSheet'
 import type {
-    AnalysisBlockKey, PlaceAnalysisInput, PlaceAnalysisResponse, SatelliteData, SatelliteRasterSource,
+    AnalysisBlockKey, AnalysisPoi, PlaceAnalysisInput, PlaceAnalysisResponse, SatelliteData, SatelliteRasterSource,
 } from '@/types/placeAnalysis'
 import { satelliteLayerLabel } from '@/utils/satellite'
 import { compareRadii } from '@/utils/radiusComparison'
@@ -159,9 +159,13 @@ const satelliteLayers = computed<Partial<Record<'true-color' | 'ndvi', Satellite
 const satelliteCatalogData = computed(() => satelliteData.value ?? satelliteCatalog.value)
 const satelliteLegend = computed(() => satelliteCatalogData.value?.legend ?? null)
 const mapCenter = computed(() => displayedGeometry.value ? displayedGeometry.value.place.point : place.value)
-const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(p => ({
-    id: p.id, category: p.category, name: poiName(p), ...p.point, distance_m: p.distance_m, geometry: p.geometry,
-})) : [])
+function mapPoiItem(poi: AnalysisPoi) {
+    return {
+        id: poi.id, category: poi.category, name: poiName(poi), ...poi.point,
+        distance_m: poi.distance_m, geometry: poi.geometry,
+    }
+}
+const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(mapPoiItem) : [])
 const secondInput = comparison.state.input
 const secondMap = comparison.state.map
 const secondSatellite = comparison.satellite
@@ -173,12 +177,9 @@ const activeSatelliteLayers = computed(() => showingSecond.value
         ? secondSatellite.value?.selected.layers ?? null : null
     : satelliteLayers.value)
 const secondStation = comparison.station
-const secondMapPoi = computed(() => {
-    const block = comparison.state.blocks.poi.response?.blocks.poi
-    return block?.status === 'READY' ? block.data.items.filter(p => !hiddenMapCategories.value.includes(p.category)).map(p => ({
-        id: p.id, category: p.category, name: poiName(p), ...p.point, distance_m: p.distance_m, geometry: p.geometry,
-    })) : []
-})
+const secondPoiBlock = computed(() => comparison.state.blocks.poi.response?.blocks.poi)
+const secondMapPoi = computed(() => secondPoiBlock.value?.status === 'READY'
+    ? secondPoiBlock.value.data.items.filter(poi => !hiddenMapCategories.value.includes(poi.category)).map(mapPoiItem) : [])
 const secondMapStations = computed(() => comparison.air.value?.stations.flatMap(station =>
     station.crs === 'EPSG:4326' ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : []) ?? [])
 const secondReadings = computed(() => new Map(comparison.air.value?.stations.flatMap(station =>
@@ -207,11 +208,11 @@ function openComparison() {
     sheet.open()
     focusComparison()
 }
-function closeComparison() {
+function closeComparison(restoreFocus = true) {
     if (pickingSecond.value || searchingSecond.value) cancelSecondSelection(false)
     comparing.value = false
     comparisonSide.value = 'a'
-    void nextTick(() => compareButton.value?.focus())
+    if (restoreFocus) void nextTick(() => compareButton.value?.focus())
 }
 function setComparisonSide(side: ComparisonSide) {
     comparisonSide.value = side
@@ -360,6 +361,9 @@ watch([searchMode, searchQuery], () => {
     if (moveMode.value) clearPointDraft()
     else if (pendingPoint.value) mapRef.value?.restorePendingPoint()
 }, { flush: 'sync' })
+watch(secondQuery, () => {
+    if (searchingSecond.value) cancelSelectionCheck()
+}, { flush: 'sync' })
 
 async function validateSelection(point: AnalysisPoint, select: (preview: SelectionPreview | null) => void,
     { previewRadius, reject }: { previewRadius?: number; reject?: () => void } = {}) {
@@ -368,7 +372,7 @@ async function validateSelection(point: AnalysisPoint, select: (preview: Selecti
     selectionRequest = controller
     checkingSelection.value = true
     try {
-        const preview = await checkPlaceServiceArea(point, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), previewRadius)
+        const preview = await requestWithinBudget(controller, 8000, signal => checkPlaceServiceArea(point, signal, previewRadius))
         if (selectionRequest === controller) select(preview)
     } catch (error) {
         if (selectionRequest !== controller) return
@@ -398,8 +402,11 @@ const pointReference = useAnalysisPointAddress(referencePoint, address =>
 const { candidates: pointCandidates, status: pointStatus, transitionPending, transitionError } = pointReference
 const activeCategory = ref<PoiCategory | 'all'>('all')
 const enabledPoiCategories = ref<PoiCategory[]>([...categoryOrder])
-const availablePoiCategories = computed(() => categoryOrder.filter(category =>
-    !['school', 'kindergarten'].includes(category) || realPoi.value?.coverage?.by_category?.[category] !== undefined))
+function poiCategories(block: PlaceAnalysisResponse['blocks']['poi']) {
+    return categoryOrder.filter(category =>
+        !['school', 'kindergarten'].includes(category) || block?.coverage?.by_category?.[category] !== undefined)
+}
+const availablePoiCategories = computed(() => poiCategories(realPoi.value))
 const shownPoiCategories = computed(() => availablePoiCategories.value.filter(category => enabledPoiCategories.value.includes(category)))
 const selectedPoiId = ref<string | null>(null)
 const pointerPoi = ref<string | null>(null)
@@ -471,8 +478,9 @@ const { enabled: sidebarResizable, width: sidebarWidth, bounds: sidebarBounds, s
 const satelliteMode = ref<SatelliteMode>('ndvi')
 const satelliteOpacity = ref(0.7)
 const hiddenMapCategories = ref<PoiCategory[]>([])
-const visibleMapCategories = computed(() => availablePoiCategories.value.filter(category => !hiddenMapCategories.value.includes(category)))
-const allMapCategoriesVisible = computed(() => visibleMapCategories.value.length === availablePoiCategories.value.length)
+const availableMapCategories = computed(() => showingSecond.value ? poiCategories(secondPoiBlock.value) : availablePoiCategories.value)
+const visibleMapCategories = computed(() => availableMapCategories.value.filter(category => !hiddenMapCategories.value.includes(category)))
+const allMapCategoriesVisible = computed(() => visibleMapCategories.value.length === availableMapCategories.value.length)
 const someMapCategoriesVisible = computed(() => visibleMapCategories.value.length > 0)
 
 function setMapCategories(visible: boolean) {
@@ -757,6 +765,7 @@ const mapCategoryFilter = computed<PoiCategory | null>(() => activeTab.value ===
 
 function selectTab(tab: AnalysisTab) {
     if (!hasSelection.value) return
+    if (comparing.value) closeComparison(false)
     // Tabs change the analytical content only; layer choices belong to the user
     // and survive tab switches until the page is reloaded.
     activeTab.value = tab
@@ -863,7 +872,7 @@ function selectPoiFromMap(id: string) {
     const poi = mapPois.value.find(item => item.id === id)
     if (!poi) return
     sheet.open()
-    activeTab.value = 'objects'
+    selectTab('objects')
     if (activeCategory.value !== 'all') activeCategory.value = poi.category
     selectedPoiId.value = id
     scrollToPoi(id)
@@ -1342,7 +1351,7 @@ onBeforeUnmount(() => {
                             </div>
                             <div v-if="key === 'objects'" v-show="mapCategoriesOpen" id="pa-map-categories"
                                 class="pa-map-categories" role="group" aria-label="Объекты на карте">
-                                <label v-for="category in availablePoiCategories" :key="category" class="pa-layer-row">
+                                <label v-for="category in availableMapCategories" :key="category" class="pa-layer-row">
                                     <input type="checkbox" :checked="!hiddenMapCategories.includes(category)"
                                         @change="hiddenMapCategories = hiddenMapCategories.includes(category)
                                             ? hiddenMapCategories.filter(item => item !== category) : [...hiddenMapCategories, category]">
@@ -1350,7 +1359,7 @@ onBeforeUnmount(() => {
                                     <span>{{ category === 'grocery' ? 'Магазины' : categoryMeta[category].label }}</span>
                                 </label>
                             </div>
-                            <label v-if="key === 'satellite' && showSatellite && !satelliteNeedsRadius" class="pa-opacity">
+                            <label v-if="key === 'satellite' && showSatellite && (showingSecond || !satelliteNeedsRadius)" class="pa-opacity">
                                 <span>Непрозрачность:</span>
                                 <input v-model.number="satelliteOpacity" type="range" min="0" max="1" step="0.05" aria-label="Непрозрачность спутникового слоя" title="0% — слой невидим, 100% — полностью непрозрачен">
                                 <output>{{ Math.round(satelliteOpacity * 100) }}%</output>
@@ -1434,7 +1443,7 @@ onBeforeUnmount(() => {
                     :satellite-scope="satelliteScope"
                     :satellite-opacity="satelliteOpacity"
                     :satellite-layers="activeSatelliteLayers"
-                    :category-filter="mapCategoryFilter"
+                    :category-filter="showingSecond ? null : mapCategoryFilter"
                     :address-preview="searchingSecond ? secondSearch?.preview : pickMode || moveMode || searchMode !== 'local' ? null : localSearchRef?.preview"
                     :selected-poi="showingSecond ? secondPoi : selectedPoiId"
                     :highlighted-poi="showingSecond ? secondHighlight : highlightedPoi" :poi-numbers="showingSecond ? noPoiNumbers : poiNumbers"

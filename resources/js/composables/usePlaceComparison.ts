@@ -17,8 +17,14 @@ export function usePlaceComparison() {
         return block?.status === 'READY' ? block.data : null
     })
     const satelliteCatalog = shallowRef<SatelliteData | null>(null)
+    const addressChanged = computed(() => Object.values(state.blocks).some(block => block.error?.code === 'ADDRESS_POINT_CHANGED'))
     watch(satellite, data => {
         if (data && state.blocks.satellite.response?.radius_m === state.input.value?.radius_m) satelliteCatalog.value = data
+    }, { flush: 'sync' })
+    watch(addressChanged, changed => {
+        if (!changed) return
+        satelliteCatalog.value = null
+        stationId.value = null
     }, { flush: 'sync' })
     const air = computed(() => {
         const block = state.blocks.air.response?.blocks.air
@@ -44,10 +50,14 @@ export function usePlaceComparison() {
         if (!input || !Number.isFinite(value)) return
         const radius_m = Math.min(1000, Math.max(200, Math.round(value)))
         if (radius_m === input.radius_m) return
+        const reloadAll = addressChanged.value
         satelliteCatalog.value = null
         state.setInput({ place: input.place, radius_m, ...(input.date ? { date: input.date } : {}) })
-        void state.load('poi')
-        void state.load('satellite')
+        if (reloadAll) void state.loadAll()
+        else {
+            void state.load('poi')
+            void state.load('satellite')
+        }
     }
     function editDate(date: string) {
         const input = state.input.value
@@ -63,6 +73,9 @@ export function usePlaceComparison() {
         active.value = 'a'
         open.value = false
     }
-    function retry(key: AnalysisBlockKey) { void state.load(key) }
+    function retry(key: AnalysisBlockKey) {
+        if (addressChanged.value) void state.loadAll()
+        else void state.load(key)
+    }
     return { open, active, second, state, air, satellite, satelliteCatalog, station, stationId, choose, editRadius, editDate, reset, retry }
 }
