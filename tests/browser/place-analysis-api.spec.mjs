@@ -1384,3 +1384,46 @@ for (const theme of ['light', 'dark']) {
         expect([currentCalls, roseCalls]).toEqual([3, 2])
     })
 }
+
+test('wind timeouts expose independent retries in the weather panel', async ({ page }) => {
+    const { summary } = airFixture()
+    await page.route('**/api/v1/place-analysis', route =>
+        route.fulfill({ json: analysisWithAir(route.request().postDataJSON(), summary) }))
+
+    const stalled = new Map()
+    const holdFirstWeatherRequest = (resource, json) => page.route(`**/api/v1/weather/${resource}`, route => {
+        if (stalled.has(resource)) return route.fulfill({ json })
+        stalled.set(resource, route)
+    })
+    await holdFirstWeatherRequest('current', {
+        reference: { lon: 92.85, lat: 56.01 }, valid_at: '2026-12-04T00:00:00Z',
+        temperature_c: -5, wind_speed_m_s: 0, wind_direction_deg: null,
+    })
+    await holdFirstWeatherRequest('wind-rose', {
+        start_date: '2026-11-04', end_date: '2026-12-03', timezone: 'Asia/Krasnoyarsk', model: 'ECMWF IFS',
+        expected_hours: 720, missing_hours: 0, calm_hours: 720, calm_share: 1,
+        sectors: Array.from({ length: 8 }, (_, index) => ({ direction_deg: 45 * index, hours: 0, share: 0 })),
+    })
+    await page.clock.install()
+    await openPointAir(page)
+    await openMapLayers(page)
+    await page.getByRole('checkbox', { name: 'Ветер', exact: true }).check()
+    await page.getByRole('button', { name: 'Слои карты', exact: true }).click()
+    if (page.viewportSize().width <= 820) await page.getByRole('button', { name: 'Ветер', exact: true }).click()
+    const panel = page.getByRole('region', { name: 'Ветер в Красноярске', exact: true })
+    await panel.getByRole('button', { name: 'Роза ветров', exact: true }).click()
+    await expect(panel.getByText('Загружаем текущий ветер…')).toBeVisible()
+    await expect(panel.getByText('Загружаем розу ветров…')).toBeVisible()
+    await expect.poll(() => stalled.size).toBe(2)
+
+    await page.clock.fastForward(8000)
+    await expect(panel.getByText('Текущая погода недоступна.')).toBeVisible()
+    await expect(panel.getByText('История ветра недоступна.')).toBeVisible()
+    await panel.getByRole('button', { name: 'Повторить погоду' }).click()
+    await expect(panel.getByText('Штиль', { exact: true })).toBeVisible()
+    await expect(panel.getByText('История ветра недоступна.')).toBeVisible()
+    await panel.getByRole('button', { name: 'Повторить историю' }).click()
+    await expect(panel.getByText('30 суток · Красноярское время')).toBeVisible()
+    await expect(panel.getByText('Штиль', { exact: true })).toBeVisible()
+    for (const route of stalled.values()) await route.abort().catch(() => {})
+})

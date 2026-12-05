@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-30
+updated: 2026-12-04
 verified: not verified
 ---
 
@@ -68,6 +68,18 @@ API в изолированном окружении; выполненный п�
 | Автомобильный geometry guard | `docker compose exec php composer test:postgis -- --testsuite=PostGISReadOnly --filter=RoutingGeometryGuardTest` | Очищает config cache, только защищённая `web_gis_test`; не проверяет импорты/запись или пеший guard. При их изменении выбрать соответствующие наборы |
 
 Файлы и фильтры — примеры выбора, не постоянный минимум для любой задачи. Полный прогон нужен при изменении общих зависимостей/стенда или риске за пределами выбранного набора. Для правки только документации достаточно проверок первой строки основной таблицы.
+
+### Python runtime: воздух и поездки
+
+CI-job `python-runtime` выполняет три отдельных обязательных шага стандартной библиотеки Python 3 на Linux:
+
+```bash
+python3 -B -m unittest discover -s tests/air
+python3 -B tests/routing-runtime/test_walking_prepare.py
+python3 -B tests/routing-runtime/test_verify_trips_runtime.py
+```
+
+Воздух использует синтетический транспорт, временные каталоги/SQLite и закреплённые fixtures из `tests/Fixtures/air`; walking — синтетические файлы и подставные hashes; verify-trips — временный корень и полностью подменённый HTTP. Рабочие данные, внешние API, Docker, БД и routing-сервисы не нужны; `-B` запрещает запись bytecode. Ошибка unittest завершает соответствующий CI-шаг с ошибкой. Вызов `publish-fixture` из PHP проверяет интеграцию, но не заменяет Python suites. Каталоги acceptance/experiments целиком не запускаются.
 
 ### Спутниковая офлайн-подготовка А9.1
 
@@ -316,12 +328,12 @@ Browser: `npm run test:smoke -- tests/browser/place-analysis-geocoding.spec.mjs 
 Воспроизводимый opt-in runtime и отдельная рабочая активация — [runbook](runbook-local.md#php-runtime-с-c-ares). Проверка уже собранного образа:
 
 ```bash
-python3 -B tests/environment/check_geocoding_runtime.py --image placelens-php:cares-g3-20261115-verified
+python3 -B tests/environment/check_geocoding_runtime.py --image placelens-php:cares-env01-20261204
 ```
 
-Стенд требует локальных `postgis/postgis:16-3.4` и `nginx:1.27-alpine`, создаёт только собственные контейнеры без опубликованных портов в одном network-none namespace и удаляет их при завершении; PostgreSQL — tmpfs. Checkout read-only, `.env` закрыт пустым файлом, caches и сертификаты — `/tmp`. Логи, `curl_version()` PHP, список расширений, APK manifest и JUnit сохраняются в напечатанном новом `/tmp/placelens-g3-runtime-*`. CLI transport включает реальный DNS stall; callback отмены проверяется при чтении тела, поскольку частота progress callbacks во время TLS зависит от libcurl. Backend — Unit, `GeocodingApiTest`, `GeocodingTokensTest`, `PlaceAnalysisApiTest`; SQLite использует `:memory:`, PostGIS suite принудительно выбирает `web_gis_test` с существующими guards.
+Стенд требует локальных `postgis/postgis:16-3.4` и `nginx:1.27-alpine`, создаёт только собственные контейнеры без опубликованных портов в одном network-none namespace и удаляет их при завершении; PostgreSQL — tmpfs. Checkout read-only, `.env` закрыт пустым файлом, caches и сертификаты — `/tmp`. Логи, `curl_version()` PHP, список расширений, APK manifest и JUnit сохраняются в напечатанном новом `/tmp/placelens-g3-runtime-*`. CLI transport включает реальный DNS stall; callback отмены проверяется при чтении тела, поскольку частота progress callbacks во время TLS зависит от libcurl. Группа `air` проверяет Python 3, SQLite/TLS/файловые блокировки и загрузку действующих модулей refresh/import/history через `--help`, затем запускает `AirSnapshotApiTest` от `www` на fixtures и временных каталогах; рабочий `air:refresh` не вызывается. Backend — Unit, `GeocodingApiTest`, `GeocodingTokensTest`, `PlaceAnalysisApiTest`; SQLite использует `:memory:`, PostGIS suite принудительно выбирает `web_gis_test` с существующими guards.
 
-`GeocodingFpmRuntimeTest` включается только стендом (`G3_FPM_HTTP=1`): настоящий Nginx → FPM, отдельный синтетический endpoint вне routes приложения, DNS/TLS/body stall и разрыв HTTP-клиента. Проверяются время transfer и HTTP, завершение операции, две advisory locks во время stall, отказ повторного допуска того же клиента, отсутствие locks после transfer и повторное получение слота. FPM вызывает текущие `GeoapifyTransport`/`GeocodingState`, runtime guard сохранён. Для целевого повтора после исправления стенда есть `--checks cli backend state fpm` (указать только нужные группы). Это не проверка рабочего FPM, реального Geoapify или браузерного бюджета Г2.
+`GeocodingFpmRuntimeTest` включается только стендом (`G3_FPM_HTTP=1`): настоящий Nginx → FPM, отдельный синтетический endpoint вне routes приложения, DNS/TLS/body stall и разрыв HTTP-клиента. Проверяются время transfer и HTTP, завершение операции, две advisory locks во время stall, отказ повторного допуска того же клиента, отсутствие locks после transfer и повторное получение слота. FPM вызывает текущие `GeoapifyTransport`/`GeocodingState`, runtime guard сохранён. Для целевого повтора после исправления стенда есть `--checks air cli backend state fpm` (указать только нужные группы). Это не проверка рабочего FPM, реального Geoapify или браузерного бюджета Г2.
 
 Приёмка кандидата 2026-11-15 (`linux/amd64`, image ID — в [runbook](runbook-local.md#php-runtime-с-c-ares)): CLI — 5 tests / 67 assertions, backend — 106 / 856, state — 9 / 99, FPM — 1 / 59, без пропусков. CLI stalled DNS — 2,002 с, connect/TLS — 2,003 с; headers/body/медленные чанки — 8,001–8,002 с. Redirect/retry, TLS verify, gzip >1 MiB и отмена при потере locks прошли. FPM transfer / HTTP: DNS — 2,005 / 2,148 с, connect/TLS — 2,003 / 2,030 с, body — 8,004 / 8,021 с; после разрыва клиента DNS завершился за 2,002 с (наблюдение завершения — 2,040 с). Во всех FPM-случаях проверены удержание двух locks, отказ конкурентного допуска, освобождение и повторный допуск. Миллисекундные накладные расходы наблюдения не меняют настроенные 2000/8000 мс; это не жёсткая realtime-гарантия и не проверка UI-бюджета Г2.
 

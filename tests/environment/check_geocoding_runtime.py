@@ -22,8 +22,8 @@ def docker(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', required=True, help='Separate candidate image tag or ID')
-    parser.add_argument('--checks', nargs='+', choices=['cli', 'backend', 'state', 'fpm'],
-                        default=['cli', 'backend', 'state', 'fpm'])
+    parser.add_argument('--checks', nargs='+', choices=['air', 'cli', 'backend', 'state', 'fpm'],
+                        default=['air', 'cli', 'backend', 'state', 'fpm'])
     args = parser.parse_args()
     evidence = Path(tempfile.mkdtemp(prefix='placelens-g3-runtime-'))
     print(f'Evidence: {evidence}', flush=True)

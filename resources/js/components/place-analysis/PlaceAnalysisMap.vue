@@ -976,6 +976,7 @@ function initMap() {
     })
     map.on('error', event => {
         const { sourceId, tile } = event as typeof event & Partial<Pick<MapSourceDataEvent, 'sourceId' | 'tile'>>
+        imageryBasemap.onError({ sourceId })
         const status = (event.error as { status?: number }).status
         if (sourceId === vectorBasemapSourceId && tile && (status === undefined || status >= 500)) {
             retryBasemapTile(tile)

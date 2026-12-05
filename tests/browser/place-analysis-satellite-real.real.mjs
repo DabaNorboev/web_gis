@@ -1,12 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { openMapLayers, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 
 // Opt-in real test HTTP. The stand proxies /api to the accepted A10.2 test
 // process; tile URLs stay same-origin. Screenshots are evidence only and say
 // nothing about working activation or Nginx/FPM.
-const screenshots = fileURLToPath(new URL('../../data/reports/i2-satellite-ui-2026-11-06/', import.meta.url))
-mkdirSync(screenshots, { recursive: true })
 const card = page => page.locator('[data-analysis-block="satellite"]')
 const ndviLayer = 'pa-satellite-ndvi-raster'
 const tciLayer = 'pa-satellite-true-color-raster'
@@ -21,6 +18,11 @@ async function pickPoint(page) {
     await page.getByRole('button', { name: 'Использовать точку', exact: true }).press('Enter')
 }
 async function openSatellite(page) {
+    await showAnalysisSheet(page)
+    await page.getByRole('button', { name: 'Показать растительность', exact: true }).click()
+    const settings = page.getByRole('region', { name: 'Настройки PlaceLens', exact: true })
+    await settings.getByRole('checkbox', { name: 'Показывать растительность (NDVI)', exact: true }).check()
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click()
     await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Растительность', exact: true })).toBeVisible()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toBeVisible()
@@ -50,7 +52,6 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
         const match = url.pathname.match(/\/api\/v1\/satellite\/[a-f0-9]{64}\/(\d{4}-\d{2}-\d{2})\/(true-color|ndvi)\/(\d+)\/(\d+)\/(\d+)\.png$/)
         if (match) tiles.push({ date: match[1], layer: match[2], z: Number(match[3]), x: Number(match[4]), y: Number(match[5]) })
     })
-    await page.addInitScript(() => localStorage.setItem('placelens:vegetation:v1', 'true'))
     await page.goto('/')
     await pickPoint(page)
     await openSatellite(page)
@@ -64,8 +65,12 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await expect(page.getByText('снег на западных возвышенностях', { exact: false })).toBeVisible()
     await expect(page.locator('[data-satellite-coverage]')).toContainText('круга')
-    await expect(page.getByText('Неизвестно / исключено маской')).toBeVisible()
-    await expect(page.getByText('Легенда NDVI')).toBeVisible()
+    await openMapLayers(page)
+    const legend = page.getByRole('complementary', { name: 'Слои карты', exact: true })
+        .getByRole('region', { name: 'Легенда NDVI', exact: true })
+    await expect(legend.getByText('Неизвестно / исключено маской')).toBeVisible()
+    await expect(legend.getByText('Легенда NDVI', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Слои карты', exact: true }).click()
     await expect.poll(() => visibility(page, ndviLayer)).toBe('visible')
     await expect.poll(() => visibility(page, tciLayer)).toBe('none')
     await expect.poll(() => tiles.length).toBeGreaterThan(0)
@@ -73,20 +78,20 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     expect(tiles.some(tile => tile.z === 13)).toBe(true)
     expect(await page.evaluate(() => window.__smokeMapIn('.pa-map').getZoom())).toBeGreaterThan(13)
     await settleMap(page)
-    await page.screenshot({ path: `${screenshots}/ndvi-2024-05-07-${testInfo.project.name}.png` })
+    await page.screenshot({ path: testInfo.outputPath('ndvi-2024-05-07.png') })
 
     await page.getByRole('button', { name: 'Снимок', exact: true }).click()
     await expect.poll(() => visibility(page, tciLayer)).toBe('visible')
     await expect.poll(() => visibility(page, ndviLayer)).toBe('none')
     await settleMap(page)
-    await page.screenshot({ path: `${screenshots}/true-color-2024-05-07-${testInfo.project.name}.png` })
+    await page.screenshot({ path: testInfo.outputPath('true-color-2024-05-07.png') })
 
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2026-06-06')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await expect(page.getByText('снег на западных возвышенностях', { exact: false })).toHaveCount(0)
     await expect.poll(() => sourceTiles(page, 'pa-satellite-true-color-raster')).toContain('/2026-06-06/true-color/')
     await settleMap(page)
-    await page.screenshot({ path: `${screenshots}/true-color-2026-06-06-${testInfo.project.name}.png` })
+    await page.screenshot({ path: testInfo.outputPath('true-color-2026-06-06.png') })
 
     const before = calls.length
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
@@ -97,9 +102,7 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     expect(calls.at(-1).blocks).toEqual(['satellite'])
     await expect.poll(() => sourceTiles(page, 'pa-satellite-true-color-raster')).toContain('/2026-09-09/true-color/')
 
-    await page.locator('.pa-map').scrollIntoViewIfNeeded()
-    await page.getByRole('button', { name: 'Точка на карте', exact: true }).focus()
-    await page.keyboard.press('Enter')
+    await startPointSelection(page)
     await expect(page.locator('.pa-map')).toBeFocused()
     await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.87, 56.03], zoom: 15.15 }))
     const target = await page.evaluate(() => {

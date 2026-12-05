@@ -64,18 +64,39 @@ export function useImageryBasemap(options: {
     let sourceId: string | null = null
     let sourceGeneration = 0
     let currentRequest: AbortController | null = null
-    let firstTileTimer: ReturnType<typeof setTimeout> | undefined
+    let tileTimer: ReturnType<typeof setTimeout> | undefined
     let moveTimer: ReturnType<typeof setTimeout> | undefined
     const baseVisibility = new Map<string, 'none' | 'visible'>()
 
+    function clearTileTimer() {
+        clearTimeout(tileTimer)
+        tileTimer = undefined
+    }
+
+    function waitForTiles(restart = false) {
+        if (restart) clearTileTimer()
+        if (!sourceId || tileTimer !== undefined) return
+        const expectedSource = sourceId
+        tileTimer = setTimeout(() => {
+            tileTimer = undefined
+            const instance = options.map()
+            if (!instance || sourceId !== expectedSource) return
+            // Use MapLibre's current renderable tiles, including cached fallback
+            // tiles in 3D. A loaded tile in an old viewport is not recovery;
+            // one failed tile alongside usable imagery is not a total outage.
+            if (!instance.style.tileManagers[expectedSource]?.getRenderableIds().length) restoreMap(true)
+        }, 8000)
+    }
+
     function removeRaster(instance: MapLibreMap) {
+        clearTileTimer()
         if (instance.getLayer(imageryBasemapLayer)) instance.removeLayer(imageryBasemapLayer)
         if (sourceId && instance.getSource(sourceId)) instance.removeSource(sourceId)
         sourceId = null
     }
 
     function restoreMap(failed = false) {
-        clearTimeout(firstTileTimer)
+        clearTileTimer()
         clearTimeout(moveTimer)
         currentRequest?.abort()
         currentRequest = null
@@ -117,8 +138,7 @@ export function useImageryBasemap(options: {
                     'raster-fade-duration': 0,
                 },
             }, options.beforeLayer(instance))
-            clearTimeout(firstTileTimer)
-            firstTileTimer = setTimeout(() => restoreMap(true), 8000)
+            waitForTiles(true)
         } catch {
             if (currentRequest === controller) restoreMap(true)
         } finally {
@@ -141,7 +161,6 @@ export function useImageryBasemap(options: {
         const instance = options.map()
         if (!instance || !sourceId || sourceId !== event.sourceId || !event.tile?.hasData()) return
 
-        clearTimeout(firstTileTimer)
         if (mode.value !== 'loading') return
         for (const id of options.replacedBaseLayers()) {
             if (!instance.getLayer(id)) continue
@@ -154,10 +173,16 @@ export function useImageryBasemap(options: {
     }
 
     function onMoveEnd() {
-        if (mode.value === 'map' || imagery.value?.provider === 'google_direct') return
+        if (mode.value === 'map') return
+        waitForTiles(true)
+        if (imagery.value?.provider === 'google_direct') return
         clearTimeout(moveTimer)
         moveTimer = setTimeout(() => void refresh(), 250)
     }
 
-    return { mode, imagery, error, select, onSourceData, onMoveEnd, dispose: restoreMap }
+    function onError(event: { sourceId?: string }) {
+        if (sourceId && event.sourceId === sourceId) waitForTiles()
+    }
+
+    return { mode, imagery, error, select, onSourceData, onMoveEnd, onError, dispose: restoreMap }
 }

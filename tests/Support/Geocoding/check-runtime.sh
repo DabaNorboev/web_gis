@@ -5,8 +5,21 @@ php -r 'echo json_encode(["php"=>PHP_VERSION,"curl"=>curl_version(),"extensions"
 cat /evidence/runtime.json
 apk info -v > /evidence/apk-manifest.txt
 composer check-platform-reqs --no-interaction
-for step in ${G3_RUNTIME_CHECKS:-cli backend state fpm}; do
+for step in ${G3_RUNTIME_CHECKS:-air cli backend state fpm}; do
 case "$step" in
+air)
+# Exercise Python and the PHP -> Python fixture bridge as the image's app user.
+su www -s /bin/sh <<'AIR'
+set -eu
+test "$(id -u)" -ne 0
+python3 -B -c 'import fcntl, sqlite3, ssl, urllib.request; import sys; ssl.create_default_context(); sqlite3.connect(":memory:").close(); print(sys.version)'
+# --help imports the actual refresh/import/history modules without fetching data.
+python3 -B scripts/air/refresh.py --help > /dev/null
+php vendor/bin/phpunit --do-not-cache-result --no-logging --no-coverage \
+    --log-junit /tmp/air.xml tests/Feature/AirSnapshotApiTest.php
+AIR
+cp /tmp/air.xml /evidence/air.xml
+;;
 cli)
 php vendor/bin/phpunit --do-not-cache-result --no-logging --no-coverage \
     --log-junit /evidence/cli.xml --testdox tests/Feature/GeocodingTransportTest.php
