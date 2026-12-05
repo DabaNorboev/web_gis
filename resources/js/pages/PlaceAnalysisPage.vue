@@ -25,14 +25,17 @@ import { useAirSnapshotRequest } from '@/composables/useAirSnapshotRequest'
 import { useMapWind } from '@/composables/useMapWind'
 import type { StationLink } from '@/api/weather'
 import { checkPlaceServiceArea, fetchAirDailyHistory, fetchAirSnapshotHour, fetchAirStationHistory, type SelectionPreview } from '@/api/placeAnalysis'
-import { ApiRequestError } from '@/api/errors'
+import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 import { airHourLabel } from '@/utils/airObservation'
 import { useAirDockHeight } from '@/composables/useAirDockHeight'
 import { usePlaceAnalysis } from '@/composables/usePlaceAnalysis'
+import { usePlaceComparison, type ComparisonSide } from '@/composables/usePlaceComparison'
+import PlaceComparisonPanel from '@/components/place-analysis/PlaceComparisonPanel.vue'
+import { placeComparisonSummary, placeComparisonDifferences } from '@/utils/placeComparisonSummary'
 import { useSidebarWidth } from '@/composables/useSidebarWidth'
 import { useAnalysisSheet } from '@/composables/useAnalysisSheet'
 import type {
-    AnalysisBlockKey, PlaceAnalysisInput, PlaceAnalysisResponse, SatelliteData, SatelliteRasterSource,
+    AnalysisBlockKey, AnalysisPoi, PlaceAnalysisInput, PlaceAnalysisResponse, SatelliteData, SatelliteRasterSource,
 } from '@/types/placeAnalysis'
 import { satelliteLayerLabel } from '@/utils/satellite'
 import { compareRadii } from '@/utils/radiusComparison'
@@ -59,6 +62,14 @@ const vegetationEnabled = analysisPreference('placelens:vegetation:v1', false)
 const radiusComparisonEnabled = analysisPreference('placelens:radius-comparison:v1', false)
 const placeSummaryEnabled = analysisPreference('placelens:place-summary:v1', true)
 const analysis = usePlaceAnalysis({ satelliteEnabled: vegetationEnabled.value })
+const comparison = usePlaceComparison()
+const { open: comparing, active: comparisonSide, second: secondPlace } = comparison
+const secondSearch = useTemplateRef<InstanceType<typeof LocalAddressSearch>>('secondSearch')
+const compareButton = useTemplateRef<HTMLButtonElement>('compareButton')
+const secondQuery = ref('')
+const searchingSecond = ref(false)
+const pickingSecond = ref(false)
+const showingSecond = computed(() => comparing.value && comparisonSide.value === 'b' && !!secondPlace.value)
 const sheet = useAnalysisSheet()
 const { mobile, position: sheetPosition, dragHeight: sheetDragHeight } = sheet
 const settingsOpen = ref(false)
@@ -79,6 +90,8 @@ function closePreferences() {
 function setVegetationEnabled(enabled: boolean) {
     vegetationEnabled.value = enabled
     analysis.setSatelliteEnabled(enabled)
+    comparison.state.setSatelliteEnabled(enabled)
+    if (enabled && secondPlace.value) comparison.retry('satellite')
     satelliteNeedsRadius.value = false
     if (enabled) {
         showSatellite.value = true
@@ -146,9 +159,124 @@ const satelliteLayers = computed<Partial<Record<'true-color' | 'ndvi', Satellite
 const satelliteCatalogData = computed(() => satelliteData.value ?? satelliteCatalog.value)
 const satelliteLegend = computed(() => satelliteCatalogData.value?.legend ?? null)
 const mapCenter = computed(() => displayedGeometry.value ? displayedGeometry.value.place.point : place.value)
-const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(p => ({
-    id: p.id, category: p.category, name: poiName(p), ...p.point, distance_m: p.distance_m, geometry: p.geometry,
-})) : [])
+function mapPoiItem(poi: AnalysisPoi) {
+    return {
+        id: poi.id, category: poi.category, name: poiName(poi), ...poi.point,
+        distance_m: poi.distance_m, geometry: poi.geometry,
+    }
+}
+const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(mapPoiItem) : [])
+const secondInput = comparison.state.input
+const secondMap = comparison.state.map
+const secondSatellite = comparison.satellite
+const activeSatelliteData = computed(() => showingSecond.value ? secondSatellite.value : satelliteData.value)
+const activeSatelliteLegend = computed(() => showingSecond.value ? secondSatellite.value?.legend ?? null : satelliteLegend.value)
+const currentMapRadius = computed(() => showingSecond.value ? secondInput.value?.radius_m ?? mapRadius.value : mapRadius.value)
+const activeSatelliteLayers = computed(() => showingSecond.value
+    ? secondMap.value && comparison.state.blocks.satellite.response?.radius_m === secondInput.value?.radius_m
+        ? secondSatellite.value?.selected.layers ?? null : null
+    : satelliteLayers.value)
+const secondStation = comparison.station
+const secondPoiBlock = computed(() => comparison.state.blocks.poi.response?.blocks.poi)
+const secondMapPoi = computed(() => secondPoiBlock.value?.status === 'READY'
+    ? secondPoiBlock.value.data.items.filter(poi => !hiddenMapCategories.value.includes(poi.category)).map(mapPoiItem) : [])
+const secondMapStations = computed(() => comparison.air.value?.stations.flatMap(station =>
+    station.crs === 'EPSG:4326' ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : []) ?? [])
+const secondReadings = computed(() => new Map(comparison.air.value?.stations.flatMap(station =>
+    station.latest ? [[station.id, station.latest] as const] : []) ?? []))
+const noPoiNumbers = new Map<string, number>()
+const secondPoi = ref<string | null>(null)
+const secondHighlight = ref<string | null>(null)
+const secondDates = computed(() => comparison.satelliteCatalog.value?.available_dates.map(item => item.date) ?? [])
+const comparableDate = computed(() => satelliteSelected.value?.status === 'READY' &&
+    satelliteStaleRadius.value === null && !satelliteNeedsRadius.value ? satelliteSelected.value.date : null)
+const firstSummary = computed(() => placeComparisonSummary(analysis.blocks, appliedRadius.value,
+    historyStation.value ?? nearestMappedStation.value ?? null))
+const secondSummary = computed(() => secondInput.value
+    ? placeComparisonSummary(comparison.state.blocks, secondInput.value.radius_m, secondStation.value) : null)
+const comparisonDifferences = computed(() => secondInput.value && secondSummary.value
+    ? placeComparisonDifferences(firstSummary.value, secondSummary.value, appliedRadius.value, secondInput.value.radius_m) : [])
+const secondRetryable = computed(() => (['poi', 'satellite', 'air'] as const).filter(key =>
+    (key !== 'satellite' || vegetationEnabled.value) && ['error', 'unavailable'].includes(comparison.state.blocks[key].phase)))
+
+function focusComparison() {
+    void nextTick(() => document.getElementById('pa-comparison-title')?.focus())
+}
+function openComparison() {
+    comparing.value = true
+    comparisonSide.value = 'a'
+    sheet.open()
+    focusComparison()
+}
+function closeComparison(restoreFocus = true) {
+    if (pickingSecond.value || searchingSecond.value) cancelSecondSelection(false)
+    comparing.value = false
+    comparisonSide.value = 'a'
+    if (restoreFocus) void nextTick(() => compareButton.value?.focus())
+}
+function setComparisonSide(side: ComparisonSide) {
+    comparisonSide.value = side
+    if (mobile.value && sheetPosition.value === 'full') sheetPosition.value = 'half'
+    void nextTick(() => mapRef.value?.fitContext())
+}
+function startSecondAddress() {
+    cancelSecondSelection(false)
+    searchingSecond.value = true
+    secondQuery.value = ''
+    void nextTick(() => secondSearch.value?.focusInput())
+}
+function startSecondPoint() {
+    cancelSecondSelection(false)
+    pickingSecond.value = true
+    enterPointMode('pick')
+}
+function cancelSecondSelection(restoreFocus = true) {
+    cancelSelectionCheck()
+    if (pickingSecond.value) {
+        pointReference.cancelTransition()
+        clearPointDraft()
+        sheet.endPicking()
+    }
+    pickingSecond.value = searchingSecond.value = false
+    secondSearch.value?.clearDraft()
+    secondQuery.value = ''
+    if (restoreFocus) focusComparison()
+}
+function acceptSecond(input: PlaceAnalysisInput['place'], point: AnalysisPoint, label: string) {
+    const previous = secondInput.value
+    const radius = previous?.radius_m ?? appliedRadius.value
+    const date = previous ? previous.date : comparableDate.value
+    cancelSecondSelection(false)
+    secondPoi.value = secondHighlight.value = null
+    comparison.state.setSatelliteEnabled(vegetationEnabled.value)
+    void comparison.choose({ input, point, label }, { radius, date })
+    sheet.open()
+    focusComparison()
+}
+function acceptSecondAddress(address: AnalysisAddress) {
+    if (!comparing.value || !(searchingSecond.value || pickingSecond.value)) return
+    void validateSelection(address.object, () => {
+        if (searchingSecond.value || pickingSecond.value) acceptSecond({ kind: 'address', address_id: address.id }, address.object, localAddressLabel(address.label, address.display))
+    })
+}
+function changeComparisonRadius(side: ComparisonSide, value: number) {
+    if (side === 'b') return comparison.editRadius(value)
+    if (!Number.isFinite(value)) return
+    const previous = appliedRadius.value
+    radius.value = value
+    commitRadius()
+    if (vegetationEnabled.value && appliedRadius.value !== previous) loadBlock('satellite')
+}
+function changeComparisonDate(side: ComparisonSide, date: string) {
+    if (side === 'b') comparison.editDate(date)
+    else chooseSatelliteDate(date)
+}
+function selectComparisonMapPoi(id: string) {
+    if (!showingSecond.value) return selectPoiFromMap(id)
+    secondPoi.value = id
+    mapRef.value?.centerPoi(id)
+}
+
 function retireGeocodingSelection() {
     if (geocodingSelection.value) geocodingSelection.value = { ...geocodingSelection.value, selection_token: '' }
     analysis.retireSelection()
@@ -201,6 +329,7 @@ const nextRadius = computed(() => {
     const value = Number(radius.value)
     return radius.value !== '' && Number.isFinite(value) ? Math.min(1000, Math.max(200, Math.round(value))) : appliedRadius.value
 })
+const draftAnalysisRadius = computed(() => pickingSecond.value ? secondInput.value?.radius_m ?? appliedRadius.value : nextRadius.value)
 const mapRadius = computed(() => displayedGeometry.value?.radius_m ?? appliedRadius.value)
 const analysisPlaceLabel = computed(() => {
     const address = geocodingSelection.value?.place.address
@@ -232,6 +361,9 @@ watch([searchMode, searchQuery], () => {
     if (moveMode.value) clearPointDraft()
     else if (pendingPoint.value) mapRef.value?.restorePendingPoint()
 }, { flush: 'sync' })
+watch(secondQuery, () => {
+    if (searchingSecond.value) cancelSelectionCheck()
+}, { flush: 'sync' })
 
 async function validateSelection(point: AnalysisPoint, select: (preview: SelectionPreview | null) => void,
     { previewRadius, reject }: { previewRadius?: number; reject?: () => void } = {}) {
@@ -240,7 +372,7 @@ async function validateSelection(point: AnalysisPoint, select: (preview: Selecti
     selectionRequest = controller
     checkingSelection.value = true
     try {
-        const preview = await checkPlaceServiceArea(point, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), previewRadius)
+        const preview = await requestWithinBudget(controller, 8000, signal => checkPlaceServiceArea(point, signal, previewRadius))
         if (selectionRequest === controller) select(preview)
     } catch (error) {
         if (selectionRequest !== controller) return
@@ -265,12 +397,16 @@ function acceptLocalAddress(address: AnalysisAddress) {
         runAnalysis()
     })
 }
-const pointReference = useAnalysisPointAddress(referencePoint, acceptLocalAddress)
+const pointReference = useAnalysisPointAddress(referencePoint, address =>
+    pickingSecond.value ? acceptSecondAddress(address) : acceptLocalAddress(address))
 const { candidates: pointCandidates, status: pointStatus, transitionPending, transitionError } = pointReference
 const activeCategory = ref<PoiCategory | 'all'>('all')
 const enabledPoiCategories = ref<PoiCategory[]>([...categoryOrder])
-const availablePoiCategories = computed(() => categoryOrder.filter(category =>
-    !['school', 'kindergarten'].includes(category) || realPoi.value?.coverage?.by_category?.[category] !== undefined))
+function poiCategories(block: PlaceAnalysisResponse['blocks']['poi']) {
+    return categoryOrder.filter(category =>
+        !['school', 'kindergarten'].includes(category) || block?.coverage?.by_category?.[category] !== undefined)
+}
+const availablePoiCategories = computed(() => poiCategories(realPoi.value))
 const shownPoiCategories = computed(() => availablePoiCategories.value.filter(category => enabledPoiCategories.value.includes(category)))
 const selectedPoiId = ref<string | null>(null)
 const pointerPoi = ref<string | null>(null)
@@ -342,8 +478,9 @@ const { enabled: sidebarResizable, width: sidebarWidth, bounds: sidebarBounds, s
 const satelliteMode = ref<SatelliteMode>('ndvi')
 const satelliteOpacity = ref(0.7)
 const hiddenMapCategories = ref<PoiCategory[]>([])
-const visibleMapCategories = computed(() => availablePoiCategories.value.filter(category => !hiddenMapCategories.value.includes(category)))
-const allMapCategoriesVisible = computed(() => visibleMapCategories.value.length === availablePoiCategories.value.length)
+const availableMapCategories = computed(() => showingSecond.value ? poiCategories(secondPoiBlock.value) : availablePoiCategories.value)
+const visibleMapCategories = computed(() => availableMapCategories.value.filter(category => !hiddenMapCategories.value.includes(category)))
+const allMapCategoriesVisible = computed(() => visibleMapCategories.value.length === availableMapCategories.value.length)
 const someMapCategoriesVisible = computed(() => visibleMapCategories.value.length > 0)
 
 function setMapCategories(visible: boolean) {
@@ -417,7 +554,7 @@ function closeMapControls(event: KeyboardEvent) {
 
 const ndviLegendOpen = ref(true)
 const ndviLegendVisible = computed(() => showSatellite.value && satelliteOpacity.value > 0
-    && satelliteMode.value === 'ndvi' && !!satelliteLayers.value?.ndvi && !!satelliteLegend.value)
+    && satelliteMode.value === 'ndvi' && !!activeSatelliteLayers.value?.ndvi && !!activeSatelliteLegend.value)
 const resultsPanel = useTemplateRef<HTMLElement>('resultsPanel')
 const mapRef = useTemplateRef<InstanceType<typeof PlaceAnalysisMap>>('mapRef')
 const mapWindCard = useTemplateRef<InstanceType<typeof PlaceAnalysisWind>>('mapWindCard')
@@ -537,10 +674,10 @@ const layerIcons: Record<AnalysisLayer, Component> = {
 }
 function layerLabel(key: AnalysisLayer) {
     if (key === 'objects') return 'Объекты рядом'
-    if (key === 'satellite') return satelliteNeedsRadius.value ? 'Растительность · ждёт пересчёта'
-        : satelliteLayerLabel(mapSatelliteMode.value, satelliteData.value)
+    if (key === 'satellite') return !showingSecond.value && satelliteNeedsRadius.value ? 'Растительность · ждёт пересчёта'
+        : satelliteLayerLabel(mapSatelliteMode.value, activeSatelliteData.value)
     if (key === 'stations') return 'Станции воздуха'
-    return `Радиус анализа (${mapRadius.value} м)`
+    return `Радиус анализа (${currentMapRadius.value} м)`
 }
 function moveLayer(index: number, direction: -1 | 1) {
     const order = visibleLayerOrder.value
@@ -602,6 +739,10 @@ watch(() => analysis.blocks.satellite.response, response => {
     if (response?.radius_m === appliedRadius.value) satelliteNeedsRadius.value = false
 })
 watch(place, () => {
+    if (comparing.value || secondPlace.value) {
+        cancelSecondSelection(false)
+        comparison.reset()
+    }
     resetRadiusComparison()
     displayedGeometry.value = null; satelliteCatalog.value = null; selectedStationId.value = null
     stationContext.value = null
@@ -624,6 +765,7 @@ const mapCategoryFilter = computed<PoiCategory | null>(() => activeTab.value ===
 
 function selectTab(tab: AnalysisTab) {
     if (!hasSelection.value) return
+    if (comparing.value) closeComparison(false)
     // Tabs change the analytical content only; layer choices belong to the user
     // and survive tab switches until the page is reloaded.
     activeTab.value = tab
@@ -730,7 +872,7 @@ function selectPoiFromMap(id: string) {
     const poi = mapPois.value.find(item => item.id === id)
     if (!poi) return
     sheet.open()
-    activeTab.value = 'objects'
+    selectTab('objects')
     if (activeCategory.value !== 'all') activeCategory.value = poi.category
     selectedPoiId.value = id
     scrollToPoi(id)
@@ -774,7 +916,7 @@ function onMapPoint(point: AnalysisPoint) {
         pickMode.value = false
         void nextTick(() => confirmPointButton.value?.focus())
     }, {
-        previewRadius: nextRadius.value,
+        previewRadius: draftAnalysisRadius.value,
         reject: wasDraft ? () => mapRef.value?.restorePendingPoint() : undefined,
     })
 }
@@ -830,12 +972,18 @@ function commitPoint(point: AnalysisPoint) {
 
 function confirmPoint() {
     if (!pendingPoint.value || checkingSelection.value) return
+    if (pickingSecond.value) {
+        const point = pendingPoint.value
+        acceptSecond({ kind: 'point', ...point }, point, `Точка ${formatCoord(point.lat)}, ${formatCoord(point.lon)}`)
+        return
+    }
     cancelSelectionCheck()
     commitPoint(pendingPoint.value)
     void nextTick(focusPlaceControl)
 }
 
 function cancelPoint() {
+    if (pickingSecond.value) { cancelSecondSelection(); return }
     if (hasSelection.value) radius.value = appliedRadius.value
     cancelSelectionCheck()
     pointReference.cancelTransition()
@@ -911,10 +1059,10 @@ onBeforeUnmount(() => {
                 </svg>
                 <span>Place<span>Lens</span></span>
             </a>
-            <div class="pa-search-fields">
+            <div class="pa-search-fields" :inert="pickingSecond || searchingSecond">
                 <LocalAddressSearch ref="localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="acceptLocalAddress"
                     @external-search="setSearchMode('geoapify', true)" />
-                <GeocodingSearch ref="geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
+                <GeocodingSearch ref="geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="pickingSecond ? null : referencePoint" :selection-error="selectionError"
                     @selected="acceptGeocodingSelection" @retired="retireGeocodingSelection" @authorization-expired="geocodingAuthorizationExpired = $event" @preview="previewGeocoding" @point="onMapPoint" />
                 <div class="pa-search-mode" @focusout="leaveSearchMode"
                     @keydown.esc.stop="closeSearchMode">
@@ -930,7 +1078,7 @@ onBeforeUnmount(() => {
                     </div>
                 </div>
             </div>
-            <div class="pa-place-controls">
+            <div class="pa-place-controls" :inert="pickingSecond || searchingSecond">
                 <div class="pa-place-menu-anchor">
                     <button ref="placeButton" class="pa-search-point" type="button"
                         :aria-pressed="!hasSelection || pickMode || moveMode ? pickMode || moveMode : undefined"
@@ -959,13 +1107,14 @@ onBeforeUnmount(() => {
                 <div class="pa-radius" @keydown.esc.stop="closeRadius">
                     <button ref="radiusToggle" class="pa-outline pa-radius__toggle" type="button" :aria-expanded="radiusOpen"
                         :disabled="pickMode || moveMode" aria-controls="pa-radius-options" @click="radiusOpen = !radiusOpen">
-                        Радиус {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
+                        Радиус{{ comparing ? ' А' : '' }} {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
                     </button>
                     <div v-show="radiusOpen" id="pa-radius-options" class="pa-radius__options">
-                        <label for="pa-radius-number">Радиус анализа:</label>
+                        <label for="pa-radius-number">{{ comparing ? 'Радиус места А:' : 'Радиус анализа:' }}</label>
                         <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="1" @change="commitRadius" @keydown.enter.prevent="commitRadius">
                         <span class="pa-radius__unit">м</span>
-                        <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50" aria-label="Радиус анализа" @change="commitRadius">
+                        <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50"
+                            :aria-label="comparing ? 'Радиус места А' : 'Радиус анализа'" @change="commitRadius">
                     </div>
                 </div>
 
@@ -1024,7 +1173,7 @@ onBeforeUnmount(() => {
                     <component :is="sheetPosition === 'full' ? ChevronDown : ChevronUp" :size="15" aria-hidden="true" />
                 </button>
                 <div id="pa-sheet-content" class="pa-panel__content" :inert="sheetClosed">
-                    <nav class="pa-tabs" role="tablist" aria-label="Разделы анализа">
+                    <nav v-show="!comparing" class="pa-tabs" role="tablist" aria-label="Разделы анализа">
                         <button
                             v-for="tab in tabOrder"
                             :id="`pa-tab-${tab}`"
@@ -1045,14 +1194,38 @@ onBeforeUnmount(() => {
                             <span v-if="tab === 'satellite'" class="pa-tab-vegetation-short" aria-hidden="true">Зелень</span></button>
                     </nav>
 
-                    <div class="pa-panel__details">
+                    <div v-if="comparing" class="pa-panel__details">
+                        <div class="pa-panel__scroll">
+                            <PlaceComparisonPanel :active="comparisonSide" :label-a="analysisPlaceLabel"
+                                :label-b="secondPlace?.label ?? null" :radius-a="appliedRadius" :radius-b="secondInput?.radius_m ?? null"
+                                :date-a="realDate || null" :dates-a="satelliteCatalogData?.available_dates.map(item => item.date) ?? []"
+                                :date-b="secondInput?.date ?? null" :dates-b="secondDates" :side-a="firstSummary" :side-b="secondSummary"
+                                :can-edit-a="!geocodingAuthorizationExpired && !replacingSelection" :can-edit-date-a="!satelliteNeedsRadius && satelliteStaleRadius === null"
+                                :differences="comparisonDifferences" :vegetation="vegetationEnabled" :choosing="searchingSecond || pickingSecond" :retryable="secondRetryable"
+                                @close="closeComparison" @activate="setComparisonSide" @address="startSecondAddress" @point="startSecondPoint"
+                                @radius="changeComparisonRadius" @date="changeComparisonDate" @retry="comparison.retry">
+                                <div v-if="searchingSecond">
+                                    <LocalAddressSearch ref="secondSearch" v-model:query="secondQuery" :enabled="true"
+                                        id-prefix="pa-local-b" label="Поиск адреса места Б" :allow-external="false" @selected="acceptSecondAddress" />
+                                    <p v-if="selectionIssue" class="pa-note" role="status">{{ selectionIssue === 'outside'
+                                        ? 'Место Б должно быть в пределах Красноярска.' : 'Не удалось проверить место Б. Повторите выбор.' }}</p>
+                                    <button type="button" class="pa-outline" @click="cancelSecondSelection()">Отмена выбора адреса Б</button>
+                                </div>
+                            </PlaceComparisonPanel>
+                        </div>
+                    </div>
+                    <div v-else class="pa-panel__details">
                         <div v-if="hasSelection && (mobile || replacingSelection || geometryStale || analysisLoading)" class="pa-selection-context">
-                            <h1 v-if="mobile" class="pa-sheet-place" :aria-label="analysisPlaceLabel">
-                                <button ref="sheetPlaceButton" class="pa-outline" type="button" :aria-expanded="placeMenuOpen"
-                                    :aria-label="`Действия для места: ${analysisPlaceLabel}`" aria-controls="pa-place-menu" @click="togglePlaceMenu(true)">
-                                    <span>{{ analysisPlaceLabel }}</span><ChevronDown :size="15" aria-hidden="true" />
-                                </button>
-                            </h1>
+                            <div v-if="mobile" class="pa-sheet-place-row">
+                                <h1 class="pa-sheet-place" :aria-label="analysisPlaceLabel">
+                                    <button ref="sheetPlaceButton" class="pa-outline" type="button" :aria-expanded="placeMenuOpen"
+                                        :aria-label="`Действия для места: ${analysisPlaceLabel}`" aria-controls="pa-place-menu" @click="togglePlaceMenu(true)">
+                                        <span>{{ analysisPlaceLabel }}</span><ChevronDown :size="15" aria-hidden="true" />
+                                    </button>
+                                </h1>
+                                <button v-if="activeTab === 'overview'" ref="compareButton" type="button" class="pa-outline pa-sheet-compare"
+                                    aria-label="Сравнить с другим местом" @click="openComparison">Сравнить</button>
+                            </div>
                             <p v-if="replacingSelection" class="pa-radius-note" role="status">Предыдущее место</p>
                             <p v-else-if="geometryStale" class="pa-radius-note" role="status">На карте прежний контур · {{ mapRadius }} м</p>
                             <button v-if="analysisLoading" class="pa-outline pa-cancel-loading" type="button"
@@ -1061,8 +1234,10 @@ onBeforeUnmount(() => {
 
                         <div ref="resultsPanel" :id="`pa-panel-${activeTab}`" class="pa-panel__scroll" role="tabpanel" :aria-labelledby="`pa-tab-${activeTab}`">
                             <PlaceAnalysisWind v-if="mobile && windEnabled" class="pa-wind--sheet"
-                                :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="stationSide"
+                                :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="showingSecond ? null : stationSide"
                                 @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
+                            <button v-if="!mobile && hasSelection && activeTab === 'overview'" ref="compareButton" type="button"
+                                class="pa-outline" @click="openComparison">Сравнить с другим местом</button>
                             <PlaceAnalysisGuide v-if="hasSelection && (activeTab === 'air' || activeTab === 'satellite')" :key="activeTab" :topic="activeTab" />
                             <div v-if="!hasSelection" id="pa-selection-hint" class="pa-selection-hint">
                                 <MapPin :size="28" aria-hidden="true" />
@@ -1147,7 +1322,7 @@ onBeforeUnmount(() => {
                                 <input v-if="key === 'objects'" type="checkbox" :checked="allMapCategoriesVisible"
                                     :indeterminate.prop="someMapCategoriesVisible && !allMapCategoriesVisible"
                                     @change="setMapCategories(($event.target as HTMLInputElement).checked)">
-                                <input v-else-if="key === 'satellite'" v-model="showSatellite" type="checkbox" :disabled="satelliteNeedsRadius">
+                                <input v-else-if="key === 'satellite'" v-model="showSatellite" type="checkbox" :disabled="!showingSecond && satelliteNeedsRadius">
                                 <input v-else-if="key === 'stations'" v-model="showStations" type="checkbox">
                                 <input v-else v-model="showRadius" type="checkbox">
                                 <component :is="layerIcons[key]" class="pa-layer-icon" :size="15" aria-hidden="true" />
@@ -1176,7 +1351,7 @@ onBeforeUnmount(() => {
                             </div>
                             <div v-if="key === 'objects'" v-show="mapCategoriesOpen" id="pa-map-categories"
                                 class="pa-map-categories" role="group" aria-label="Объекты на карте">
-                                <label v-for="category in availablePoiCategories" :key="category" class="pa-layer-row">
+                                <label v-for="category in availableMapCategories" :key="category" class="pa-layer-row">
                                     <input type="checkbox" :checked="!hiddenMapCategories.includes(category)"
                                         @change="hiddenMapCategories = hiddenMapCategories.includes(category)
                                             ? hiddenMapCategories.filter(item => item !== category) : [...hiddenMapCategories, category]">
@@ -1184,7 +1359,7 @@ onBeforeUnmount(() => {
                                     <span>{{ category === 'grocery' ? 'Магазины' : categoryMeta[category].label }}</span>
                                 </label>
                             </div>
-                            <label v-if="key === 'satellite' && showSatellite && !satelliteNeedsRadius" class="pa-opacity">
+                            <label v-if="key === 'satellite' && showSatellite && (showingSecond || !satelliteNeedsRadius)" class="pa-opacity">
                                 <span>Непрозрачность:</span>
                                 <input v-model.number="satelliteOpacity" type="range" min="0" max="1" step="0.05" aria-label="Непрозрачность спутникового слоя" title="0% — слой невидим, 100% — полностью непрозрачен">
                                 <output>{{ Math.round(satelliteOpacity * 100) }}%</output>
@@ -1212,13 +1387,13 @@ onBeforeUnmount(() => {
                                 </button>
                             </h3>
                             <div v-show="ndviLegendOpen" id="pa-ndvi-legend-body">
-                                <div v-for="legendClass in satelliteLegend!.classes" :key="legendClass.label" class="pa-legend__row">
+                                <div v-for="legendClass in activeSatelliteLegend!.classes" :key="legendClass.label" class="pa-legend__row">
                                     <span class="pa-legend__swatch" :style="{ background: legendClass.color }" aria-hidden="true" />
                                     {{ legendClass.label }}
                                 </div>
                                 <div class="pa-legend__row">
                                     <span class="pa-legend__swatch pa-legend__swatch--unknown" aria-hidden="true" />
-                                    {{ satelliteLegend!.unknown.label }}
+                                    {{ activeSatelliteLegend!.unknown.label }}
                                 </div>
                             </div>
                         </section>
@@ -1243,21 +1418,21 @@ onBeforeUnmount(() => {
                 <PlaceAnalysisMap
                     ref="mapRef"
                     :theme="resolvedMapTheme"
-                    :center="mapCenter"
+                    :center="showingSecond ? secondMap?.place.point ?? secondPlace!.point : mapCenter"
                     :bottom-inset="mapBottomInset"
                     :covered-bottom="sheetInset"
 
-                    :analysis-area="displayedGeometry?.analysis_area ?? null"
-                    :radius-comparison="radiusMapChanges"
+                    :analysis-area="(showingSecond ? secondMap : displayedGeometry)?.analysis_area ?? null"
+                    :radius-comparison="showingSecond ? null : radiusMapChanges"
                     :show-place-pin="hasSelection && !moveMode"
-                    :geometry-stale="geometryStale || replacingSelection"
-                    :analysis-bounds="displayedGeometry?.analysis_bounds ?? null"
-                    :radius="mapRadius"
-                    :pois="mapPois"
-                    :stations="mapStations"
-                    :air-hour-rows="hourRows"
+                    :geometry-stale="showingSecond ? !secondMap : geometryStale || replacingSelection"
+                    :analysis-bounds="(showingSecond ? secondMap : displayedGeometry)?.analysis_bounds ?? null"
+                    :radius="currentMapRadius"
+                    :pois="showingSecond ? secondMapPoi : mapPois"
+                    :stations="showingSecond ? secondMapStations : mapStations"
+                    :air-hour-rows="showingSecond ? secondReadings : hourRows"
                     :poi-distances-known="true"
-                    :tab="activeTab"
+                    :tab="showingSecond ? 'overview' : activeTab"
                     :show-objects="someMapCategoriesVisible"
                     :show-satellite="vegetationEnabled && showSatellite"
                     :show-stations="mapShowStations"
@@ -1267,19 +1442,19 @@ onBeforeUnmount(() => {
                     :satellite-mode="mapSatelliteMode"
                     :satellite-scope="satelliteScope"
                     :satellite-opacity="satelliteOpacity"
-                    :satellite-layers="satelliteLayers"
-                    :category-filter="mapCategoryFilter"
-                    :address-preview="pickMode || moveMode || searchMode !== 'local' ? null : localSearchRef?.preview"
-                    :selected-poi="selectedPoiId"
-                    :highlighted-poi="highlightedPoi" :poi-numbers="poiNumbers"
-                    :selected-station="selectedStationId"
-                    :station-context="stationContext"
+                    :satellite-layers="activeSatelliteLayers"
+                    :category-filter="showingSecond ? null : mapCategoryFilter"
+                    :address-preview="searchingSecond ? secondSearch?.preview : pickMode || moveMode || searchMode !== 'local' ? null : localSearchRef?.preview"
+                    :selected-poi="showingSecond ? secondPoi : selectedPoiId"
+                    :highlighted-poi="showingSecond ? secondHighlight : highlightedPoi" :poi-numbers="showingSecond ? noPoiNumbers : poiNumbers"
+                    :selected-station="showingSecond ? secondStation?.id ?? null : selectedStationId"
+                    :station-context="showingSecond ? null : stationContext"
                     :wind-arrow="windArrow"
-                    :wind-station-line="windStationLine"
+                    :wind-station-line="showingSecond ? null : windStationLine"
                     @open-wind="focusWindSummary"
                     :pending-point="geocodingPreview ?? pendingPoint ?? movingPoint"
                     :pending-draggable="!!geocodingPreview || !!pendingPoint || moveMode"
-                    :draft-area="draftPreview?.radius_m === nextRadius ? draftPreview.analysis_area : null"
+                    :draft-area="draftPreview?.radius_m === draftAnalysisRadius ? draftPreview.analysis_area : null"
                     :move-mode="moveMode"
                     :draft-mode="!!pendingPoint"
                     :pending-street="geocodingStreetPreview"
@@ -1287,13 +1462,13 @@ onBeforeUnmount(() => {
                     :checking-selection="checkingSelection"
                     @select-point="onMapPoint"
                     @drag-point="onPointDrag"
-                    @highlight-address="(id, source) => localSearchRef?.highlightFromMap(id, source)"
-                    @select-address="localSearchRef?.choose($event)"
+                    @highlight-address="(id, source) => (searchingSecond ? secondSearch : localSearchRef)?.highlightFromMap(id, source)"
+                    @select-address="(searchingSecond ? secondSearch : localSearchRef)?.choose($event)"
                     @cancel-pick="cancelPoint"
-                    @select-poi="selectPoiFromMap"
-                    @highlight-poi="highlightPoi"
-                    @select-station="selectStationFromMap"
-                    @retry-satellite="loadBlock('satellite')"
+                    @select-poi="selectComparisonMapPoi"
+                    @highlight-poi="(id, source) => showingSecond ? secondHighlight = id : highlightPoi(id, source)"
+                    @select-station="showingSecond ? comparison.stationId.value = $event : selectStationFromMap($event)"
+                    @retry-satellite="showingSecond ? comparison.retry('satellite') : loadBlock('satellite')"
                 >
                     <template v-if="pickMode || checkingSelection || selectionIssue" #selection>
                         <div v-if="pickMode" class="pa-pick-hint" @keydown.esc.stop="cancelPoint">
@@ -1308,7 +1483,7 @@ onBeforeUnmount(() => {
                             <button v-if="selectionIssue === 'outside'" type="button" class="pa-outline" @click="returnToCity">Вернуться к Красноярску</button>
                         </p>
                     </template>
-                    <template v-if="showAirHour || stationToShow" #air-hour>
+                    <template v-if="!showingSecond && (showAirHour || stationToShow)" #air-hour>
                         <section v-if="showAirHour" class="pa-air-map-hour"
                             :class="{ 'pa-air-map-hour--overview': activeTab !== 'air' && !explicitHour }"
                             :aria-label="explicitHour ? 'Выбранный час PM2,5' : 'Последний час PM2,5'">
@@ -1337,7 +1512,7 @@ onBeforeUnmount(() => {
                 </PlaceAnalysisMap>
 
                 <PlaceAnalysisWind v-if="!mobile && windMapVisible" ref="mapWindCard" class="pa-wind--map"
-                    :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="stationSide"
+                    :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="showingSecond ? null : stationSide"
                     @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
                 <button v-if="mobile && windMapVisible && (sheetClosed || sheetPosition === 'half')"
                     type="button" class="pa-outline pa-wind-mobile" aria-controls="pa-wind-summary" @click="focusWindSummary">
@@ -1354,11 +1529,11 @@ onBeforeUnmount(() => {
                     </div>
                     <p>Перетащите маркер, чтобы уточнить место.</p>
                     <p>Координаты: {{ formatCoord(pendingPoint.lat) }}, {{ formatCoord(pendingPoint.lon) }}</p>
-                    <p class="pa-point-card__radius">Радиус {{ nextRadius }} м</p>
+                    <p class="pa-point-card__radius">Радиус {{ draftAnalysisRadius }} м</p>
                     <PointAddressReference :candidates="pointCandidates" :status="pointStatus" :transition-pending="transitionPending"
                         :transition-error="transitionError" @analyze="pointReference.analyzeAddress">
                         <template #point>
-                            <button ref="confirmPointButton" class="pa-primary" type="button" :disabled="checkingSelection" @click="confirmPoint">Использовать точку</button>
+                            <button ref="confirmPointButton" class="pa-primary" type="button" :disabled="checkingSelection" @click="confirmPoint">{{ pickingSecond ? 'Использовать точку для Б' : 'Использовать точку' }}</button>
                         </template>
                     </PointAddressReference>
                     <button type="button" class="pa-outline pa-point-cancel" @click="cancelPoint">Отмена</button>

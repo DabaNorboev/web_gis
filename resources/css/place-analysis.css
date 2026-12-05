@@ -1507,7 +1507,9 @@
 .pa-place-menu h2 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .pa-place-menu > .pa-outline { width: 100%; min-height: 40px; margin: 0; }
 .pa-place-menu .pa-point-reference { margin: 0; }
-.pa-sheet-place { margin: 0; }
+.pa-sheet-place-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pa-sheet-place { flex: 1; min-width: 0; margin: 0; }
+.pa-sheet-compare.pa-outline { flex: none; margin: 0; min-height: 44px; }
 .pa-sheet-place .pa-outline {
     width: 100%; justify-content: space-between; margin: 0; min-height: 44px;
     padding: 4px 6px; border-color: transparent; color: var(--pa-ink);

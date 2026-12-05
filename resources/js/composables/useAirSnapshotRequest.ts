@@ -1,5 +1,5 @@
 import { onBeforeUnmount, shallowRef, watch, type Ref } from 'vue'
-import { ApiRequestError } from '@/api/errors'
+import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 
 export type AirSnapshotState<T> =
     | { phase: 'idle' | 'loading' | 'error' | 'snapshot-changed' }
@@ -26,15 +26,8 @@ export function useAirSnapshotRequest<T>(
         controller = request
         const isCurrent = () => controller === request && snapshotVersion.value === version && selection.value === selected
         state.value = { phase: 'loading' }
-        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-            const timeout = new Promise<never>((_, reject) => {
-                timer = setTimeout(() => {
-                    request.abort(new DOMException('Request timed out.', 'TimeoutError'))
-                    reject(new ApiRequestError('timeout'))
-                }, 20_000)
-            })
-            const data = await Promise.race([fetchSelection(version, selected, request.signal), timeout])
+            const data = await requestWithinBudget(request, 20_000, signal => fetchSelection(version, selected, signal))
             if (isCurrent()) state.value = { phase: 'ready', data }
         } catch (error) {
             if (isCurrent()) {
@@ -42,7 +35,6 @@ export function useAirSnapshotRequest<T>(
                 state.value = { phase: changed ? 'snapshot-changed' : 'error' }
             }
         } finally {
-            clearTimeout(timer)
             if (controller === request) controller = null
         }
     }

@@ -28,12 +28,25 @@ function readMap(page) {
     })
 }
 
-async function openAnalysis(page) {
+async function openAnalysis(page, withStation = false) {
     const analysisRequests = []
     await page.route('**/api/v1/place-analysis', route => {
         const request = route.request().postDataJSON()
         analysisRequests.push(request)
-        return route.fulfill({ json: responseFor(request, { poi: 'READY', satellite: 'READY' }) })
+        const response = responseFor(request, { poi: 'READY', satellite: 'READY', ...(withStation ? { air: 'READY' } : {}) })
+        if (withStation && response.blocks.air) {
+            response.blocks.air.data.stations = [{
+                id: '1001', name: 'Синтетическая станция', source: 'air.krasn.ru/project/9', status: 'UNKNOWN',
+                lon: 92.851, lat: 56.011, crs: 'EPSG:4326', distance_m: 100,
+                coordinate_reason: 'A11_OPERATOR_MAP_INTERPRETATION',
+                coordinate_provenance: { raw_file: 'raw/air-project9-api.json', source_id: '1001' },
+                selected: false, group: 'unlocated', latest: null,
+                history: { status: 'UNAVAILABLE', reason: 'SOURCE_ROW_MISSING', first_observed_at_raw: null,
+                    last_observed_at_raw: null, row_count: 0, null_values: 0, missing_hour_bins: 3 },
+            }]
+            response.blocks.air.data.counts.unlocated = 1
+        }
+        return route.fulfill({ json: response })
     })
     await page.route('**/api/v1/satellite/**', route => route.fulfill({ contentType: 'image/png', body: satellitePng }))
     await page.goto('/')
@@ -249,6 +262,134 @@ test('satellite basemap restores the vector map after a failure and retries with
     await page.evaluate(zoom => window.__smokeMapIn('.pa-map').jumpTo({ zoom }), before.zoom)
     expect(await readMap(page)).toEqual(before)
     await expect(marker).toBeAttached()
+    expect(analysisRequests).toHaveLength(3)
+})
+
+for (const [mode, failure] of [['2D', '503'], ['3D', '503'], ['2D', 'stall']]) {
+    test(`imagery ${mode} recovers from ${failure} after a successful start and movement`, async ({ page }) => {
+        test.setTimeout(60_000)
+        let fail = false, failedRequests = 0
+        const held = []
+        await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: { provider: 'google_direct' } }))
+        await page.route(/^https:\/\/mt1\.google\.com\/vt\//, route => {
+            if (fail) {
+                failedRequests++
+                if (failure === 'stall') { held.push(route); return }
+                return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, body: '' })
+            }
+            return route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: imageryPng })
+        })
+        await page.route(terrainTiles, route => route.fulfill(terrainReply))
+        const { relief, marker, analysisRequests } = await openAnalysis(page, true)
+        const station = page.locator('.pa-map-station[data-station-id="1001"]')
+        await expect(station).toBeAttached()
+        await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+        const date = page.getByLabel('Дата снимка', { exact: true })
+        await date.selectOption('2024-05-07')
+        await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+        const scope = page.getByLabel('Где показать слой на карте')
+        await scope.selectOption('circle')
+        if (mode === '3D') {
+            await relief.press('Enter')
+            await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
+        }
+        const basemap = page.getByRole('group', { name: 'Подложка карты' })
+        await basemap.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
+        await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+        await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map').areTilesLoaded())).toBe(true)
+        const oldSource = await page.evaluate(() => window.__smokeMapIn('.pa-map').getLayer('pa-imagery-basemap').source)
+        const overlays = () => page.evaluate(() => {
+            const map = window.__smokeMapIn('.pa-map')
+            return map.getStyle().layers.filter(layer => layer.id.startsWith('pa-') && layer.id !== 'pa-imagery-basemap')
+        })
+        const beforeLayers = await overlays()
+        const requestCount = analysisRequests.length
+        fail = true
+        await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [93.4, 56.1], zoom: 14, bearing: 35 }))
+        await expect.poll(() => failedRequests).toBeGreaterThan(0)
+        const moved = await readMap(page)
+        const alert = page.getByRole('alert').filter({ hasText: 'Спутниковая подложка недоступна' })
+        await expect(alert).toBeVisible({ timeout: 12_000 })
+        await expect(basemap.getByRole('button', { name: 'Карта', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        expect(await page.evaluate(() => window.__smokeMapIn('.pa-map').getLayoutProperty('offline', 'visibility'))).toBe('visible')
+        expect(await readMap(page)).toEqual(moved)
+        expect(await overlays()).toEqual(beforeLayers)
+        await expect(marker).toBeAttached()
+        await expect(station).toBeAttached()
+        await expect(date).toHaveValue('2024-05-07')
+        await expect(scope).toHaveValue('circle')
+        fail = false
+        await alert.getByRole('button', { name: 'Повторить' }).press('Enter')
+        await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+        await expect(alert).toHaveCount(0)
+        // Deliver obsolete source errors after a successful retry, through the real integration.
+        await page.evaluate(sourceId => window.__smokeMapIn('.pa-map').fire('error', {
+            sourceId, error: new Error('Synthetic late imagery failure'),
+        }), oldSource)
+        for (const route of held) await route.abort().catch(() => {})
+        await page.waitForTimeout(8500)
+        await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+        await expect(alert).toHaveCount(0)
+        expect(await readMap(page)).toEqual(moved)
+        expect(await overlays()).toEqual(beforeLayers)
+        await expect(station).toBeAttached()
+        expect(await page.evaluate(() => window.__smokeMapIn('.pa-map').getBearing())).toBeCloseTo(35, 8)
+        expect(analysisRequests).toHaveLength(requestCount)
+    })
+}
+
+test('individual imagery tile errors preserve satellite during startup and movement', async ({ page }) => {
+    test.setTimeout(45_000)
+    let failNext = true
+    await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: { provider: 'google_direct' } }))
+    await page.route(/^https:\/\/mt1\.google\.com\/vt\//, route => {
+        const failed = failNext
+        failNext = false
+        return route.fulfill({ status: failed ? 503 : 200, contentType: 'image/png',
+            headers: { 'access-control-allow-origin': '*' }, body: failed ? '' : imageryPng })
+    })
+    const { analysisRequests } = await openAnalysis(page)
+    const errors = await page.evaluateHandle(() => {
+        const errors = []
+        window.__smokeMapIn('.pa-map').on('error', event => {
+            if (event.sourceId?.startsWith('pa-imagery-basemap-')) errors.push(event.sourceId)
+        })
+        return errors
+    })
+    const errorCount = () => errors.evaluate(errors => errors.length)
+    await page.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
+    await expect.poll(errorCount).toBe(1)
+    await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+    await page.waitForTimeout(8500)
+    await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+    failNext = true
+    await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [93.4, 56.1], zoom: 14 }))
+    const moved = await readMap(page)
+    await expect.poll(errorCount).toBe(2)
+    await page.waitForTimeout(8500)
+    await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: 'Спутниковая подложка недоступна' })).toHaveCount(0)
+    expect(await readMap(page)).toEqual(moved)
+    expect(analysisRequests).toHaveLength(3)
+})
+
+test('initial imagery tile failure restores vector and retries', async ({ page }) => {
+    let available = false
+    await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: { provider: 'google_direct' } }))
+    await page.route(/^https:\/\/mt1\.google\.com\/vt\//, route => route.fulfill({
+        status: available ? 200 : 503, contentType: 'image/png',
+        headers: { 'access-control-allow-origin': '*' }, body: available ? imageryPng : '',
+    }))
+    const { analysisRequests } = await openAnalysis(page)
+    const before = await readMap(page)
+    await page.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
+    const alert = page.getByRole('alert').filter({ hasText: 'Спутниковая подложка недоступна' })
+    await expect(alert).toBeVisible({ timeout: 12_000 })
+    expect(await readMap(page)).toEqual(before)
+    available = true
+    await alert.getByRole('button', { name: 'Повторить' }).press('Enter')
+    await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+    expect(await readMap(page)).toEqual(before)
     expect(analysisRequests).toHaveLength(3)
 })
 

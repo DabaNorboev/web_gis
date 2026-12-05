@@ -16,10 +16,11 @@ function setup(timeoutMs = 1000) {
     return { state, pending, cleanup: () => cleanup() }
 }
 const finish = (p, statuses = {}) => p.resolve(responseFor(p.request, statuses))
+const nextTurn = () => new Promise(resolve => setImmediate(resolve))
 test('independent delivery and retry do not wait for or reset other blocks', async () => {
     const { state, pending, cleanup } = setup()
     const all = state.loadAll()
-    finish(pending[0], { poi: 'READY' }); await Promise.resolve(); await Promise.resolve()
+    finish(pending[0], { poi: 'READY' }); await nextTurn()
     assert.equal(state.blocks.poi.phase, 'ready'); assert.equal(state.blocks.air.phase, 'loading')
     pending[2].reject(new errors.ApiRequestError('http', 503)); finish(pending[1]); await all
     assert.equal(state.blocks.air.phase, 'error'); assert.equal(state.blocks.satellite.phase, 'unavailable')
@@ -89,9 +90,26 @@ test('timeout is bounded even if fetch ignores abort, late success cannot overwr
     finish(pending[0], { air: 'READY' }); await Promise.resolve()
     assert.equal(state.blocks.air.phase, 'unavailable'); cleanup()
 })
+test('cancelling an analysis releases its caller even if the transport stays pending', async () => {
+    const { state, pending, cleanup } = setup()
+    try {
+        const loading = state.load('poi')
+        state.cancelLoading()
+        const settled = await Promise.race([
+            loading.then(() => true),
+            nextTurn().then(() => false),
+        ])
+        assert.equal(settled, true)
+        assert.equal(pending[0].signal.aborted, true)
+        assert.equal(state.blocks.poi.phase, 'idle')
+        finish(pending[0], { poi: 'READY' })
+        await nextTurn()
+        assert.equal(state.map.value, null)
+    } finally { cleanup() }
+})
 test('changed resolver origin invalidates all dependent results until explicit update', async () => {
     const { state, pending, cleanup } = setup(); state.setInput({ place: { kind: 'address', address_id: 'osm:node:1' } })
-    const all = state.loadAll(); finish(pending[0], { poi: 'READY' }); await Promise.resolve(); await Promise.resolve()
+    const all = state.loadAll(); finish(pending[0], { poi: 'READY' }); await nextTurn()
     const changed = responseFor(pending[1].request); changed.place.point.lon += .01; pending[1].resolve(changed)
     finish(pending[2]); await all
     assert.equal(state.blocks.poi.phase, 'idle'); assert.equal(state.blocks.satellite.error.code, 'ADDRESS_POINT_CHANGED'); assert.equal(state.map.value, null)
@@ -108,7 +126,7 @@ test('renewed authorization preserves ready blocks and rejects late replies from
     const reply = p => ({ ...responseFor({ ...p.request, place: { kind: 'point', ...c.point } }), analysis_version: 2, place: structuredClone(c) })
     try {
         state.setInput(external('old')); const all = state.loadAll()
-        pending[0].resolve(reply(pending[0])); await Promise.resolve(); await Promise.resolve()
+        pending[0].resolve(reply(pending[0])); await nextTurn()
         const ready = state.blocks.poi.response
         state.setInput(external('new'))
         assert.equal(state.blocks.poi.response, ready); assert.equal(state.blocks.poi.phase, 'unavailable')

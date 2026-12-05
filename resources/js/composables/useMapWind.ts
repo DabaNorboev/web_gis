@@ -1,6 +1,8 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
-import { ApiRequestError } from '@/api/errors'
+import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 import { fetchCurrentWeather, fetchStationSide, fetchWindRose, type StationLink } from '@/api/weather'
+
+const WIND_REQUEST_TIMEOUT_MS = 8_000
 
 export type WindResource<T> =
     | { phase: 'idle' | 'loading' | 'disabled' | 'error' }
@@ -15,13 +17,17 @@ function useWindResource<Key, Data>(key: Readonly<Ref<Key | null>>, load: (key: 
             return
         }
         const request = new AbortController()
-        cleanup(() => request.abort())
+        let stale = false
+        cleanup(() => {
+            stale = true
+            request.abort()
+        })
         state.value = { phase: 'loading' }
         try {
-            const data = await load(value, request.signal)
-            if (!request.signal.aborted) state.value = { phase: 'ready', data }
+            const data = await requestWithinBudget(request, WIND_REQUEST_TIMEOUT_MS, signal => load(value, signal))
+            if (!stale) state.value = { phase: 'ready', data }
         } catch (error) {
-            if (!request.signal.aborted) {
+            if (!stale) {
                 state.value = { phase: error instanceof ApiRequestError && error.code === 'WEATHER_DISABLED' ? 'disabled' : 'error' }
             }
         }

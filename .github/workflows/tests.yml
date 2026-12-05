@@ -26,6 +26,24 @@ jobs:
       - name: Test portable Compose configuration without local data
         run: python3 -B -m unittest discover -s tests/environment -v
 
+  python-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Stdlib only; fixtures and temporary outputs, no working data or external APIs.
+      - name: Test air import and refresh suites
+        run: python3 -B -m unittest discover -s tests/air
+
+      - name: Test walking runtime preparation
+        run: python3 -B tests/routing-runtime/test_walking_prepare.py
+
+      - name: Test trips runtime verifier regressions
+        run: python3 -B tests/routing-runtime/test_verify_trips_runtime.py
+
   nginx-privacy:
     runs-on: ubuntu-latest
     permissions:

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, reactive, shallowRef } from 'vue'
 import { analysisBlockKeys, fetchPlaceAnalysis, normalizeAnalysisInput } from '@/api/placeAnalysis'
-import { ApiRequestError } from '@/api/errors'
+import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 import type { AnalysisBlockKey, AnalysisRequest, PlaceAnalysisInput, PlaceAnalysisResponse } from '@/types/placeAnalysis'
 
 export interface AnalysisBlockState {
@@ -68,17 +68,12 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         const controller = new AbortController()
         controllers[key] = controller
         blocks[key].phase = 'loading'
-        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-            // Race also bounds a fetch/body reader that does not honour AbortSignal.
-            const timeout = new Promise<never>((_, reject) => {
-                timer = setTimeout(() => {
-                    controller.abort(new DOMException('Request timed out.', 'TimeoutError'))
-                    reject(new ApiRequestError('timeout', null, null, null, 'Время ожидания блока истекло.'))
-                }, timeoutMs)
-            })
-            const response = await Promise.race([fetchPlaceAnalysis({ ...(snapshot.analysis_version === 2 ? { analysis_version: 2, expected_place: snapshot.expected_place } : {}), place: snapshot.place, radius_m: snapshot.radius_m,
-                ...(snapshot.date === null ? {} : { date: snapshot.date }), stations: snapshot.stations, blocks: [key] }, controller.signal), timeout])
+            const response = await requestWithinBudget(controller, timeoutMs, signal => fetchPlaceAnalysis({
+                ...(snapshot.analysis_version === 2 ? { analysis_version: 2, expected_place: snapshot.expected_place } : {}),
+                place: snapshot.place, radius_m: snapshot.radius_m,
+                ...(snapshot.date === null ? {} : { date: snapshot.date }), stations: snapshot.stations, blocks: [key],
+            }, signal))
             if (!current()) return
             const origin = JSON.stringify([response.place.point.lon, response.place.point.lat])
             if (resolvedPoint !== null && resolvedPoint !== origin) {
@@ -103,7 +98,6 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
             blocks[key].phase = 'error'
             blocks[key].error = error instanceof ApiRequestError ? error : new ApiRequestError('network')
         } finally {
-            clearTimeout(timer)
             if (current()) delete controllers[key]
         }
     }

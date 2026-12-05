@@ -3,11 +3,14 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useAddressSearch } from '@/composables/useAddressSearch'
 import { localAddressLabel, localAddressType } from '@/utils/addressLabels'
 import { resolveAddress } from '@/api/searchProfiles'
+import { requestWithinBudget } from '@/api/errors'
 import type { AddressSearchPreview } from '@/utils/addressMap'
 import type { AddressResult } from '@/types/address'
 import type { AnalysisAddress } from '@/types/placeAnalysis'
 
-const props = defineProps<{ query: string; enabled: boolean }>()
+const props = withDefaults(defineProps<{
+    query: string; enabled: boolean; idPrefix?: string; label?: string; allowExternal?: boolean
+}>(), { idPrefix: 'pa-local', label: 'Поиск адреса', allowExternal: true })
 const emit = defineEmits<{ 'update:query': [string]; selected: [AnalysisAddress]; externalSearch: [] }>()
 const query = ref(props.query)
 watch(() => props.query, value => { query.value = value }, { flush: 'sync' })
@@ -68,7 +71,13 @@ watch(highlighted, option => {
 })
 const pending = ref(false), error = ref(false)
 let epoch = 0, controller: AbortController | null = null
-function reset() { epoch++; controller?.abort(); pending.value = false; error.value = false }
+function reset() {
+    epoch++
+    controller?.abort()
+    controller = null
+    pending.value = false
+    error.value = false
+}
 watch(() => props.enabled, reset, { flush: 'sync' })
 watch(query, reset, { flush: 'sync' })
 onBeforeUnmount(reset)
@@ -77,15 +86,19 @@ async function choose(id: string) {
     reset()
     const current = epoch, request = new AbortController()
     controller = request; pending.value = true
-    const timer = setTimeout(() => { request.abort(); if (current === epoch) { reset(); error.value = true } }, 10000)
     try {
-        const resolved = await resolveAddress(id, request.signal)
+        const resolved = await requestWithinBudget(request, 10_000, signal => resolveAddress(id, signal))
         if (current !== epoch) return
         queryInput.value?.focus()
         search.resetDraft()
         emit('selected', resolved.address)
     } catch { if (current === epoch) error.value = true }
-    finally { clearTimeout(timer); if (current === epoch) pending.value = false }
+    finally {
+        if (current === epoch) {
+            controller = null
+            pending.value = false
+        }
+    }
 }
 function clearDraft() { reset(); search.resetDraft() }
 function submit() { clearDraft(); void search.search() }
@@ -115,7 +128,7 @@ function key(event: KeyboardEvent) {
         if (!count) return
         focusOption(event.key === 'ArrowDown' ? (activeIndex.value + 1) % count
             : activeIndex.value <= 0 ? count - 1 : activeIndex.value - 1)
-        void nextTick(() => document.getElementById(`pa-local-${activeIndex.value}`)?.scrollIntoView({ block: 'nearest' }))
+        void nextTick(() => document.getElementById(`${props.idPrefix}-${activeIndex.value}`)?.scrollIntoView({ block: 'nearest' }))
     }
     if (event.key === 'Enter') {
         event.preventDefault()
@@ -128,15 +141,15 @@ function key(event: KeyboardEvent) {
 <template>
     <div v-show="enabled" class="pa-geocoding">
         <form class="pa-search" role="search" @submit.prevent="submit" @focusout="leaveList" @keydown.esc.prevent="clearDraft">
-            <input id="pa-local-query" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" aria-label="Поиск адреса" aria-autocomplete="list" aria-controls="pa-local-options" :aria-expanded="open && !!options.length" :aria-activedescendant="open && activeIndex >= 0 ? `pa-local-${activeIndex}` : undefined" placeholder="Поиск адреса в Красноярске" @keydown="key" @focus="open = true">
+            <input :id="`${idPrefix}-query`" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" :aria-label="label" aria-autocomplete="list" :aria-controls="`${idPrefix}-options`" :aria-expanded="open && !!options.length" :aria-activedescendant="open && activeIndex >= 0 ? `${idPrefix}-${activeIndex}` : undefined" placeholder="Поиск адреса в Красноярске" @keydown="key" @focus="open = true">
             <button v-if="query" class="pa-search__clear" type="button" aria-label="Очистить поиск" @click="query = ''; clearDraft()">×</button>
-            <div v-if="open && options.length" id="pa-local-options" class="pa-suggestions" role="listbox" aria-label="Локальные адреса">
+            <div v-if="open && options.length" :id="`${idPrefix}-options`" class="pa-suggestions" role="listbox" aria-label="Локальные адреса">
                 <div v-for="group in groups" :key="group.result.id" class="pa-address-group" role="group" :aria-label="group.title">
                     <p v-if="group.options.length > 1 || group.result.match_type === 'approximate'" class="pa-address-group__title">
                         <strong v-if="group.options.length > 1">{{ group.title }}</strong>
                         <small v-if="group.result.match_type === 'approximate'">Приблизительное совпадение</small>
                     </p>
-                    <div v-for="option in group.options" :key="option.id" :id="`pa-local-${option.index}`" role="option" :aria-label="option.label" :aria-selected="activeIndex === option.index">
+                    <div v-for="option in group.options" :key="option.id" :id="`${idPrefix}-${option.index}`" role="option" :aria-label="option.label" :aria-selected="activeIndex === option.index">
                         <button class="pa-suggestion" :class="{ 'is-active': highlighted === option }" type="button" :aria-label="option.label" :aria-disabled="pending"
                             @pointermove="listHover = option.index" @pointerleave="listHover = null" @focus="focusOption(option.index)" @click="choose(option.id)">
                             <span v-if="group.options.length > 1" class="pa-address-number" aria-hidden="true">{{ option.number }}</span>
@@ -159,11 +172,11 @@ function key(event: KeyboardEvent) {
             <p v-if="empty && !unavailable" class="pa-note">Проверьте название улицы и номер дома.</p>
             <div class="pa-search-feedback__actions">
                 <button v-if="empty && !unavailable" class="pa-outline" type="button" @click="queryInput?.focus()">Уточнить адрес</button>
-                <button v-if="empty && !unavailable" class="pa-outline" type="button" aria-describedby="pa-external-search-notice"
+                <button v-if="empty && !unavailable && allowExternal" class="pa-outline" type="button" :aria-describedby="`${idPrefix}-external-notice`"
                     @click="emit('externalSearch')">Попробовать внешний поиск</button>
                 <button v-if="status === 'error'" class="pa-outline" type="button" @click="queryInput?.focus(); submit()">Повторить поиск</button>
             </div>
-            <p v-if="empty && !unavailable" id="pa-external-search-notice" class="pa-note">Текст запроса будет передан Geoapify.</p>
+            <p v-if="empty && !unavailable && allowExternal" :id="`${idPrefix}-external-notice`" class="pa-note">Текст запроса будет передан Geoapify.</p>
         </div>
     </div>
 </template>
