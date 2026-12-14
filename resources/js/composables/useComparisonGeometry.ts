@@ -7,6 +7,8 @@ import { useComparisonZones } from '@/composables/useComparisonZones'
 
 type FirstGeometry = {
     map: Ref<PlaceAnalysisResponse | null>
+    displayedGeometry: Ref<PlaceAnalysisResponse | null>
+    stale: Ref<boolean>
     point: Ref<AnalysisPoint>
     radius: Ref<number>
     layers: Ref<{ ndvi?: SatelliteRasterSource } | null>
@@ -20,14 +22,30 @@ export function useComparisonGeometry(
     const { open: comparing, second: secondPlace, satellite: secondSatellite } = comparison
     const { map: secondMap, input: secondInput } = comparison.state
     const { pickingSecond, comparisonBoth, comparisonLetter, showingSecond, comparisonNdviLayer } = view
+    // Only the primary view retains its previous contour during a refresh.
+    // The pair and its overlays below must still use current responses.
+    const firstCenter = computed(() => first.displayedGeometry.value?.place.point ?? first.point.value)
+    const firstRadius = computed(() => first.displayedGeometry.value?.radius_m ?? first.radius.value)
+    const secondCenter = computed(() => secondPlace.value ? secondMap.value?.place.point ?? secondPlace.value.point : null)
+    const mapFrame = computed(() => {
+        const second = showingSecond.value ? secondCenter.value : null
+        const geometry = second ? secondMap.value : first.displayedGeometry.value
+        return {
+            center: second ?? firstCenter.value,
+            area: geometry?.analysis_area ?? null,
+            bounds: geometry?.analysis_bounds ?? null,
+            radius: second ? secondInput.value?.radius_m ?? firstRadius.value : firstRadius.value,
+            stale: second ? !geometry : first.stale.value,
+        }
+    })
     const secondSatelliteLayers = computed(() => secondMap.value?.radius_m === secondInput.value?.radius_m
         && comparison.state.blocks.satellite.response?.radius_m === secondInput.value?.radius_m
         ? secondSatellite.value?.selected.layers ?? null : null)
     const comparisonPoints = computed(() => comparing.value && !pickingSecond.value ? [
         { ...(first.map.value?.place.point ?? first.point.value), letter: comparisonLetter('a'),
             area: first.map.value?.analysis_area, bounds: first.map.value?.analysis_bounds },
-        ...(secondPlace.value ? [{
-            ...(secondMap.value?.place.point ?? secondPlace.value.point), letter: comparisonLetter('b'),
+        ...(secondCenter.value ? [{
+            ...secondCenter.value, letter: comparisonLetter('b'),
             area: secondMap.value?.analysis_area, bounds: secondMap.value?.analysis_bounds,
         }] : []),
     ] : [])
@@ -56,7 +74,7 @@ export function useComparisonGeometry(
     const comparisonRasters = computed(() => comparisonNdviLayer.value ? availableComparisonRasters.value : [])
 
     return {
-        comparisonOverlay, sameComparisonPoint, secondSatelliteLayers,
+        firstCenter, mapFrame, comparisonOverlay, sameComparisonPoint, secondSatelliteLayers,
         comparisonZones, comparisonZonePhase, retryComparisonZones, availableComparisonRasters, comparisonRasters,
     }
 }

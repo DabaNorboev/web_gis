@@ -109,9 +109,7 @@ const {
     searchMode, localSearchRef, geocodingPreview, focusAddressSearch,
 } = search
 const realPoi = computed(() => analysis.blocks.poi.response?.blocks.poi)
-const mapCenter = computed(() => displayedGeometry.value ? displayedGeometry.value.place.point : place.value)
 const secondInput = comparison.state.input
-const secondMap = comparison.state.map
 const { PlaceComparisonPanel, loadFailed: comparisonLoadFailed, focusComparison } = useComparisonPanel(comparing)
 const session = useComparisonSession(primary, analysis.blocks, comparison, comparisonView, {
     placeComparisonEnabled, vegetationEnabled, focusComparison,
@@ -174,9 +172,12 @@ function showAnalysis() {
     void nextTick(() => mapRef.value?.fitContext())
 }
 const activeTab = ref<AnalysisTab>('overview')
-const geometry = useComparisonGeometry({ map: analysis.map, point: place, radius: appliedRadius, layers: satelliteLayers }, comparison, comparisonView)
+const geometry = useComparisonGeometry({
+    map: analysis.map, point: place, radius: appliedRadius, layers: satelliteLayers,
+    displayedGeometry, stale: computed(() => geometryStale.value || replacingSelection.value),
+}, comparison, comparisonView)
 const {
-    comparisonOverlay, sameComparisonPoint,
+    firstCenter, mapFrame, comparisonOverlay, sameComparisonPoint,
     comparisonZones, comparisonZonePhase, retryComparisonZones, comparisonRasters,
 } = geometry
 const {
@@ -184,11 +185,6 @@ const {
     ndviLegendVisible, showSatellite, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
 } = useSatelliteDisplay(requests.mapData, geometry, comparison, comparisonView, activeTab, replacingSelection, vegetationEnabled)
 const draftAnalysisRadius = computed(() => pickingSecond.value && !comparingFirstSelection.value ? secondInput.value?.radius_m ?? appliedRadius.value : nextRadius.value)
-const mapRadius = computed(() => displayedGeometry.value?.radius_m ?? appliedRadius.value)
-const currentMapRadius = computed(() => showingSecond.value ? secondInput.value?.radius_m ?? mapRadius.value : mapRadius.value)
-const frameGeometry = computed(() => showingSecond.value ? secondMap.value : displayedGeometry.value)
-const frameCenter = computed(() => showingSecond.value ? secondMap.value?.place.point ?? secondPlace.value!.point : mapCenter.value)
-const frameStale = computed(() => showingSecond.value ? !secondMap.value : geometryStale.value || replacingSelection.value)
 const pois = useAnalysisPois(realPoi, activeTab, comparing)
 const {
     activeCategory, availablePoiCategories, failedPoiCategories, shownPoiCategories, selectedPoiId, highlightedPoi,
@@ -223,7 +219,7 @@ const showWind = ref(false)
 const windEnabled = computed(() => comparing.value
     ? !!secondPlace.value && comparisonAirOpen.value : showWind.value && activeTab.value === 'air')
 const windMapVisible = computed(() => !comparing.value && windEnabled.value && !drafting.value && !geocodingPreview.value)
-const wind = useWindOverlay(windEnabled, windMapVisible, mapCenter, () => {
+const wind = useWindOverlay(windEnabled, windMapVisible, firstCenter, () => {
     const station = historyStation.value
     return showStations.value && hasSelection.value && station?.crs === 'EPSG:4326' ? station : null
 }, () => mapRef.value?.keepStationClearOfWind())
@@ -513,7 +509,7 @@ onMounted(() => {
                     </div>
                     <div v-else class="pa-panel__details">
                         <AnalysisProgress :replacing-selection="replacingSelection" :geometry-stale="geometryStale"
-                            :map-radius="mapRadius" :loading="analysisLoading" :cancelled="!!cancelledBlocks.length"
+                            :map-radius="mapFrame.radius" :loading="analysisLoading" :cancelled="!!cancelledBlocks.length"
                             :can-resume="!authorizationBlocked && !!analysis.input.value"
                             @cancel="analysis.cancelLoading()" @resume="resumeAnalysis" />
 
@@ -597,15 +593,15 @@ onMounted(() => {
                     ref="mapRef"
                     :objects="objectOverlay" :air="airOverlay" :satellite="satelliteOverlay"
                     :color-scheme="colorScheme" :has-selection="hasSelection"
-                    :center="frameCenter"
+                    :center="mapFrame.center"
                     :comparison="comparisonOverlay"
                     :bottom-inset="mapBottomInset"
                     :covered-bottom="sheetInset"
-                    :analysis-area="frameGeometry?.analysis_area ?? null"
+                    :analysis-area="mapFrame.area"
                     :show-place-pin="hasSelection && !moveMode"
-                    :geometry-stale="frameStale"
-                    :analysis-bounds="frameGeometry?.analysis_bounds ?? null"
-                    :radius="currentMapRadius"
+                    :geometry-stale="mapFrame.stale"
+                    :analysis-bounds="mapFrame.bounds"
+                    :radius="mapFrame.radius"
                     :show-radius="comparing || showRadius"
                     :show-service-boundary="showServiceBoundary"
                     :layer-order="layerOrder"
@@ -624,7 +620,7 @@ onMounted(() => {
                 >
                     <template #layers>
                         <MapLayersPanel :order="availableLayerOrder" :checked="checkedLayers"
-                            :comparing="comparing" :radius="currentMapRadius"
+                            :comparing="comparing" :radius="mapFrame.radius"
                             :categories="{ available: availableMapCategories, hidden: hiddenMapCategories, partial: someMapCategoriesVisible && !allMapCategoriesVisible }"
                             :satellite="{ label: satelliteLabel, needsRadius: satelliteNeedsRadius, hasRasters: !!comparisonRasters.length,
                                 legendVisible: ndviLegendVisible, legend: activeSatelliteLegend }"

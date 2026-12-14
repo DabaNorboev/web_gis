@@ -4,6 +4,19 @@ import * as vue from 'vue'
 import { loadModule } from './support/vue-component.mjs'
 
 const file = path => new URL('../../resources/js/' + path, import.meta.url)
+const airObservation = loadModule(file('utils/airObservation.ts'))
+
+test('air markers require coordinates, nearest also requires distance and keeps the first tie', () => {
+    const { nearestAirStation, airStationMarkers } = airObservation
+    const unknown = { id: 'unknown', distance_m: null }
+    const point = { id: 'point', name: 'Point', crs: 'EPSG:4326', lon: .12, lat: .23, distance_m: null }
+    const zero = { ...point, id: 'zero', distance_m: 0, latest: null }
+    const stations = Object.freeze([unknown, point, { ...point, distance_m: 120 }, zero, { ...zero, id: 'tie' }])
+    assert.equal(nearestAirStation(), undefined)
+    assert.equal(nearestAirStation([unknown, point]), undefined)
+    assert.equal(nearestAirStation(stations), zero)
+    assert.deepEqual(airStationMarkers([unknown, point]), [{ id: 'point', name: 'Point', lon: .12, lat: .23 }])
+})
 
 test('closing a comparison clears transient map selection and keeps the labels attached to their places', () => {
     const { usePlaceComparisonView } = loadModule(file('composables/usePlaceComparisonView.ts'))
@@ -46,6 +59,7 @@ test('changing the air snapshot invalidates an obsolete hour and missing station
         '@/api/errors': loadModule(file('api/errors.ts')),
     })
     const { useAnalysisAirHistory } = loadModule(file('composables/useAnalysisAirHistory.ts'), {
+        '@/utils/airObservation': airObservation,
         '@/composables/useAirSnapshotRequest': requests,
         '@/api/placeAnalysis': { fetchAirStationHistory: pending, fetchAirSnapshotHour: pending, fetchAirDailyHistory: pending },
     })

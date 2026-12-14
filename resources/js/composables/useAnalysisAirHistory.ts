@@ -2,16 +2,13 @@ import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { fetchAirDailyHistory, fetchAirSnapshotHour, fetchAirStationHistory } from '@/api/placeAnalysis'
 import type { AirData, AnalysisPoint } from '@/types/placeAnalysis'
 import { useAirSnapshotRequest } from '@/composables/useAirSnapshotRequest'
+import { airStationMarkers, nearestAirStation } from '@/utils/airObservation'
 
 export function useAnalysisAirHistory(airData: Ref<AirData | null>) {
     const selectedStationId = ref<string | null>(null)
     const stationContext = shallowRef<AnalysisPoint | null>(null)
-    const nearestMappedStation = computed(() => airData.value?.stations
-        .filter(station => station.crs === 'EPSG:4326' && station.distance_m !== null)
-        .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity))[0])
-    const mapStations = computed(() => airData.value?.stations.flatMap(station =>
-        station.crs === 'EPSG:4326' ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : [],
-    ) ?? [])
+    const nearestMappedStation = computed(() => nearestAirStation(airData.value?.stations))
+    const mapStations = computed(() => airStationMarkers(airData.value?.stations))
     const historyStation = computed(() => airData.value?.stations.find(station => station.id === selectedStationId.value) ?? null)
     const airSnapshotVersion = computed(() => airData.value?.snapshot_version ?? null)
     const { state: historyState, load: loadHistory } = useAirSnapshotRequest(

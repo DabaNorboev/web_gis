@@ -10,7 +10,6 @@ export function usePlaceComparison() {
     const open = ref(false)
     const active = ref<ComparisonSide>('a')
     const second = shallowRef<SecondPlace | null>(null)
-    const stationId = ref<string | null>(null)
     const state = usePlaceAnalysis()
 
     const satellite = computed(() => {
@@ -25,23 +24,15 @@ export function usePlaceComparison() {
     watch(addressChanged, changed => {
         if (!changed) return
         satelliteCatalog.value = null
-        stationId.value = null
     }, { flush: 'sync' })
     const air = computed(() => {
         const block = state.blocks.air.response?.blocks.air
         return block?.status === 'READY' ? block.data : null
     })
-    const station = computed(() => {
-        const stations = air.value?.stations.filter(item => item.crs === 'EPSG:4326') ?? []
-        return stations.find(item => item.id === stationId.value)
-            ?? stations.reduce<(typeof stations)[number] | null>((nearest, item) =>
-                item.distance_m !== null && (nearest === null || item.distance_m < (nearest.distance_m ?? Infinity)) ? item : nearest, null)
-    })
 
     function choose(place: SecondPlace, defaults: { radius: number; date: string | null }) {
         second.value = place
         satelliteCatalog.value = null
-        stationId.value = null
         state.setInput({ place: place.input, radius_m: defaults.radius, ...(defaults.date ? { date: defaults.date } : {}) })
         active.value = 'b'
         return state.loadAll()
@@ -64,12 +55,11 @@ export function usePlaceComparison() {
         state.setInput(null)
         second.value = null
         satelliteCatalog.value = null
-        stationId.value = null
         active.value = 'a'
         open.value = false
     }
     function retry(key: AnalysisBlockKey) {
         void state.load(key)
     }
-    return { open, active, second, state, air, satellite, satelliteCatalog, station, stationId, choose, editRadius, editDate, reset, retry }
+    return { open, active, second, state, air, satellite, satelliteCatalog, choose, editRadius, editDate, reset, retry }
 }

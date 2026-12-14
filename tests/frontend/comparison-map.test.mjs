@@ -64,6 +64,47 @@ test('replacing B keeps collapsed blocks, reopening from a point restores defaul
     assert.equal(view.comparisonBoth.value, true)
 })
 
+test('map frame keeps the previous A contour separate from pending B and current comparison zones', () => {
+    const { useComparisonGeometry } = loadModule(file('composables/useComparisonGeometry'), {
+        '@/composables/useComparisonZones': { useComparisonZones: () => ({ result: vue.ref(null) }) },
+    })
+    const { comparison, view } = comparisonState()
+    const contour = (lon, radius_m) => ({
+        place: { point: { lon, lat: 1 } }, radius_m,
+        analysis_area: { id: lon }, analysis_bounds: [lon - .1, .9, lon + .1, 1.1],
+    })
+    const previous = contour(1, 500)
+    const first = {
+        map: vue.shallowRef(null), displayedGeometry: vue.shallowRef(previous), stale: vue.ref(true),
+        point: vue.ref({ lon: .9, lat: 1 }), radius: vue.ref(700), layers: vue.ref(null),
+    }
+    comparison.state = { map: vue.shallowRef(null), input: vue.ref({ radius_m: 800 }) }
+    const { mapFrame, comparisonOverlay, firstCenter } = useComparisonGeometry(first, comparison, view)
+    const retained = {
+        center: previous.place.point, radius: 500, area: previous.analysis_area, bounds: previous.analysis_bounds, stale: true,
+    }
+    assert.deepEqual(mapFrame.value, retained)
+    assert.equal(comparisonOverlay.value.points[0].area, undefined)
+    view.startSelection('b', 'point')
+    assert.deepEqual(mapFrame.value, { center: comparison.second.value.point, radius: 800, area: null, bounds: null, stale: true })
+    assert.equal(firstCenter.value, previous.place.point)
+    view.endSelection()
+    assert.deepEqual(mapFrame.value, retained)
+    view.showSide('b')
+    const resolved = contour(2.1, 800)
+    comparison.state.map.value = resolved
+    view.comparisonLabels.swap()
+    assert.deepEqual(mapFrame.value, {
+        center: resolved.place.point, radius: 800, area: resolved.analysis_area, bounds: resolved.analysis_bounds, stale: false,
+    })
+    assert.equal(comparisonOverlay.value.points[0].lon, mapFrame.value.center.lon)
+    view.clearComparisonView()
+    assert.deepEqual(mapFrame.value, retained)
+    first.displayedGeometry.value = null
+    first.stale.value = false
+    assert.deepEqual(mapFrame.value, { center: first.point.value, radius: 700, area: null, bounds: null, stale: false })
+})
+
 test('zone requests belong to the pair and radii, independent of labels, visibility and late replies', async t => {
     const pending = []
     const zones = loadModule(file('composables/useComparisonZones'), {
@@ -76,7 +117,11 @@ test('zone requests belong to the pair and radii, independent of labels, visibil
     })
     const { comparison, view } = comparisonState()
     const area = lon => ({ place: { point: { lon, lat: 1 } }, radius_m: 500, analysis_area: {} })
-    const first = { map: vue.shallowRef(area(1)), radius: vue.ref(500), layers: vue.ref({ ndvi: 'first' }) }
+    const map = vue.shallowRef(area(1))
+    const first = {
+        map, displayedGeometry: map, stale: vue.ref(false), point: vue.ref(map.value.place.point),
+        radius: vue.ref(500), layers: vue.ref({ ndvi: 'first' }),
+    }
     comparison.state = {
         map: vue.shallowRef(area(2)), input: vue.shallowRef({ radius_m: 500 }),
         blocks: { satellite: { response: { radius_m: 500 } } },
@@ -116,6 +161,7 @@ test('zone requests belong to the pair and radii, independent of labels, visibil
 
 test('merged air markers never combine readings from different snapshots', () => {
     const { useComparisonMarkers } = loadModule(file('composables/useComparisonMarkers'), {
+        '@/utils/airObservation': loadModule(file('utils/airObservation')),
         '@/composables/useAnalysisPois': { mapPoiItem: item => item },
     })
     const { comparison, view } = comparisonState()

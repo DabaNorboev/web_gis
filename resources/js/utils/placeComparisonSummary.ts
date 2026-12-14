@@ -1,8 +1,8 @@
 import { categoryOrder, type PoiCategory } from '@/place-analysis'
-import { airHourLabel, airReadingLabel } from '@/utils/airObservation'
+import { airHourLabel, airReadingLabel, nearestAirStation } from '@/utils/airObservation'
 import { formatCircleFraction, formatMeanNdvi, formatObservationDate, satelliteReasonLabel } from '@/utils/satellite'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
-import type { AnalysisBlockKey, AnalysisStation } from '@/types/placeAnalysis'
+import type { AnalysisBlockKey } from '@/types/placeAnalysis'
 
 const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
 export function comparisonDistanceLabel(metres: number) {
@@ -46,8 +46,7 @@ export function placeComparisonSummary(
     const selected = satData?.selected
     const air = blocks.air.response?.blocks.air
     const airData = blocks.air.phase === 'ready' && air?.status === 'READY' ? air.data : null
-    const station = airData?.stations.reduce<AnalysisStation | null>((nearest, item) =>
-        item.distance_m !== null && item.distance_m < (nearest?.distance_m ?? Infinity) ? item : nearest, null)
+    const station = nearestAirStation(airData?.stations)
     const coverage = poi?.coverage?.status
     const versions = poiData?.dataset_by_category
     const ndvi = selected?.status === 'READY' ? selected.mean_ndvi : null

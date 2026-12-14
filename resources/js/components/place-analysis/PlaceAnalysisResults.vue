@@ -17,6 +17,7 @@ import {
     satelliteCatalogLabel, satelliteReasonLabel,
 } from '@/utils/satellite'
 import AnalysisOverview from './AnalysisOverview.vue'
+import { nearestAirStation } from '@/utils/airObservation'
 
 const props = defineProps<{
     appliedRadius: number
@@ -128,7 +129,7 @@ const satelliteLoadFailed = computed(() => ['error', 'unavailable'].includes(pro
 const air = computed(() => props.blocks.air.response?.blocks.air)
 const stations = computed(() => air.value?.status === 'READY' ? [...air.value.data.stations].sort((a, b) =>
     (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity)) : [])
-const nearestStation = computed(() => stations.value.find(station => station.distance_m !== null))
+const nearestStation = computed(() => nearestAirStation(stations.value))
 function showCardStatus(key: AnalysisBlockKey) {
     if (props.blocks[key].phase !== 'ready') return true
     return key === 'satellite' && (props.satelliteNeedsRadius || selectedSatellite.value?.status !== 'READY' || satelliteImageUnavailable.value)

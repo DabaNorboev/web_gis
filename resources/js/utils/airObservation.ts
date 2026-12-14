@@ -1,4 +1,18 @@
-import type { AirObservation } from '@/types/placeAnalysis'
+import type { AirObservation, AnalysisStation } from '@/types/placeAnalysis'
+
+export function nearestAirStation(stations: readonly AnalysisStation[] = []) {
+    let nearest: AnalysisStation | undefined
+    for (const station of stations) {
+        if (station.crs !== 'EPSG:4326' || station.distance_m === null) continue
+        if (station.distance_m < (nearest?.distance_m ?? Infinity)) nearest = station
+    }
+    return nearest
+}
+
+export function airStationMarkers(stations: readonly AnalysisStation[] = []) {
+    return stations.flatMap(station => station.crs === 'EPSG:4326'
+        ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : [])
+}
 
 const metres = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
 const kilometres = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })

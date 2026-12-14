@@ -4,6 +4,7 @@ import type { PlaceComparisonSummary } from '@/utils/placeComparisonSummary'
 import type { usePlaceComparison } from '@/composables/usePlaceComparison'
 import type { usePlaceComparisonView } from '@/composables/usePlaceComparisonView'
 import { mapPoiItem } from '@/composables/useAnalysisPois'
+import { airStationMarkers } from '@/utils/airObservation'
 
 type MarkerInputs = {
     mapPois: Ref<ReturnType<typeof mapPoiItem>[]>
@@ -24,8 +25,7 @@ export function useComparisonMarkers(
     const secondPoiBlock = computed(() => comparison.state.blocks.poi.response?.blocks.poi)
     const secondMapPois = computed(() => secondPoiBlock.value?.status === 'READY'
         ? secondPoiBlock.value.data.items.map(mapPoiItem) : [])
-    const secondMapStations = computed(() => comparison.air.value?.stations.flatMap(station =>
-        station.crs === 'EPSG:4326' ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : []) ?? [])
+    const secondMapStations = computed(() => airStationMarkers(comparison.air.value?.stations))
     const secondReadings = computed(() => new Map(comparison.air.value?.stations.flatMap(station =>
         station.latest ? [[station.id, station.latest] as const] : []) ?? []))
     const comparisonPois = computed(() => {
