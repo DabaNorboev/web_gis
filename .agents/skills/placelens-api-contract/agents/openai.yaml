@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Контракты Laravel API"
+  short_description: "Проверяет границы сервисов и приватность ошибок"

@@ -58,6 +58,13 @@ class RefreshAir extends Command
 
                 return self::SUCCESS;
             }
+
+            $reason = trim($result->errorOutput());
+            if (in_array($reason, ['TIMEOUT', 'HTTP', 'NETWORK', 'HISTORY', 'STORAGE', 'VALIDATION'], true)) {
+                $this->error("Air refresh failed: {$reason}.");
+
+                return self::FAILURE;
+            }
         } catch (Throwable) {
             // Process failures can contain environment-specific paths or parameters.
         }

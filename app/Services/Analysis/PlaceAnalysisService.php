@@ -20,6 +20,9 @@ class PlaceAnalysisService
         private AnalysisArea $area,
         private RetailPoiProvider $poi,
         private PlaceServiceArea $serviceArea,
+        private GeocodingTokens $tokens,
+        private SatelliteProvider $satellite,
+        private AirProvider $air,
     ) {}
 
     public function analyze(array $input): array
@@ -27,7 +30,7 @@ class PlaceAnalysisService
         $radius = $input['radius_m'] ?? 500;
         $place = $input['place'];
         $version = $input['analysis_version'] ?? 1;
-        $selection = $version === 2 ? app(GeocodingTokens::class)->selection($place['selection_token'])['place'] : null;
+        $selection = $version === 2 ? $this->tokens->selection($place['selection_token'])['place'] : null;
         // Address identity is checked before any source read.
         if ($place['kind'] === 'address' && $version === 1) {
             $this->resolver->validateId($place['address_id']);
@@ -80,9 +83,9 @@ class PlaceAnalysisService
             return $this->poi->analyze($point, $radius);
         }
         if ($key === 'satellite') {
-            return app(SatelliteProvider::class)->analyze($point, $radius, $point['satellite_date'] ?? null);
+            return $this->satellite->analyze($point, $radius, $point['satellite_date'] ?? null);
         }
 
-        return app(AirProvider::class)->analyze($point['selected_station_ids'], $point);
+        return $this->air->analyze($point['selected_station_ids'], $point);
     }
 }

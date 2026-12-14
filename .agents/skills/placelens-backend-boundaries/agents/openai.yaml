@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Границы Laravel"
+  short_description: "Разделяет HTTP, предметные операции и доступ к данным"

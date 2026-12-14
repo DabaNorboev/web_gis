@@ -40,6 +40,27 @@ PlaceLens — веб-ГИС анализа и сравнения мест в К�
 - Frontend: [docs/frontend-structure.md](docs/frontend-structure.md). Контроллеры делегируют валидацию и предметные операции; GIS не переносится в UI.
 - Разделять ответственность по поведению. Не создавать универсальные абстракции ради удаления нескольких похожих строк и не дробить файлы по формальному лимиту строк.
 
+## Проектные навыки
+
+До реализации или ревью открой подходящий `SKILL.md` из `.agents/skills/`. Для сквозного изменения совмести только затронутые проверки. Если навык недоступен, следуй текущему контракту и правилам проекта.
+
+- Перед копированием логики или созданием общей реализации — [placelens-reuse](.agents/skills/placelens-reuse/SKILL.md).
+- Для общих элементов интерфейса и выбора UI-примитивов — [placelens-design-system](.agents/skills/placelens-design-system/SKILL.md).
+- Для стилей, тем и адаптивности — [placelens-css-architecture](.agents/skills/placelens-css-architecture/SKILL.md).
+- При росте компонентов, composables или их публичных контрактов — [placelens-component-complexity](.agents/skills/placelens-component-complexity/SKILL.md).
+- При добавлении поведения во Vue или разборе толстого компонента — [placelens-vue-boundaries](.agents/skills/placelens-vue-boundaries/SKILL.md).
+- Для зависимых запросов, отмены, повторов и смены выбранного места или снимка — [placelens-async-state](.agents/skills/placelens-async-state/SKILL.md).
+- Для Laravel API, границ контроллера и сервиса, валидации и приватности ошибок — [placelens-api-contract](.agents/skills/placelens-api-contract/SKILL.md).
+- Для пространственного отбора, покрытия и импорта — [placelens-gis-review](.agents/skills/placelens-gis-review/SKILL.md).
+- Для разбора регрессий, пропусков тестов и различий окружений — [placelens-regression](.agents/skills/placelens-regression/SKILL.md).
+- Для измерения и оптимизации производительности — [placelens-performance](.agents/skills/placelens-performance/SKILL.md).
+- Для частичных результатов, неизвестных значений и согласованности карты со сводкой — [placelens-data-integrity](.agents/skills/placelens-data-integrity/SKILL.md).
+- Для общего состояния нескольких экранов или мест — [placelens-state-ownership](.agents/skills/placelens-state-ownership/SKILL.md).
+- Для распределения логики между контроллером, сервисом и провайдером — [placelens-backend-boundaries](.agents/skills/placelens-backend-boundaries/SKILL.md).
+- Для диагностики отказов, логирования и восстановления — [placelens-error-handling](.agents/skills/placelens-error-handling/SKILL.md).
+
+При серьёзной или повторяющейся ошибке установи общую причину, проверь соседние сценарии, добавь регрессионный тест и дополни подходящий навык. Для отдельного класса проблем создай навык и добавь ссылку сюда. Если нарушение можно однозначно определить автоматически, закрепи проверку в тестах или CI.
+
 ## Данные и пользовательские обещания
 
 - Выбор конкретного объекта явный. Точка карты не получает выдуманный адресный ID; текстовая группа не считается постоянным ID места.

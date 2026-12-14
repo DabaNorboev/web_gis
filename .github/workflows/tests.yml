@@ -38,12 +38,6 @@ jobs:
       - name: Test air import and refresh suites
         run: python3 -B -m unittest discover -s tests/air
 
-      - name: Test walking runtime preparation
-        run: python3 -B tests/routing-runtime/test_walking_prepare.py
-
-      - name: Test trips runtime verifier regressions
-        run: python3 -B tests/routing-runtime/test_verify_trips_runtime.py
-
   nginx-privacy:
     runs-on: ubuntu-latest
     permissions:
@@ -56,7 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Test Nginx privacy in a disposable networkless container
-        run: python3 -B tests/security/test_trip_nginx.py -v
+        run: python3 -B tests/security/test_nginx_privacy.py -v
 
   backend:
     runs-on: ubuntu-latest
@@ -99,14 +93,44 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --prefer-dist --no-interaction --no-progress
 
+      - name: Review repeated PHP method bodies
+        run: php scripts/check-php-duplicates.php
+
       - name: Generate app key
         run: php artisan key:generate
+
+      - name: Prepare isolated PHP to TypeScript exchange
+        run: |
+          root=$(mktemp -d)
+          mkdir -p "$root"/{air,grocery,pharmacy,park,stops}
+          {
+            echo "POI_CONTRACT_DIR=$root"
+            echo "AIR_API_TEST_EXCHANGE=$root/air"
+            echo "SATELLITE_API_FIXTURES_FILE=$root/satellite.json"
+          } >> "$GITHUB_ENV"
 
       - name: Run unit and feature tests
         run: composer test
 
       - name: Run full PostGIS suite (guarded migrations, write fixtures and read-only queries)
         run: composer test:postgis
+
+      - name: Setup Node for API contracts
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Verify PHP responses with the TypeScript client
+        shell: bash
+        run: |
+          npm ci
+          export A8_GROCERY_QA_DIR="$POI_CONTRACT_DIR/grocery"
+          export A8_PHARMACY_QA_DIR="$POI_CONTRACT_DIR/pharmacy"
+          export A8_PARK_QA_DIR="$POI_CONTRACT_DIR/park"
+          export A8_OFFICIAL_STOPS_QA_DIR="$POI_CONTRACT_DIR/stops"
+          node --test --test-reporter=tap tests/frontend/*real-response.test.mjs tests/frontend/place-analysis-api.test.mjs | tee "$POI_CONTRACT_DIR/results.tap"
+          grep -Fx '# skipped 0' "$POI_CONTRACT_DIR/results.tap"
 
   frontend:
     runs-on: ubuntu-24.04
@@ -140,6 +164,9 @@ jobs:
 
       - name: Build frontend
         run: npm run build
+
+      - name: Check frontend dependencies and initial JS size
+        run: npm run check:architecture
 
       - name: Smoke test comparison in Chromium (local fixtures, no database)
         run: npm run test:smoke

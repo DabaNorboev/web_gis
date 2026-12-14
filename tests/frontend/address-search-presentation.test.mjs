@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { loadModule } from './support/vue-component.mjs'
 import { candidate } from './fixtures/geocoding.mjs'
 
-const { localAddressLabel, geocodingAddressLabel, distinguishAddressLabels } = loadModule(
+const { localAddressLabel, geocodingAddressLabel, distinguishAddressLabels, geocodingSuggestionDetail } = loadModule(
     new URL('../../resources/js/utils/addressLabels.ts', import.meta.url),
 )
 
@@ -31,4 +31,13 @@ test('Geoapify uses the full raw number, explicit district and safe partial labe
 test('only colliding labels receive ordinals and address variants remain intact', () => {
     assert.deepEqual(distinguishAddressLabels(['Мира, 10/2А', 'Мира, 10/2Б', 'мира, 10/2а'], 'Вариант'),
         ['Мира, 10/2А · Вариант 1', 'Мира, 10/2Б', 'мира, 10/2а · Вариант 2'])
+})
+
+test('Geoapify details distinguish duplicate houses without inventing a missing number', () => {
+    const house = candidate()
+    house.components.locality = 'Красноярск'
+    assert.equal(geocodingSuggestionDetail(house, false), 'Дом')
+    assert.equal(geocodingSuggestionDetail(house, true), 'Дом · Красноярск · 0.5000, 0.4000')
+    assert.equal(geocodingSuggestionDetail({ ...house, number_match: 'MISMATCH' }, false), 'Дом · Номер отличается')
+    assert.equal(geocodingSuggestionDetail({ ...house, precision: { level: 'street' } }, false), 'Улица · Без номера дома')
 })

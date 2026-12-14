@@ -1,3 +1,4 @@
+import { mapLibreWorker } from './scripts/maplibre-worker.mjs';
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
@@ -22,6 +23,7 @@ export default defineConfig({
             ],
         }),
         tailwindcss(),
+        mapLibreWorker(),
         vue(),
     ],
     server: {

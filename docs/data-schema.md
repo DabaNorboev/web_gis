@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-30
+updated: 2026-12-12
 verified: not verified
 ---
 
@@ -60,6 +60,8 @@ verified: not verified
 ## Снимки зданий OSM
 
 `osm_buildings`: уникальность `(dataset_import_id, osm_type, osm_id)`, FK на журнал, валидная непустая 2D Polygon/MultiPolygon `geom` в EPSG:4326, GiST по geometry. `feature_kind` разделяет building/part; `crosses_boundary` отмечает сохранённый целиком контур на границе. `parent_relations` сохраняет OSM-ссылки; `count_exclusion` отмечает way, покрываемую валидным зданием-relation с явной ролью outer. Объект при этом не удаляется. Отдельный dataset_key=`buildings`, без переключения адресов/остановок. [Команда и правила](data/osm-buildings.md). География/проекция и соответствующие индексы для будущих расчётов выбираются при реализации показателей.
+
+В ответе `POST /api/v1/place-analysis/buildings` свойства отображаемого контура включают `category`, `height_m`, `base_m` и `height_source`. Высота берётся из числового тега `height` в метрах или оценивается по `building:levels` из расчёта 3 м за этаж. Для основания используются `min_height` и `building:min_level`. Без тегов основания модель ставит его на поверхность. Отсутствующая или несогласованная пара высот возвращается как `null` с `height_source: unavailable`. Для остальных контуров источник обозначен `height` или `levels`. Отбор, контуры и счётчики прежние.
 
 ## Линейные снимки OSM
 

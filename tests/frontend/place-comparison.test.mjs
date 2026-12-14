@@ -22,6 +22,7 @@ function harness() {
             new Promise((resolve, reject) => calls.push({ request, signal, resolve, reject })) },
     })
     const { usePlaceComparison } = loadModule(file('composables/usePlaceComparison.ts'), {
+        '@/place-analysis': loadModule(new URL('../../resources/js/place-analysis.ts', import.meta.url)),
         '@/composables/usePlaceAnalysis': { usePlaceAnalysis },
     })
     return { calls, a: usePlaceAnalysis(), b: usePlaceComparison(), dispose: () => cleanups.forEach(fn => fn()) }
@@ -69,9 +70,9 @@ test('changing B radius keeps its station request and excludes stale NDVI for th
         assert.equal(b.state.blocks.air.response, air)
         assert.deepEqual(calls.slice(3).map(call => call.request.blocks[0]), ['poi', 'satellite'])
         assert.ok(calls.slice(3).every(call => call.request.radius_m === 800))
-        const bSummary = summary.placeComparisonSummary(b.state.blocks, 800, null)
+        const bSummary = summary.placeComparisonSummary(b.state.blocks, 800)
         assert.equal(bSummary.satellite.coverage, null)
-        assert.equal(bSummary.satellite.text, 'Загрузка…')
+        assert.equal(bSummary.satellite.loading, true)
         calls.slice(3).forEach(ok)
     } finally { dispose() }
 })
@@ -85,13 +86,13 @@ test('comparison distinguishes numeric zero from unknown, conditions and provide
         poi: { phase: 'ready', response },
         satellite: { phase: 'unavailable', response: null },
         air: { phase: 'error', response: null, error: { code: 'SELECTION_EXPIRED' } },
-    }, 500, null)
-    assert.equal(a.poi.categories.find(entry => entry.label === 'Продукты').value, '0')
-    assert.equal(a.poi.categories.find(entry => entry.label === 'Аптеки').value, 'Нет данных')
+    }, 500)
+    assert.equal(a.poi.counts.grocery, 0)
+    assert.equal(a.poi.counts.pharmacy, null)
     assert.equal(a.poi.condition, 'Частичное покрытие')
     assert.match(a.air.text, /Подтверждение устарело/)
     assert.equal(a.satellite.text, 'Данные недоступны')
-    assert.deepEqual(summary.placeComparisonDifferences(a, a, 500, 750), ['Радиусы различаются.'])
+    assert.equal(a.poi.text, '')
 })
 
 

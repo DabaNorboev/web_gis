@@ -103,6 +103,34 @@ class SatelliteCatalogReaderTest extends TestCase
         self::assertLessThan($masked['prepared_pixels'], $masked['usable_pixels']);
     }
 
+    public function test_circle_crossing_four_tiles_uses_the_correct_row_stride_in_partial_tiles(): void
+    {
+        $this->catalog['grid']['width'] = 288;
+        $this->catalog['grid']['height'] = 280;
+        $this->catalog['releases'] = [$this->catalog['releases'][0]];
+        foreach ([256, 24] as $tr => $height) {
+            foreach ([256, 32] as $tc => $width) {
+                $raw = '';
+                for ($row = 0; $row < $height; $row++) {
+                    for ($col = 0; $col < $width; $col++) {
+                        $inside = ($tr * 256 + $row - 255.5) ** 2 + ($tc * 256 + $col - 255.5) ** 2 <= 400;
+                        $raw .= pack('gCCCC', $inside ? .5 : -.5, 0, $tc + 1, 1, 1);
+                    }
+                }
+                $path = "cells/2024-05-07/$tr-$tc.bin";
+                file_put_contents($this->root.'/'.$path, $raw);
+                $this->catalog['releases'][0]['tiles']["$tr-$tc"] = [
+                    'path' => $path, 'bytes' => strlen($raw), 'sha256' => hash('sha256', $raw),
+                ];
+            }
+        }
+        $this->writeCatalog();
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $release = $reader->forProjectedPoint(496560, 6211440, 200)['releases'][0];
+        self::assertSame(.5, $release['mean_ndvi']);
+        self::assertSame([1 => 632, 2 => 632], (array) $release['coverage']['source_pixels']);
+    }
+
     public function test_no_usable_date_is_unavailable_with_null_not_zero(): void
     {
         $path = $this->root.'/cells/2024-05-07/0-0.bin';

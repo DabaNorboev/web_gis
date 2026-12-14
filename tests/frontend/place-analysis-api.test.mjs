@@ -397,3 +397,17 @@ test('actual PHP summaries and histories pass the TypeScript validators', { skip
         }
     }
 })
+
+test('a failed category cannot publish a zero or an item even with full coverage', async () => {
+    for (const failed of ['grocery', 'pharmacy']) {
+        const api = setup(async (_, options) => {
+            const response = responseFor(JSON.parse(options.body), { poi: 'READY' })
+            const poi = response.blocks.poi
+            poi.availability_by_category = Object.fromEntries(Object.keys(poi.data.counts_by_category).map(key =>
+                [key, key === failed ? { status: 'ERROR', code: 'CATEGORY_FAILED', message: 'Failure' }
+                    : { status: 'READY', code: null, message: 'Ready' }]))
+            return new Response(JSON.stringify(response))
+        })
+        await assert.rejects(api.fetchPlaceAnalysis(input), { kind: 'invalid_response' })
+    }
+})

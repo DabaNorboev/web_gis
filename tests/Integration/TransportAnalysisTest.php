@@ -139,18 +139,31 @@ class TransportAnalysisTest extends TestCase
         $this->assertGreaterThan(2000, $response->json('metrics.nearest_stop_distance.value'));
     }
 
-    public function test_radius_boundary_includes_499_meters_and_excludes_501_meters(): void
+    public function test_radius_boundary_includes_exact_distance_without_extending_the_radius(): void
     {
-        $rows = [];
-        foreach ([499, 501] as $meters) {
-            $point = DB::selectOne('SELECT ST_Y(ST_Project(ST_SetSRID(ST_MakePoint(92.9, 56),4326)::geography, ?::double precision, 0::double precision)::geometry) AS lat', [$meters]);
-            $rows[] = [(string) $meters, 'Граница радиуса', 'Автобус', '12', '', '92.9', (string) $point->lat];
-        }
-        $this->import($rows);
-        $this->getJson('/api/v1/transport/analysis?lon=92.9&lat=56')->assertOk()
-            ->assertJsonPath('metrics.stops_count.value', 1)
+        $import = $this->import([
+            ['499', 'Внутри', 'Автобус', '12', '', '92.9', '56.001'],
+            ['500', 'На границе', 'Автобус', '23', '', '92.9', '56.002'],
+            ['501', 'За границей', 'Автобус', '98', '', '92.9', '56.003'],
+            ['502', 'В пределах запаса фильтра', 'Автобус', '99', '', '92.9', '56.004'],
+        ]);
+        // Use full-precision points at a bearing where the geography predicates disagree at 500 m.
+        DB::update(<<<'SQL'
+            UPDATE transport_stops s
+            SET geom = ST_Project(ST_SetSRID(ST_MakePoint(92.9, 56), 4326)::geography, fixture.metres, radians(1))::geometry
+            FROM (VALUES ('499', 499), ('500', 500), ('501', 501), ('502', 500.0005)) AS fixture(source_id, metres)
+            WHERE s.dataset_import_id = ? AND s.source_id = fixture.source_id
+            SQL, [$import['import_id']]);
+
+        $response = $this->getJson('/api/v1/transport/analysis?lon=92.9&lat=56')->assertOk()
+            ->assertJsonPath('coverage.status', 'COVERED')
+            ->assertJsonPath('metrics.stops_count.value', 2)
+            ->assertJsonPath('metrics.unique_routes_count.value', 2)
             ->assertJsonPath('nearest_stop.source_id', '499')
-            ->assertJsonCount(1, 'stops_in_radius')->assertJsonPath('stops_in_radius.0.source_id', '499');
+            ->assertJsonCount(2, 'stops_in_radius')
+            ->assertJsonPath('stops_in_radius.0.source_id', '499')
+            ->assertJsonPath('stops_in_radius.1.source_id', '500');
+        $this->assertEquals(500, $response->json('stops_in_radius.1.distance_m'));
     }
 
     public function test_invalid_coordinates_return_json_validation_errors(): void

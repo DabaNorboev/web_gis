@@ -1,8 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadModule, loadComponent } from './support/vue-component.mjs'
-import * as vue from 'vue'
-import * as ssr from 'vue/server-renderer'
+import { loadModule } from './support/vue-component.mjs'
 
 const presentation = loadModule(new URL('../../resources/js/utils/mapLayerPresentation.ts', import.meta.url))
 const profile = () => ({ blocks: { transport: { data: { metrics: { stops_count: { dataset_import_id: 9 } }, coverage: { status: 'COVERED' }, stops_in_radius: [] } } }, map: { area_layers: { parks: { data: { features: [], coverage: { status: 'COVERED' }, quality: { availability: 'AVAILABLE' } } } } } })

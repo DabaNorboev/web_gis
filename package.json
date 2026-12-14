@@ -6,6 +6,7 @@
         "build": "vite build",
         "dev": "vite",
         "typecheck": "vue-tsc --noEmit",
+        "check:architecture": "node scripts/frontend-architecture.mjs",
         "test": "node --test tests/frontend/*.test.mjs",
         "test:smoke": "playwright test",
         "ui:add": "shadcn-vue add"
@@ -25,10 +26,10 @@
         "@laravel/multiplex": "^0.4.1"
     },
     "dependencies": {
+        "@dnd-kit/vue": "^0.5.3",
         "@lucide/vue": "^1.52.0",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
-        "echarts": "^6.1.0",
         "maplibre-gl": "^6.12.0",
         "reka-ui": "^2.11.0",
         "tailwind-merge": "^3.7.0",

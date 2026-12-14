@@ -1,5 +1,6 @@
 import { validGeocodedPlace, sameSnapshot } from './geocoding'
 import { ApiRequestError, requestJson } from './errors'
+import type { MultiPolygon, Polygon } from 'geojson'
 import type { AirDailyHistory, AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
 
 export const analysisBlockKeys: AnalysisBlockKey[] = ['poi', 'satellite', 'air']
@@ -314,6 +315,8 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
             && (v.availability_by_category?.official_stop?.status !== 'READY' ? d.official_stop_summary.found_count === null : true))
         && typeof v.method_version === 'string' && v.method_version.length > 0 && record(d.counts_by_category)
         && categories.every(c => {
+            if (v.availability_by_category && v.availability_by_category[c].status !== 'READY'
+                && (d.counts_by_category[c] !== null || d.items.some((p: any) => p.category === c))) return false
             const completeCircle = v.coverage.by_category[c].status === 'COVERED' && v.completeness.by_category[c].status !== 'PARTIAL'
             return completeCircle ? d.counts_by_category[c] === d.items.filter((p: any) => p.category === c).length : d.counts_by_category[c] === null
         }) && (categories.every(c => v.coverage.by_category[c].status === 'COVERED' && v.completeness.by_category[c].status !== 'PARTIAL')
@@ -340,6 +343,24 @@ export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): 
     return v as PlaceAnalysisResponse
 }
 export type SelectionPreview = Pick<PlaceAnalysisResponse, 'analysis_area' | 'radius_m'>
+
+export type ComparisonZone = AnalysisPoint & { radius_m: number }
+export interface ComparisonZones {
+    distance_m: number
+    overlap_fraction: number
+    intersection: Polygon | MultiPolygon | null
+}
+
+export async function fetchComparisonZones(pair: { a: ComparisonZone; b: ComparisonZone }, signal: AbortSignal): Promise<ComparisonZones> {
+    const data = await requestJson('/api/v1/place-analysis/comparison', {
+        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(pair),
+        signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer',
+    })
+    if (!record(data) || !finite(data.distance_m) || data.distance_m < 0 || !fraction(data.overlap_fraction)
+        || (data.overlap_fraction === 0 ? data.intersection !== null
+            : !geometry(data.intersection) || !['Polygon', 'MultiPolygon'].includes(data.intersection.type))) return invalid()
+    return data as ComparisonZones
+}
 
 export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal: AbortSignal, radius?: number): Promise<SelectionPreview | null> {
     const response = await requestJson('/api/v1/place-analysis/selection', {

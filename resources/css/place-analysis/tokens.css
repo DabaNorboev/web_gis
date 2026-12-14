@@ -1,0 +1,20 @@
+.pa-page {
+    --pa-ink: light-dark(#23372f, #e1eee6);
+    --pa-muted: light-dark(#5b6c62, #adc1b4);
+    --pa-soft: light-dark(#5f7368, #9fb3a7);
+    --pa-border: light-dark(#dce5dd, #364940);
+    --pa-accent: light-dark(#245b45, #8dd5aa);
+    --pa-accent-soft: light-dark(#eaf2df, #293e33);
+    --pa-canvas: light-dark(#f2f5ef, #111b17);
+    --pa-surface: light-dark(#fff, #17231e);
+    --pa-on-accent: light-dark(#fff, #11251a);
+    --pa-focus: light-dark(#2d6450, #9ce1b7);
+    --pa-line: light-dark(#edf1ed, #2e4036);
+    --pa-info: light-dark(#245565, #a7d7e5);
+    --pa-control-border: light-dark(#cbd7ce, #50665a);
+    --pa-control-fill: light-dark(#f5f7f5, #202f27);
+    --pa-control-hover: light-dark(#edf3ee, #2b4034);
+    --pa-control-radius: 8px;
+    --pa-popover-radius: 10px;
+    --pa-popover-shadow: 0 8px 26px light-dark(#1b332a26, #080e0b7a);
+}

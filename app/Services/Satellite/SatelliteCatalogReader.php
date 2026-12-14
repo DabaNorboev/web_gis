@@ -148,12 +148,21 @@ final class SatelliteCatalogReader
         $right = (int) ceil(($x + $radius - $t[2]) / 10);
         $top = (int) floor(($t[5] - $y - $radius) / 10);
         $bottom = (int) ceil(($t[5] - $y + $radius) / 10);
+        $radiusSquared = $radius ** 2;
+        $sceneCount = count($release['scenes']);
+        $columns = [];
+        for ($col = $left; $col < $right; $col++) {
+            $px = $t[2] + ($col + .5) * 10;
+            $columns[$col] = [$px, ($px - $x) ** 2];
+        }
         for ($row = $top; $row < $bottom; $row++) {
             $this->budget();
-            for ($col = $left; $col < $right; $col++) {
-                $px = $t[2] + ($col + .5) * 10;
-                $py = $t[5] - ($row + .5) * 10;
-                if (($px - $x) ** 2 + ($py - $y) ** 2 > $radius ** 2) {
+            $py = $t[5] - ($row + .5) * 10;
+            $dySquared = ($py - $y) ** 2;
+            $tr = intdiv($row, 256);
+            $tileEnd = 0;
+            foreach ($columns as $col => [$px, $dxSquared]) {
+                if ($dxSquared + $dySquared > $radiusSquared) {
                     continue;
                 }
                 $counts['circle_pixels']++;
@@ -165,19 +174,24 @@ final class SatelliteCatalogReader
 
                     continue;
                 }
-                $tr = intdiv($row, 256);
-                $tc = intdiv($col, 256);
-                $key = $tr.'-'.$tc;
-                $width = min(256, $g['width'] - $tc * 256);
-                $height = min(256, $g['height'] - $tr * 256);
-                if (! isset($cache[$key])) {
-                    $tile = $release['tiles'][$key] ?? null;
-                    $this->check($tile !== null && $tile['bytes'] === $width * $height * 8, 'Incomplete tile');
-                    $cache[$key] = $this->bytes($tile['path'], $tile['bytes'], $tile['sha256']);
+                // Within a row each tile contributes a contiguous run of 8-byte cells.
+                if ($col >= $tileEnd) {
+                    $tc = intdiv($col, 256);
+                    $key = $tr.'-'.$tc;
+                    $width = min(256, $g['width'] - $tc * 256);
+                    if (! isset($cache[$key])) {
+                        $height = min(256, $g['height'] - $tr * 256);
+                        $tile = $release['tiles'][$key] ?? null;
+                        $this->check($tile !== null && $tile['bytes'] === $width * $height * 8, 'Incomplete tile');
+                        $cache[$key] = $this->bytes($tile['path'], $tile['bytes'], $tile['sha256']);
+                    }
+                    $tileEnd = $tc * 256 + $width;
+                    $tileData = $cache[$key];
+                    $rowOffset = ($row % 256) * $width;
                 }
-                $offset = (($row % 256) * $width + $col % 256) * 8;
-                $v = unpack('gndvi/Creason/Csource/Ctarget/Cgeographic', $cache[$key], $offset);
-                $this->check(is_finite($v['ndvi']) && isset($catalog['reason_codes'][$v['reason']]) && $v['source'] <= count($release['scenes']) &&
+                $offset = ($rowOffset + $col % 256) * 8;
+                $v = unpack('gndvi/Creason/Csource/Ctarget/Cgeographic', $tileData, $offset);
+                $this->check(is_finite($v['ndvi']) && isset($catalog['reason_codes'][$v['reason']]) && $v['source'] <= $sceneCount &&
                     $v['target'] <= 1 && $v['geographic'] <= 1, 'Invalid cell');
                 if (! $v['target']) {
                     $this->check($v['reason'] === 12 && $v['ndvi'] == -9999 && $v['source'] === 0 && $v['geographic'] === 0, 'Outside target payload');

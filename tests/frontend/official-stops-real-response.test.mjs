@@ -16,10 +16,10 @@ test('actual official CSV API responses pass runtime with names/source/version a
         assert.equal(b.completeness.by_category.official_stop.status, 'UNKNOWN')
         assert.deepEqual(b.data.official_stop_summary, {
             found_count: stops.length,
-            source_without_coordinates: 2,
-            excluded_outside_scope: 2,
+            source_without_coordinates: f.synthetic ? 0 : 2,
+            excluded_outside_scope: f.synthetic ? 0 : 2,
         })
-        assert.ok(stops.every(i=>i.source==='official-stops'&&i.source_version==='20250531T1612'&&i.observed_at===null))
+        assert.ok(stops.every(i=>i.source==='official-stops'&&i.source_version===(f.synthetic ? 'fixture-version' : '20250531T1612')&&i.observed_at===null))
         for(const metadata of [{source_version:123},{source_url:'javascript:alert(1)'},{limitations:42}]){
             response=structuredClone(f.response);Object.assign(response.blocks.poi.data.items.find(i=>i.category==='official_stop'),metadata)
             await assert.rejects(api.fetchPlaceAnalysis(f.request))

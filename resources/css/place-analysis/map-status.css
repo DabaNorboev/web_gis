@@ -1,0 +1,23 @@
+.pa-map-host { position: relative; flex: 1; min-height: 0; }
+.pa-map-status {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 4;
+    max-width: min(340px, calc(100% - 32px));
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid light-dark(#d5e0d7, #40564a);
+    border-radius: 8px;
+    background: light-dark(#fffffff2, #17231ef2);
+    color: var(--pa-muted);
+    font-size: 12px;
+    text-align: center;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.pa-map-status .pa-outline { display: block; margin: 6px auto 0; pointer-events: auto; }
+@media (max-width: 820px) {
+    .pa-map-status { top: max(28px, calc((100% - var(--pa-map-inset, 0px)) / 2)); }
+    .pa-map-status .pa-outline { min-height: 44px; }
+}

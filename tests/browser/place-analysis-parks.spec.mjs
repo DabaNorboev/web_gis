@@ -23,7 +23,7 @@ for(const mode of ['ready','zero','partial','error','unavailable'])test(`park ${
     await page.goto('/analysis');await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');await page.getByRole('button',{name:'Использовать точку',exact:true}).click()
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово');await page.getByRole('tab',{name:'Что рядом',exact:true}).click()
-    await page.getByRole('button',{name:`Парки (${mode==='ready'?'2':mode==='zero'?'0':'—'})`,exact:true}).click()
+    await page.getByRole('button',{name:`Досуг (${mode==='ready'?'2':mode==='zero'?'0':'—'})`,exact:true}).click()
     if(mode==='ready'||mode==='partial'){
         await expect(page.locator('.pa-objects > li')).toHaveCount(2)
         await expect(page.getByText('Отметка: границы неизвестны',{exact:true})).toBeVisible()
@@ -36,7 +36,7 @@ for(const mode of ['ready','zero','partial','error','unavailable'])test(`park ${
         await expect(page.locator('.pa-objects [data-poi-id="osm:way:200"] > button')).toHaveAttribute('aria-pressed','true')
     }else{
         await expect(page.locator('.pa-map-marker')).toHaveCount(0)
-        if(mode==='zero')await expect(page.getByText('Парки · 0 в круге',{exact:true})).toBeVisible()
+        if(mode==='zero')await expect(page.locator('.pa-found-summary')).toHaveText('В используемых источниках объекты в круге не найдены.')
         else await expect(page.getByRole('status').filter({hasText:mode==='error'?'Ошибка категории:':'Категория недоступна:'})).toBeVisible()
     }
     for(const [label,id,count] of [['Продукты','osm:node:1','1'],['Аптеки','osm:node:2','1'],['Остановки','official-stop:3','—']]){

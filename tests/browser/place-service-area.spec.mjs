@@ -149,6 +149,50 @@ test('a transient basemap tile failure retries without moving the camera outside
     expect(await mapState(page)).toEqual(before)
 })
 
+test('missing vector tiles show a retry while preserving the analysis', async ({ page }) => {
+    const analyses = await setup(page)
+    await pick(page).press('Enter')
+    await page.locator('.pa-map').press('Enter')
+    await draft(page).getByRole('button', { name: 'Использовать точку', exact: true }).click()
+    await expect(ready(page)).toHaveText('Готово')
+    const before = await mapState(page)
+    const calls = analyses.length
+    // A valid vector tile can have an empty road layer.
+    const tile = Buffer.from([0x1a, 0x0b, 0x78, 0x02, 0x0a, 0x04, 0x72, 0x6f, 0x61, 0x64, 0x28, 0x80, 0x20])
+    let recover = false
+    let metadataRequests = 0
+    await page.route('**/smoke-vector.json', route => {
+        metadataRequests++
+        const { origin } = new URL(route.request().url())
+        return route.fulfill({ json: { tilejson: '3.0.0', tiles: [`${origin}/smoke-vector/{z}-{x}-{y}.pbf`] } })
+    })
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    await page.route('**/smoke-vector/*.pbf', async route => {
+        await held
+        return recover ? route.fulfill({ contentType: 'application/vnd.mapbox-vector-tile', body: tile })
+            : route.fulfill({ status: 404 })
+    })
+    const notice = page.locator('.pa-map-status')
+    try {
+        await page.evaluate(() => {
+            const map = window.__smokeMapIn('.pa-map')
+            map.addSource('openmaptiles', { type: 'vector', url: location.origin + '/smoke-vector.json' })
+            map.addLayer({ id: 'smoke-vector-road', type: 'line', source: 'openmaptiles', 'source-layer': 'road' })
+        })
+        await expect(notice.getByRole('status')).toHaveText('Загрузка подложки…')
+    } finally { release() }
+    await expect(notice.getByRole('status')).toHaveText('Подложка карты недоступна.', { timeout: 11_000 })
+    await expect(ready(page)).toHaveText('Готово')
+    recover = true
+    await notice.getByRole('button', { name: 'Повторить загрузку карты' }).click()
+    await expect(notice).toHaveCount(0)
+    await expect(ready(page)).toHaveText('Готово')
+    expect(await mapState(page)).toEqual(before)
+    expect(analyses).toHaveLength(calls)
+    expect(metadataRequests).toBe(2)
+})
+
 test('late boundary checks and unavailable results cannot confirm an obsolete keyboard choice', async ({ page }) => {
     const analyses = await setup(page)
     let stale

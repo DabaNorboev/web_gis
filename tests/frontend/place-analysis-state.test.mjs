@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as vue from 'vue'
 import { loadModule } from './support/vue-component.mjs'
-import { input, responseFor, normalized } from './fixtures/place-analysis.mjs'
+import { input, responseFor } from './fixtures/place-analysis.mjs'
 const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url))
 const api = loadModule(new URL('../../resources/js/api/placeAnalysis.ts', import.meta.url), { './errors': errors, './geocoding': geocodingModule(errors) })
 function setup(timeoutMs = 1000) {
@@ -102,9 +102,36 @@ test('cancelling an analysis releases its caller even if the transport stays pen
         assert.equal(settled, true)
         assert.equal(pending[0].signal.aborted, true)
         assert.equal(state.blocks.poi.phase, 'idle')
+        assert.deepEqual(state.cancelledBlocks.value, ['poi'])
         finish(pending[0], { poi: 'READY' })
         await nextTurn()
         assert.equal(state.map.value, null)
+        const resumed = state.load('poi')
+        assert.deepEqual(state.cancelledBlocks.value, [])
+        finish(pending[1], { poi: 'READY' })
+        await resumed
+        assert.equal(state.blocks.poi.phase, 'ready')
+    } finally { cleanup() }
+})
+
+test('cancellation keeps an earlier result and follows the current block inputs', async () => {
+    const { state, pending, cleanup } = setup()
+    try {
+        const air = state.load('air')
+        finish(pending[0], { air: 'READY' }); await air
+        const previous = state.blocks.air.response
+        const refresh = state.load('air', { preserveResponse: true })
+        const satellite = state.load('satellite')
+        state.cancelLoading()
+        await Promise.all([refresh, satellite])
+        assert.deepEqual(state.cancelledBlocks.value, ['satellite', 'air'])
+        assert.equal(state.blocks.air.response, previous)
+        assert.equal(state.blocks.air.phase, 'ready')
+
+        state.setInput({ ...input, date: '2024-01-01' })
+        assert.deepEqual(state.cancelledBlocks.value, ['air'])
+        state.setInput({ ...input, place: { kind: 'point', lon: .15, lat: .25 } })
+        assert.deepEqual(state.cancelledBlocks.value, [])
     } finally { cleanup() }
 })
 test('changed resolver origin invalidates all dependent results until explicit update', async () => {
@@ -113,15 +140,23 @@ test('changed resolver origin invalidates all dependent results until explicit u
     const changed = responseFor(pending[1].request); changed.place.point.lon += .01; pending[1].resolve(changed)
     finish(pending[2]); await all
     assert.equal(state.blocks.poi.phase, 'idle'); assert.equal(state.blocks.satellite.error.code, 'ADDRESS_POINT_CHANGED'); assert.equal(state.map.value, null)
+    const retry = state.load('satellite')
+    assert.deepEqual(pending.slice(3).map(p => p.request.blocks[0]), ['poi', 'satellite', 'air'])
+    pending.slice(3).forEach(p => finish(p, { poi: 'READY', satellite: 'READY', air: 'READY' }))
+    await retry
+    assert.ok(Object.values(state.blocks).every(block => block.phase === 'ready'))
     cleanup()
 })
-test('renewed authorization preserves ready blocks and rejects late replies from the old token', async () => {
-    const { state, pending, cleanup } = setup()
-    const c = { kind: 'address', selection_id: '12345678-1234-4234-8234-123456789012', label: 'Synthetic', point: { lon: .4, lat: .5 }, building: null,
+function externalPlace() {
+    return { kind: 'address', selection_id: '12345678-1234-4234-8234-123456789012', label: 'Synthetic', point: { lon: .4, lat: .5 }, building: null,
         address: { provider_id: 'fixture', components: { country_code: 'ru', locality: null, street: 'Synthetic', number: { raw: '10', key: '10', base: '10', fraction: null, letter: null, corpus: null, structure: null, parse_status: 'COMPLETE' } },
             precision: { level: 'house', reason: null, accuracy_m: null, accuracy_reason: 'NOT_VALIDATED' }, number_match: 'EXACT',
             source: { provider: 'geoapify', provider_result_type: 'building', observed_at: null, source_updated_at: null, received_at: '2026-11-15T00:00:00Z', normalization_version: 1,
                 attribution: [{ text: 'Powered by Geoapify', url: 'https://www.geoapify.com/' }] }, scope_id: 'scope', scope_sha256: 'a'.repeat(64) } }
+}
+test('renewed authorization preserves ready blocks and rejects late replies from the old token', async () => {
+    const { state, pending, cleanup } = setup()
+    const c = externalPlace()
     const external = token => ({ analysis_version: 2, place: { kind: 'address', selection_token: token }, expected_place: c })
     const reply = p => ({ ...responseFor({ ...p.request, place: { kind: 'point', ...c.point } }), analysis_version: 2, place: structuredClone(c) })
     try {
@@ -142,4 +177,132 @@ test('renewed authorization preserves ready blocks and rejects late replies from
         assert.equal(state.blocks.satellite.phase, 'error')
         await state.load('poi'); assert.equal(pending.length, 4)
     } finally { cleanup() }
+})
+
+test('partial POI stays visible during a failed retry until the radius changes', async () => {
+    const { state, pending, cleanup } = setup()
+    const first = state.load('poi')
+    const response = responseFor(pending[0].request, { poi: 'READY' })
+    response.blocks.poi.availability_by_category = { grocery: { status: 'ERROR' } }
+    response.blocks.poi.data.counts_by_category.grocery = null
+    pending[0].resolve(response)
+    await first
+    const retry = state.load('poi')
+    assert.equal(state.blocks.poi.response.blocks.poi.data.counts_by_category.pharmacy, 1)
+    pending[1].reject(new Error())
+    await retry
+    assert.equal(state.blocks.poi.phase, 'error')
+    assert.equal(state.blocks.poi.response.blocks.poi.data.counts_by_category.grocery, null)
+    state.setInput({ ...input, radius_m: 777 })
+    assert.equal(state.blocks.poi.response, null)
+    cleanup()
+})
+
+function setupRequests() {
+    const { state, cleanup, pending } = setup()
+    const { useAnalysisRequests } = loadModule(new URL('../../resources/js/composables/useAnalysisRequests.ts', import.meta.url), {
+        '@/place-analysis': loadModule(new URL('../../resources/js/place-analysis.ts', import.meta.url)),
+        './useAnalysisMapData': loadModule(new URL('../../resources/js/composables/useAnalysisMapData.ts', import.meta.url)),
+    })
+    const place = vue.ref({ id: null, lon: .1, lat: .2, label: 'Synthetic' })
+    const scope = vue.effectScope()
+    const requests = scope.run(() => useAnalysisRequests(state, place, vue.ref(true), vue.ref(true)))
+    return { state, place, pending, requests, stop: () => { scope.stop(); cleanup() } }
+}
+
+test('date selection respects the radius, manual choice and disabling vegetation', async t => {
+    const { place, pending, requests, stop } = setupRequests()
+    t.after(stop)
+    requests.start()
+    finish(pending[1], { satellite: 'READY' })
+    await nextTurn()
+    assert.equal(requests.realDate.value, '2024-08-15')
+    assert.deepEqual(pending.map(p => p.request.blocks[0]), ['poi', 'satellite', 'air', 'satellite'])
+    place.value = { ...place.value, lon: .3 }
+    requests.resetPlace()
+    requests.start()
+    assert.equal(requests.realDate.value, '')
+    assert.equal(pending[3].signal.aborted, true)
+    requests.chooseSatelliteDate('2024-05-07')
+    place.value = { ...place.value, lon: .4 }
+    requests.resetPlace()
+    requests.start()
+    assert.equal(pending.at(-2).request.date, '2024-05-07')
+    const before = pending.length
+    requests.radius.value = 1100
+    assert.equal(requests.applyRadius(), true)
+    assert.equal(requests.applyRadius(), false)
+    requests.chooseSatelliteDate('2024-08-15')
+    assert.equal(requests.realDate.value, '2024-05-07')
+    assert.equal(pending.length, before + 1)
+    assert.equal(pending.at(-1).request.radius_m, 1000)
+    assert.deepEqual(pending.at(-1).request.blocks, ['poi'])
+    requests.setSatelliteEnabled(false)
+    assert.equal(requests.realDate.value, '')
+    assert.equal(requests.mapData.satelliteCatalog.value, null)
+    requests.setSatelliteEnabled(true)
+    assert.equal(pending.length, before + 2)
+    assert.deepEqual(pending.at(-1).request.blocks, ['satellite'])
+})
+
+test('reconfirmation preserves ready results and never commits a draft radius', async t => {
+    const { requests, pending, state, stop } = setupRequests()
+    t.after(stop)
+    const place = externalPlace()
+    const token = value => ({ place, selection_id: place.selection_id, selection_token: value })
+    requests.acceptAuthorization(token('first'), false)
+    requests.start()
+    const response = responseFor({ ...pending[0].request, place: { kind: 'point', ...place.point } }, { poi: 'READY' })
+    pending[0].resolve({ ...response, analysis_version: 2, place })
+    await nextTurn()
+    const ready = state.blocks.poi.response
+    requests.radius.value = 800
+    requests.geocodingAuthorizationExpired.value = true
+    requests.loadBlock('poi')
+    assert.equal(requests.applyRadius(), false)
+    assert.equal(pending.length, 3)
+    assert.deepEqual(requests.acceptAuthorization(token('second'), true), { renewed: true, radiusChanged: false })
+    assert.deepEqual(pending.slice(3).map(p => p.request.blocks[0]), ['satellite', 'air'])
+    assert.ok(pending.slice(3).every(p => p.request.radius_m === 500 && p.request.place.selection_token === 'second'))
+    assert.equal(state.blocks.poi.response, ready)
+    assert.deepEqual(requests.acceptAuthorization(token('third'), false), { renewed: true, radiusChanged: true })
+    assert.deepEqual(pending.slice(5).map(p => p.request.blocks[0]), ['poi', 'air'])
+    assert.equal(requests.appliedRadius.value, 800)
+    requests.retireGeocodingSelection()
+    requests.loadBlock('poi')
+    assert.equal(pending.length, 7)
+})
+
+test('vegetation enabled after expiry waits for reconfirmation and respects a later opt-out', async t => {
+    const { requests, pending, stop } = setupRequests()
+    t.after(stop)
+    const place = externalPlace()
+    const token = value => ({ place, selection_id: place.selection_id, selection_token: value })
+    requests.setSatelliteEnabled(false)
+    requests.acceptAuthorization(token('first'), false)
+    requests.start()
+    for (const p of pending) {
+        const response = responseFor({ ...p.request, place: { kind: 'point', ...place.point } }, { poi: 'READY', air: 'READY' })
+        p.resolve({ ...response, analysis_version: 2, place })
+    }
+    await nextTurn()
+    requests.geocodingAuthorizationExpired.value = true
+    requests.setSatelliteEnabled(true)
+    assert.equal(pending.length, 2)
+    requests.setSatelliteEnabled(false)
+    requests.acceptAuthorization(token('second'), false)
+    assert.equal(pending.length, 2)
+    requests.geocodingAuthorizationExpired.value = true
+    requests.setSatelliteEnabled(true)
+    assert.equal(pending.length, 2)
+    requests.acceptAuthorization(token('third'), false)
+    assert.equal(pending.length, 3)
+    assert.deepEqual(pending[2].request.blocks, ['satellite'])
+    assert.equal(pending[2].request.place.selection_token, 'third')
+})
+
+test('primary and comparison radii share rounding and bounds without inventing a value for invalid input', () => {
+    const { normalizeAnalysisRadius } = loadModule(new URL('../../resources/js/place-analysis.ts', import.meta.url))
+    assert.deepEqual([199, 200, 500.4, 500.5, 1000, 1001, NaN, Infinity, -Infinity].map(normalizeAnalysisRadius),
+        [200, 200, 500, 501, 1000, 1000, null, null, null])
 })

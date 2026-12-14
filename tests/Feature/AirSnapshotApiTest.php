@@ -66,6 +66,11 @@ class AirSnapshotApiTest extends TestCase
             ->assertJsonPath('blocks.air.data.counts', ['selected' => 1, 'unlocated' => 2])
             ->assertJsonPath('blocks.air.data.freshness', 'UNKNOWN')
             ->assertJsonCount(3, 'blocks.air.data.stations')->json();
+        $narrow = $request;
+        $narrow['stations']['radius_m'] = 1000;
+        $this->postJson('/api/v1/place-analysis', $narrow)->assertOk()
+            ->assertJsonPath('station_selection.radius_m', 1000)
+            ->assertJsonPath('blocks.air.data.stations', $summary['blocks']['air']['data']['stations']);
         $raw = json_decode(File::get($input.'/raw/air-2026-week.json'), true, flags: JSON_THROW_ON_ERROR)['data'];
         $catalog = array_column(json_decode(File::get($input.'/raw/air-project9-api.json'), true, flags: JSON_THROW_ON_ERROR)['data']['sites'], null, 'id');
         $histories = [];

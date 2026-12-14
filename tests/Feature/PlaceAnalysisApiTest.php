@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\LimitPlaceAnalysisRequest;
 use App\Http\Requests\PlaceAnalysisRequest;
 use App\Services\Addresses\AddressProfileService;
 use App\Services\Addresses\AddressResolverService;
@@ -30,6 +31,51 @@ class PlaceAnalysisApiTest extends TestCase
     {
         parent::setUp();
         $this->mock(GeocodingScope::class, fn ($m) => $m->shouldReceive('covers')->andReturn(true));
+    }
+
+    public function test_analysis_subroutes_protect_rejections_before_controller_dispatch(): void
+    {
+        $nginx = file_get_contents(base_path('docker/nginx/nginx.conf'));
+        $this->assertSame(1, preg_match('~location \~ (\^/api/v1/place-analysis\S+)~', $nginx, $location));
+        $checked = [];
+        foreach ($this->app['router']->getRoutes() as $route) {
+            $path = '/'.$route->uri();
+            if ($path !== self::PATH && ! str_starts_with($path, self::PATH.'/')) {
+                continue;
+            }
+
+            $checked[] = $path;
+            $this->assertSame(['POST'], $route->methods(), $path);
+            $middleware = $route->gatherMiddleware();
+            $this->assertContains(LimitPlaceAnalysisRequest::class, $middleware, $path);
+            $this->assertNotEmpty(preg_grep('/^throttle:/', $middleware), $path);
+            $this->assertMatchesRegularExpression('~^\s*'.preg_quote($path, '~').'\s+place_analysis;~m', $nginx);
+            $this->assertMatchesRegularExpression('~'.$location[1].'~', $path);
+            foreach (['{' => 422, str_repeat('x', 8193) => 413] as $body => $status) {
+                $this->call('POST', $path, [], [], [], ['CONTENT_TYPE' => 'application/json'], $body)
+                    ->assertStatus($status)->assertHeader('Cache-Control', 'no-store, private')
+                    ->assertHeader('Referrer-Policy', 'no-referrer')
+                    ->assertJsonPath('code', $status === 422 ? 'INVALID_REQUEST' : 'REQUEST_TOO_LARGE');
+            }
+        }
+        $this->assertContains(self::PATH, $checked);
+        $this->postJson(self::PATH.'/comparison', [])->assertUnprocessable()
+            ->assertJsonPath('code', 'INVALID_REQUEST')->assertJsonMissingPath('errors');
+    }
+
+    public function test_buildings_and_comparison_never_report_exception_arguments(): void
+    {
+        $service = $this->mock(PlaceServiceArea::class);
+        $service->shouldReceive('requireCovered')->once()->andThrow(new RuntimeException('private-canary'));
+        $service->shouldReceive('compare')->once()->andThrow(new RuntimeException('private-canary'));
+        Log::shouldReceive('error')->twice()->with('Place analysis request failed.', ['exception_type' => RuntimeException::class]);
+
+        $zone = ['lon' => .12, 'lat' => .23, 'radius_m' => 500];
+        foreach (['buildings' => ['scope' => 'circle'] + $zone, 'comparison' => ['a' => $zone, 'b' => $zone]] as $route => $input) {
+            $this->postJson(self::PATH.'/'.$route, $input)->assertStatus(503)
+                ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer')
+                ->assertJsonPath('code', 'SERVICE_UNAVAILABLE')->assertDontSee('private-canary');
+        }
     }
 
     public function test_selection_validates_coordinates_and_distinguishes_outside_from_unavailable(): void
@@ -268,7 +314,8 @@ class PlaceAnalysisApiTest extends TestCase
     public function test_block_failure_is_independent_and_safe(): void
     {
         $this->area();
-        $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class)])
+        $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class),
+            app(\App\Services\Geocoding\GeocodingTokens::class), app(\App\Services\Analysis\SatelliteProvider::class), app(\App\Services\Air\AirProvider::class)])
             ->makePartial()->shouldAllowMockingProtectedMethods();
         $service->shouldReceive('calculateBlock')->once()->with('poi', Mockery::type('array'), 500)->andThrow(new RuntimeException('private-canary'));
         $this->app->instance(PlaceAnalysisService::class, $service);
@@ -281,7 +328,8 @@ class PlaceAnalysisApiTest extends TestCase
     public function test_satellite_error_does_not_claim_catalog_coverage_or_completeness(): void
     {
         $this->area();
-        $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class)])
+        $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class),
+            app(\App\Services\Geocoding\GeocodingTokens::class), app(\App\Services\Analysis\SatelliteProvider::class), app(\App\Services\Air\AirProvider::class)])
             ->makePartial()->shouldAllowMockingProtectedMethods();
         $service->shouldReceive('calculateBlock')->once()->with('satellite', Mockery::type('array'), 500)->andThrow(new RuntimeException('private-canary'));
         $this->app->instance(PlaceAnalysisService::class, $service);
@@ -299,5 +347,27 @@ class PlaceAnalysisApiTest extends TestCase
         }
         $this->postJson(self::PATH, self::POINT)->assertStatus(429)->assertHeader('Retry-After')
             ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('code', 'TOO_MANY_REQUESTS');
+    }
+
+    public function test_strict_scope_validation_and_private_diagnostics(): void
+    {
+        $circle = ['lon' => 93, 'lat' => 56, 'radius_m' => 500];
+        foreach (['extra' => 1, 'radius_m' => '500', 'lat' => '56', 'lon' => true] as $key => $value) {
+            $invalid = [$key => $value] + $circle;
+            $this->postJson(self::PATH.'/buildings', ['scope' => 'circle'] + $invalid)
+                ->assertUnprocessable()->assertJsonPath('code', 'BUILDINGS_INVALID_SCOPE');
+            $this->postJson(self::PATH.'/comparison', ['a' => $invalid, 'b' => $circle])->assertUnprocessable();
+        }
+        $this->postJson(self::PATH.'/comparison', ['a' => $circle, 'b' => $circle, 'c' => $circle])->assertUnprocessable();
+        $viewport = ['scope' => 'viewport', 'west' => 93, 'east' => 93.1, 'south' => 56, 'north' => 56.1];
+        $this->postJson(self::PATH.'/buildings', ['corners' => (object) array_fill(0, 4, [93, 56])] + $viewport)
+            ->assertUnprocessable()->assertJsonPath('code', 'BUILDINGS_INVALID_SCOPE');
+        $this->postJson(self::PATH.'/buildings', ['east' => 94] + $viewport)
+            ->assertUnprocessable()->assertJsonPath('code', 'BUILDINGS_VIEWPORT_TOO_WIDE');
+        $this->mock(\App\Services\Analysis\BuildingMap::class, fn ($m) => $m->shouldReceive('read')->once()
+            ->andThrow(new \PDOException('private-canary', 57014)));
+        Log::shouldReceive('error')->once()->with('Analysis operation failed.', ['operation' => 'buildings', 'category' => 'query_cancelled']);
+        $this->postJson(self::PATH.'/buildings', $viewport)->assertStatus(503)
+            ->assertJsonPath('code', 'BUILDINGS_TEMPORARILY_UNAVAILABLE')->assertDontSee('private-canary');
     }
 }

@@ -8,6 +8,7 @@ export function useAnalysisSheet() {
     const position = ref<SheetPosition>('collapsed')
     const dragHeight = ref<number | null>(null)
     let beforePicking: SheetPosition | null = null
+    let returnToFull = false
     let media: MediaQueryList | undefined
     let gesture: { id: number; y: number; height: number } | null = null
 
@@ -23,10 +24,12 @@ export function useAnalysisSheet() {
 
     function open() {
         beforePicking = null
+        returnToFull = false
         if (position.value === 'collapsed') position.value = 'half'
     }
 
     function beginPicking() {
+        returnToFull = false
         beforePicking ??= position.value
         position.value = 'collapsed'
     }
@@ -37,18 +40,35 @@ export function useAnalysisSheet() {
     }
 
     function step(change: number) {
+        returnToFull = false
         position.value = positions[Math.min(2, Math.max(0, positions.indexOf(position.value) + change))]!
     }
 
     function cycle() {
+        if (position.value === 'full') {
+            showMap()
+            return
+        }
+        if (position.value === 'collapsed' && returnToFull) {
+            returnToFull = false
+            position.value = 'full'
+            return
+        }
         position.value = positions[(positions.indexOf(position.value) + 1) % positions.length]!
+    }
+
+    function showMap() {
+        returnToFull = position.value === 'full'
+        position.value = 'collapsed'
     }
 
     function keydown(event: KeyboardEvent) {
         if (event.key === 'ArrowUp') step(1)
         else if (event.key === 'ArrowDown') step(-1)
-        else if (event.key === 'Home' || event.key === 'Escape') position.value = 'collapsed'
-        else if (event.key === 'End') position.value = 'full'
+        else if (event.key === 'Home' || event.key === 'Escape' || event.key === 'End') {
+            returnToFull = false
+            position.value = event.key === 'End' ? 'full' : 'collapsed'
+        }
         else return
         event.preventDefault()
     }
@@ -78,5 +98,5 @@ export function useAnalysisSheet() {
         }
     }
 
-    return { mobile, position, dragHeight, open, beginPicking, endPicking, cycle, keydown, pointerDown, pointerMove, pointerEnd }
+    return { mobile, position, dragHeight, open, beginPicking, endPicking, cycle, showMap, keydown, pointerDown, pointerMove, pointerEnd }
 }

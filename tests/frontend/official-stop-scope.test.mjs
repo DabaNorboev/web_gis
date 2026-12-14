@@ -41,21 +41,52 @@ test('UI hides only excluded records; unknown records still warn and found count
     const airNearestReading = loadComponent(new URL('../../resources/js/components/place-analysis/AirNearestReading.vue', import.meta.url), {
         '@/utils/airObservation': airObservation,
     })
-    const component = loadComponent(new URL('../../resources/js/components/place-analysis/PlaceAnalysisResults.vue', import.meta.url), {
-        './AirNearestReading.vue': airNearestReading, '@lucide/vue': icons, '@/utils/satellite': satellite, '@/utils/airObservation': airObservation, '@/place-analysis': placeAnalysis,
+    const components = new URL('../../resources/js/components/', import.meta.url)
+    const categoryIcons = loadModule(new URL('place-analysis/categoryIcons.ts', components), { '@lucide/vue': icons })
+    const checkbox = loadComponent(new URL('place-analysis/PoiCategoryCheckbox.vue', components), {
+        '@/place-analysis': placeAnalysis, './categoryIcons': categoryIcons,
     })
-    async function render(excluded) {
+    const settings = loadComponent(new URL('place-analysis/PoiCategorySettings.vue', components), {
+        '@lucide/vue': icons, '@/place-analysis': placeAnalysis, './PoiCategoryCheckbox.vue': checkbox,
+        '@/components/ui/UiIconButton.vue': loadComponent(new URL('ui/UiIconButton.vue', components)),
+    })
+    const component = loadComponent(new URL('../../resources/js/components/place-analysis/PlaceAnalysisResults.vue', import.meta.url), {
+        './PoiResultList.vue': loadComponent(new URL('place-analysis/PoiResultList.vue', components), {
+            './categoryIcons': categoryIcons, '@/place-analysis': placeAnalysis,
+        }),
+        './PoiSources.vue': loadComponent(new URL('place-analysis/PoiSources.vue', components), {
+            '@lucide/vue': icons, '@/place-analysis': placeAnalysis, '@/utils/satellite': satellite,
+        }),
+        './SatelliteRecalculation.vue': loadComponent(new URL('place-analysis/SatelliteRecalculation.vue', components)),
+        './SatelliteObservation.vue': loadComponent(new URL('place-analysis/SatelliteObservation.vue', components), {
+            '@lucide/vue': icons, '@/utils/satellite': satellite,
+        }),
+        './PoiCategorySettings.vue': settings, '@/components/place-analysis/categoryIcons': categoryIcons,
+        './AnalysisOverview.vue': loadComponent(new URL('place-analysis/AnalysisOverview.vue', components), {
+            './AirNearestReading.vue': airNearestReading, './categoryIcons': categoryIcons,
+            '@lucide/vue': icons, '@/place-analysis': placeAnalysis,
+        }),
+        '@lucide/vue': icons, '@/utils/satellite': satellite, '@/utils/airObservation': airObservation, '@/place-analysis': placeAnalysis,
+    })
+    async function render(excluded, tab = 'objects', count = 7) {
         const response = fixture(excluded)
+        response.blocks.poi.data.official_stop_summary.found_count = count
         const blocks = Object.fromEntries(['poi', 'satellite', 'air'].map(key => [key, { phase: key === 'poi' ? 'ready' : 'unavailable', response, error: null }]))
         return renderToString(h(component, {
-            canLoad: true, canLoadSatellite: true, tab: 'objects', blocks, selectedPoi: null, highlightedPoi: null,
-            items: response.blocks.poi.data.items, mappedPois: response.blocks.poi.data.items, inViewPoiIds: null, category: 'official_stop',
+            canLoad: true, canLoadSatellite: true, tab, blocks, cancelledBlocks: [], failedCategories: [],
+            poiList: { selectedPoi: null, highlightedPoi: null, items: response.blocks.poi.data.items,
+                mappedPois: response.blocks.poi.data.items, inViewPoiIds: null }, category: 'official_stop',
             vegetationEnabled: false, satelliteStaleRadius: null, satelliteNeedsRadius: false,
             enabledCategories: ['official_stop'], availableCategories: ['official_stop'],
-            date: '', satelliteMode: 'ndvi', satelliteScope: 'circle', appliedRadius: input.radius_m,
-            satelliteCatalog: null, selectedStation: null, airHourRows: null, offscreenAirHour: null, defaultAirHour: null,
+            appliedRadius: input.radius_m,
+            satelliteCatalog: null,
         }))
     }
+    const overview = await render(2, 'overview')
+    assert.match(overview, /class="pa-poi-ring"[^>]*>\s*<span>7<\/span>/)
+    assert.match(overview, /id="pa-load-poi"/)
+    assert.match(await render(2, 'overview', 0), /class="pa-poi-ring"[^>]*>\s*<span>0<\/span>/)
+    assert.match(await render(2, 'overview', null), /class="pa-poi-ring"[^>]*>\s*<span>—<\/span>/)
     const excluded = await render(2)
     assert.ok(excluded.includes('Остановки · 7 в круге'))
     assert.ok(!excluded.includes('pa-stop-unlocated'))

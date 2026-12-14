@@ -1,13 +1,18 @@
-import { categoryMeta, categoryOrder } from '@/place-analysis'
+import { categoryOrder, type PoiCategory } from '@/place-analysis'
 import { airHourLabel, airReadingLabel } from '@/utils/airObservation'
 import { formatCircleFraction, formatMeanNdvi, formatObservationDate, satelliteReasonLabel } from '@/utils/satellite'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
 import type { AnalysisBlockKey, AnalysisStation } from '@/types/placeAnalysis'
 
+const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
+export function comparisonDistanceLabel(metres: number) {
+    return metres < 1 && metres > 0 ? '< 1\u00a0м' : metres < 1000 ? `${Math.round(metres)}\u00a0м` : `${distanceFormat.format(metres / 1000)}\u00a0км`
+}
+
 export interface PlaceComparisonSummary {
-    poi: { text: string; categories: { label: string; value: string }[]; condition: string | null; version: string | null }
-    satellite: { text: string; date: string | null; coverage: string | null; version: string | null }
-    air: { text: string; station: string | null; hour: string | null; version: string | null }
+    poi: { hasErrors: boolean; reasons: Partial<Record<PoiCategory, string>>; loading: boolean; text: string; counts: Partial<Record<PoiCategory, number | null>>; condition: string | null; version: string | null }
+    satellite: { loading: boolean; text: string; value: number | null; date: string | null; dateMissing: boolean; coverage: string | null; version: string | null }
+    air: { loading: boolean; text: string; value: number | null; stationId: string | null; station: string | null; distance: number | null; hour: string | null; version: string | null }
 }
 function phaseText(state: AnalysisBlockState): string | null {
     if (state.phase === 'loading') return 'Загрузка…'
@@ -20,55 +25,63 @@ function phaseText(state: AnalysisBlockState): string | null {
     return state.phase === 'idle' ? 'Данные ещё не загружены' : null
 }
 export function placeComparisonSummary(
-    blocks: Record<AnalysisBlockKey, AnalysisBlockState>, radius: number, station: AnalysisStation | null,
+    blocks: Record<AnalysisBlockKey, AnalysisBlockState>, radius: number,
 ): PlaceComparisonSummary {
     const poi = blocks.poi.response?.blocks.poi
-    const poiData = blocks.poi.phase === 'ready' && blocks.poi.response?.radius_m === radius && poi?.status === 'READY' ? poi.data : null
+    const poiData = blocks.poi.response?.radius_m === radius && poi?.status === 'READY' ? poi.data : null
+    const reasons: Partial<Record<PoiCategory, string>> = {}
+    let hasErrors = false
+    for (const key of categoryOrder) {
+        if (poiData?.counts_by_category[key] !== null) continue
+        const status = poi?.availability_by_category?.[key]?.status
+        if (status === 'ERROR') {
+            hasErrors = true
+            reasons[key] = 'Ошибка расчёта'
+        } else if (status === 'UNAVAILABLE') reasons[key] = 'Набор недоступен'
+        else if (poi?.completeness?.by_category?.[key]?.status === 'PARTIAL') reasons[key] = 'Неполные данные'
+        else reasons[key] = 'Нет полного покрытия'
+    }
     const sat = blocks.satellite.response?.blocks.satellite
     const satData = blocks.satellite.phase === 'ready' && blocks.satellite.response?.radius_m === radius && sat?.status === 'READY' ? sat.data : null
     const selected = satData?.selected
     const air = blocks.air.response?.blocks.air
     const airData = blocks.air.phase === 'ready' && air?.status === 'READY' ? air.data : null
+    const station = airData?.stations.reduce<AnalysisStation | null>((nearest, item) =>
+        item.distance_m !== null && item.distance_m < (nearest?.distance_m ?? Infinity) ? item : nearest, null)
     const coverage = poi?.coverage?.status
-    const completeness = poi?.completeness?.status
     const versions = poiData?.dataset_by_category
+    const ndvi = selected?.status === 'READY' ? selected.mean_ndvi : null
     return {
         poi: {
-            text: phaseText(blocks.poi) ?? (poiData?.count == null ? 'Общее число неизвестно' : `Всего: ${poiData.count}`),
-            categories: poiData ? categoryOrder.filter(key => key in poiData.counts_by_category).map(key => ({
-                label: categoryMeta[key].label,
-                value: poiData.counts_by_category[key]?.toString() ?? 'Нет данных',
-            })) : [],
+            loading: blocks.poi.phase === 'loading',
+            hasErrors, reasons,
+            text: phaseText(blocks.poi) ?? (hasErrors ? 'Сбой части категорий' : ''),
+            counts: poiData?.counts_by_category ?? {},
             condition: !poiData ? null : coverage === 'PARTIAL' ? 'Частичное покрытие'
-                : coverage !== 'COVERED' ? 'Покрытие не подтверждено'
-                : completeness !== 'COMPLETE' ? 'Полнота объектов не подтверждена' : 'Покрытие подтверждено',
+                : coverage !== 'COVERED' ? 'Покрытие не подтверждено' : null,
             version: versions ? JSON.stringify(categoryOrder.map(key => versions[key] ?? null)) : null,
         },
         satellite: {
+            loading: blocks.satellite.phase === 'loading',
+            value: ndvi,
             text: phaseText(blocks.satellite) ?? (!selected ? 'Пересчитайте для текущего радиуса'
                 : selected.status === 'READY' && selected.mean_ndvi !== null ? formatMeanNdvi(selected.mean_ndvi)
                 : satelliteReasonLabel(selected.reason ?? selected.mean_ndvi_reason)),
             date: selected?.date ? formatObservationDate(selected.date) : null,
+            dateMissing: selected?.reason === 'DATE_NOT_SELECTED',
             coverage: selected?.coverage ? formatCircleFraction(selected.coverage.usable_fraction) + ' пригодно' : null,
             version: satData && selected?.release_id ? `${selected.release_id}:${satData.method_version}:${satData.mask_version}` : null,
         },
         air: {
-            text: phaseText(blocks.air) ?? (!station ? 'Нет выбранной станции'
-                : !station.latest ? 'Нет наблюдения' : station.latest.value === null ? airReadingLabel(station.latest)
-                : `${airReadingLabel(station.latest)} мкг/м³`),
+            loading: blocks.air.phase === 'loading',
+            value: airData ? station?.latest?.value ?? null : null,
+            text: phaseText(blocks.air) ?? (!station ? airData?.stations.length ? 'Расстояния до станций неизвестны' : 'Станции не найдены в справочнике'
+                : !station.latest ? 'Нет наблюдения' : airReadingLabel(station.latest)),
+            stationId: station?.id ?? null,
             station: airData ? station?.name ?? null : null,
+            distance: airData ? station?.distance_m ?? null : null,
             hour: airData && station?.latest ? airHourLabel(station.latest.observed_at_raw) : null,
             version: airData?.snapshot_version ?? null,
         },
     }
-}
-export function placeComparisonDifferences(a: PlaceComparisonSummary, b: PlaceComparisonSummary, radiusA: number, radiusB: number) {
-    return [
-        radiusA !== radiusB && 'Радиусы различаются.',
-        a.poi.version && b.poi.version && a.poi.version !== b.poi.version && 'Выпуски объектов различаются.',
-        a.satellite.date && b.satellite.date && a.satellite.date !== b.satellite.date && 'Даты снимков различаются.',
-        a.satellite.version && b.satellite.version && a.satellite.version !== b.satellite.version && 'Выпуски или методы NDVI различаются.',
-        a.air.version && b.air.version && a.air.version !== b.air.version && 'Архивы станций различаются.',
-        a.air.hour && b.air.hour && a.air.hour !== b.air.hour && 'Часы наблюдения различаются.',
-    ].filter((line): line is string => typeof line === 'string' && line.length > 0)
 }

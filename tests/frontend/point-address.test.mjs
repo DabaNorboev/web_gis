@@ -2,8 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as vue from 'vue'
-import { renderToString } from 'vue/server-renderer'
-import { evaluateModule, loadComponent } from './support/vue-component.mjs'
+import { evaluateModule } from './support/vue-component.mjs'
 
 const source = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const response = (match, ids = ['osm:way:1']) => ({ data: { match, requires_choice: ids.length > 1, candidates: ids.map(id => ({ id, label: 'Тестовая, 10', object_type: 'building', geometry_type: 'POLYGON', distance_m: match === 'CONTAINING' ? 0 : 25 })) }, meta: { source: 'OpenStreetMap', dataset_import_id: 3, observed_at: null, source_updated_at: null, quality: { availability: 'AVAILABLE', freshness: 'UNKNOWN', reason: 'Ограничения' }, coverage: { status: 'UNKNOWN', reason: 'Покрытие неизвестно' } } })

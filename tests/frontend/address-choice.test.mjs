@@ -1,8 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadModule, loadComponent } from './support/vue-component.mjs'
-import { ref } from 'vue'
-import * as vue from 'vue'
+import { loadModule } from './support/vue-component.mjs'
 
 const { useAddressChoice } = loadModule(new URL('../../resources/js/composables/useAddressChoice.ts', import.meta.url))
 const { addressFeatures, addressBounds } = loadModule(new URL('../../resources/js/utils/addressMap.ts', import.meta.url))

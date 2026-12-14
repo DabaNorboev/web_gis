@@ -1,18 +1,8 @@
+import { loadImagery, type Imagery } from '@/api/imagery'
 import { ref, shallowRef } from 'vue'
 import type { Map as MapLibreMap, MapSourceDataEvent } from 'maplibre-gl'
 
 const imageryBasemapLayer = 'pa-imagery-basemap'
-
-const googleSatelliteTiles = 'https://mt1.google.com/vt/lyrs=s&hl=ru&x={x}&y={y}&z={z}'
-const googleTiles = '/api/v1/basemap/imagery/{z}/{x}/{y}?style=satellite'
-
-type Imagery = {
-    provider: 'google_direct' | 'google'
-    attribution: string
-    maxZoom: number
-    tileSize: number
-    tiles: string
-}
 
 function viewport(instance: MapLibreMap) {
     const bounds = instance.getBounds()
@@ -26,31 +16,6 @@ function viewport(instance: MapLibreMap) {
         south: clampLat(bounds.getSouth()),
         zoom: Math.max(0, Math.min(22, Math.floor(instance.getZoom()))),
     }
-}
-
-async function loadImagery(instance: MapLibreMap, signal: AbortSignal): Promise<Imagery> {
-    const result = await fetch('/api/v1/basemap/imagery/viewport', {
-        method: 'POST', signal, cache: 'no-store',
-        headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(viewport(instance)),
-    })
-    if (!result.ok) throw new Error('Imagery metadata unavailable')
-    const data = await result.json()
-    if (data?.provider === 'google_direct') {
-        return {
-            provider: 'google_direct', tiles: googleSatelliteTiles, maxZoom: 21, tileSize: 256,
-            attribution: '© Google',
-        }
-    }
-    if (data?.provider === 'google' && typeof data.attribution === 'string' && data.attribution.trim()
-        && Number.isInteger(data.max_zoom) && data.max_zoom >= 0 && data.max_zoom <= 22
-        && [256, 512].includes(data.tile_size)) {
-        return {
-            provider: 'google', tiles: googleTiles, maxZoom: data.max_zoom,
-            tileSize: data.tile_size, attribution: data.attribution,
-        }
-    }
-    throw new Error('Invalid imagery metadata')
 }
 
 export function useImageryBasemap(options: {
@@ -121,7 +86,7 @@ export function useImageryBasemap(options: {
         const controller = new AbortController()
         currentRequest = controller
         try {
-            const next = await loadImagery(instance, AbortSignal.any([controller.signal, AbortSignal.timeout(11_000)]))
+            const next = await loadImagery(viewport(instance), AbortSignal.any([controller.signal, AbortSignal.timeout(11_000)]))
             if (currentRequest !== controller) return
             const previous = imagery.value
             imagery.value = next

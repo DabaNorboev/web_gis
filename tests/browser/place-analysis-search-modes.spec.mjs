@@ -1,4 +1,4 @@
-import { enableVegetation, openMapLayers } from './support/map-controls.mjs'
+import { enablePlaceComparison, enableVegetation, openMapLayers } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { fixtures, point, preview, switchAddressMode } from './support/geocoding.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -79,10 +79,8 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     await expect(mode(page)).toHaveAttribute('title', 'Режим поиска · локальный')
     await openMapLayers(page)
     const categories = page.getByRole('button', { name: 'Категории объектов на карте' })
-    await expect(categories).toHaveAttribute('aria-expanded', 'true')
-    await categories.press('Enter')
-    await expect(page.locator('#pa-map-categories')).toBeHidden()
-    await categories.press('Escape')
+    await expect(categories).toHaveCount(0)
+    await page.getByRole('button', { name: 'Слои карты', exact: true }).click()
     await input(page).fill('Тестовая улица, 1')
     const marker = addressMarker(page, places.a.id)
     await expect(marker).toHaveText('')
@@ -92,6 +90,11 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     expect(f.requests).toHaveLength(0)
     await page.getByRole('button', { name: 'Тестовая улица, 1', exact: true }).click()
     await expect(ready(page)).toHaveText('Готово')
+    await openMapLayers(page)
+    await expect(categories).toHaveAttribute('aria-expanded', 'true')
+    await categories.press('Enter')
+    await expect(page.locator('#pa-map-categories')).toBeHidden()
+    await categories.press('Escape')
     expect(f.resolutions).toEqual([places.a.id]); expect(f.requests).toHaveLength(3)
     expect(f.requests.every(r => r.analysis_version === undefined && r.place.address_id === places.a.id && !r.place.selection_token)).toBe(true)
     await switchAddressMode(page); await expect(input(page)).toHaveValue('Тестовая улица, 1')
@@ -190,7 +193,7 @@ for (const external of [false, true]) {
             await expect.poll(() => !!sourcePoint).toBe(true)
             await switchAddressMode(page); await expect(card).toBeVisible()
             const pointAction = card.getByRole('button', { name: 'Использовать точку', exact: true })
-            const addressAction = card.getByRole('button', { name: 'Использовать адрес', exact: true })
+            const addressAction = card.getByRole('button', { name: 'Анализировать по адресу', exact: true })
             await expect(card.getByRole('button', { name: 'Отмена', exact: true })).toBeVisible()
             if (['address', 'ambiguous'].includes(action)) {
                 await expect(card.locator('.pa-point-actions button')).toHaveCount(2)
@@ -199,6 +202,7 @@ for (const external of [false, true]) {
                     await card.getByRole('combobox', { name: 'Ближайший адрес' }).selectOption(places.b.id)
                 }
                 await expect(addressAction).toBeEnabled()
+                await expect(addressAction).toHaveAccessibleDescription('Центр анализа переместится на этот адрес.')
                 const box = await card.boundingBox()
                 for (const button of [pointAction, addressAction]) {
                     const area = await button.boundingBox()
@@ -212,6 +216,15 @@ for (const external of [false, true]) {
                 await expect(ready(page)).toHaveText('Готово')
                 expect(f.resolutions).toEqual([action === 'ambiguous' ? places.b.id : places.a.id])
                 expect(f.requests.every(r => r.place.address_id === f.resolutions[0] && !r.analysis_version)).toBe(true)
+                const { lon, lat } = resolved(f.resolutions[0]).address.object
+                await expect.poll(() => page.locator('.pa-map-pin').evaluate((pin, point) => {
+                    const map = window.__smokeMapIn('.pa-map')
+                    const projected = map.project(point)
+                    const canvas = map.getCanvas().getBoundingClientRect()
+                    const marker = pin.getBoundingClientRect()
+                    return Math.hypot(marker.left + marker.width / 2 - canvas.left - projected.x,
+                        marker.top + marker.height / 2 - canvas.top - projected.y)
+                }, [lon, lat])).toBeLessThan(2)
             } else {
                 if (action === 'error') await expect(card).toContainText('Адрес-ориентир недоступен')
                 if (action === 'empty' || action === 'error') {
@@ -224,7 +237,7 @@ for (const external of [false, true]) {
                 if (action === 'point') {
                     await page.locator('header .pa-search-point').click()
                     const actions = page.getByRole('region', { name: 'Анализируемое место' })
-                    const addressButton = actions.getByRole('button', { name: 'Использовать адрес', exact: true })
+                    const addressButton = actions.getByRole('button', { name: 'Анализировать по адресу', exact: true })
                     const addressLabel = actions.getByText('Рядом:', { exact: true })
                     await expect(addressButton).toBeVisible()
                     await expect(addressButton).toBeInViewport()
@@ -346,6 +359,7 @@ for (const [availability, message] of Object.entries(emptySearchMessages)) {
 }
 
 test('local keyboard selects a concrete object with a complete compact address', async ({ page }) => {
+    await enablePlaceComparison(page)
     const viewport = page.viewportSize()
     if (viewport.width <= 390) await page.setViewportSize({ width: viewport.width, height: viewport.width === 320 ? 568 : 640 })
     const f = await local(page)
@@ -382,6 +396,19 @@ test('local keyboard selects a concrete object with a complete compact address',
     await input(page).press('Enter')
     await expect(ready(page)).toHaveText('Готово')
     await expect(page.locator('header .pa-search-point')).toHaveText(shortLabel)
+    if (viewport.width <= 820) {
+        const title = page.getByRole('heading', { name: shortLabel, exact: true })
+        const text = title.locator('span')
+        await expect(text).toHaveText(shortLabel)
+        const compare = page.getByRole('button', { name: 'Сравнить с другим местом', exact: true })
+        await expect(compare).toBeVisible()
+        const [headingBox, compareBox] = await Promise.all([title.boundingBox(), compare.boundingBox()])
+        expect(compareBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height)
+        expect(await text.evaluate(element => ({
+            whiteSpace: getComputedStyle(element).whiteSpace,
+            fits: element.scrollWidth <= element.clientWidth,
+        }))).toEqual({ whiteSpace: 'normal', fits: true })
+    }
     await expect(page.getByText(rawLabel, { exact: true })).toHaveCount(0)
     expect(f.resolutions).toEqual(['osm:way:502'])
     expect(f.requests.every(r => r.place.address_id === 'osm:way:502')).toBe(true)

@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Границы Vue-компонентов"
+  short_description: "Разделяет страницу, карту, состояние и API"

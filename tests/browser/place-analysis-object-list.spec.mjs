@@ -1,4 +1,4 @@
-import { openMapLayers } from './support/map-controls.mjs'
+import { openMapLayers, showAnalysisSheet } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -11,9 +11,13 @@ test('all categories, icons, numbered summaries and linked map selection', async
         const result = responseFor(route.request().postDataJSON(), { poi: 'READY' })
         if (result.blocks.poi) {
             const data = result.blocks.poi.data, original = data.items[0]
+            const spread = (lat) => ({
+                point: { lon: original.point.lon, lat },
+                geometry: { type: 'Point', coordinates: [original.point.lon, lat] },
+            })
             data.items = [
-                { ...original, id: 'osm:node:101', category: 'grocery', name: null, address: 'улица Тестовая, 3', distance_m: 163.3972705 },
-                { ...original, id: 'osm:node:102', name: 'Аптека', address: null, distance_m: 197.6636655 },
+                { ...original, ...spread(original.point.lat + .002), id: 'osm:node:101', category: 'grocery', name: null, address: 'улица Тестовая, 3', distance_m: 163.3972705 },
+                { ...original, ...spread(original.point.lat - .002), id: 'osm:node:102', name: 'Аптека', address: null, distance_m: 197.6636655 },
             ]
             data.items.push({ ...original, id: 'official-stop:3', category: 'official_stop', name: 'Остановка', distance_m: 240 })
             data.official_stop_summary = { found_count: 7, source_without_coordinates: 2 }
@@ -45,6 +49,17 @@ test('all categories, icons, numbered summaries and linked map selection', async
     await expect(rows.nth(0).locator('button small')).toHaveText('163 м по прямой · улица Тестовая, 3')
     await expect(rows.nth(1).locator('button small')).toHaveText('198 м по прямой')
     await expect(page.locator('.pa-map-marker')).toHaveCount(3)
+    const redundantWrites = await page.evaluate(() => {
+        const map = window.__smokeMapIn('.pa-map')
+        const markers = document.querySelectorAll('.pa-map-marker')
+        const observer = new MutationObserver(() => {})
+        for (const marker of markers) observer.observe(marker, { attributeFilter: ['tabindex', 'hidden'] })
+        for (let i = 0; i < 10; i++) map.fire('moveend')
+        const count = observer.takeRecords().length
+        observer.disconnect()
+        return count
+    })
+    expect(redundantWrites).toBe(0)
     const groceryMarker = page.locator('.pa-map-marker[data-poi-id="osm:node:101"]')
     const pharmacyMarker = page.locator('.pa-map-marker[data-poi-id="osm:node:102"]')
     await expect(rows.nth(0).getByText('Продуктовый магазин', { exact: true })).toBeVisible()
@@ -53,14 +68,13 @@ test('all categories, icons, numbered summaries and linked map selection', async
     await expect(pharmacyMarker.locator('.pa-map-marker__number')).toHaveText('2')
     await rows.nth(0).getByRole('button').hover()
     await expect(groceryMarker).toHaveClass(/is-highlighted/)
-    // Both fixtures share the same anchor. Dispatch pointerenter to the intended
-    // marker to exercise its own link without depending on the z-order.
     await pharmacyMarker.dispatchEvent('pointerenter')
     await expect(rows.nth(1).getByRole('button')).toHaveClass(/is-highlighted/)
     await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.97, 56.05], zoom: 16 }))
     await expect(page.getByText('За пределами видимой карты · 3', { exact: false })).toBeVisible()
     await rows.nth(0).getByRole('button').click()
-    await expect(page.getByText('За пределами видимой карты', { exact: false })).toHaveCount(0)
+    await expect(page.getByText('За пределами видимой карты · 3', { exact: false })).toHaveCount(0)
+    await expect(groceryMarker).toHaveAttribute('tabindex', '0')
     await expect(rows.nth(0).locator('button')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.pa-object-details')).toHaveCount(0)
     await expect(page.locator('.pa-map-marker[data-poi-id="osm:node:101"]')).toHaveAttribute('aria-pressed', 'true')
@@ -81,10 +95,10 @@ test('all categories, icons, numbered summaries and linked map selection', async
     const pharmacy = categories.getByRole('checkbox', { name: 'Аптеки', exact: true })
     const grocery = categories.getByRole('checkbox', { name: 'Продукты', exact: true })
     const stops = categories.getByRole('checkbox', { name: /Остановки/ })
-    const parks = categories.getByRole('checkbox', { name: /Парки/ })
+    const parks = categories.getByRole('checkbox', { name: /Досуг/ })
     await expect(settings).toBeFocused()
     await page.keyboard.press('Tab')
-    await expect(grocery).toBeFocused()
+    await expect(stops).toBeFocused()
     await expect(categories.getByRole('checkbox', { checked: true })).toHaveCount(4)
     await page.locator('.pa-map-marker[data-poi-id="osm:node:102"]').evaluate(el => el.click())
     await pharmacy.uncheck()
@@ -105,7 +119,7 @@ test('all categories, icons, numbered summaries and linked map selection', async
     await mapGrocery.uncheck()
     await expect(master).toHaveJSProperty('indeterminate', true)
     await expect(page.locator('.pa-map-marker')).toHaveCount(1)
-    await expect(page.locator('.pa-card__counts')).toContainText('Аптеки')
+    await expect(page.locator('.pa-card__counts dt')).toHaveText(['Остановки', 'Продукты'])
     await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
     await expect(rows).toHaveCount(2)
     await expect(page.getByText('Скрыто на карте в меню «Слои карты» · 1')).toBeVisible()
@@ -131,7 +145,100 @@ test('all categories, icons, numbered summaries and linked map selection', async
     expect(calls).toBe(2) // Filtering and selecting never reload blocks.
 })
 
-test('schools and kindergartens appear in overview, list and map with independent filters', async ({ page }) => {
+test('dense map groups let users scroll, choose an object and split groups by zooming', async ({ page }) => {
+    let point
+    await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
+    await page.route('**/api/v1/place-analysis', route => {
+        const result = responseFor(route.request().postDataJSON(), { poi: 'READY' })
+        if (result.blocks.poi) {
+            const { data } = result.blocks.poi
+            const example = data.items[0]
+            point = example.point
+            data.items = Array.from({ length: 60 }, (_, index) => {
+                const lon = example.point.lon + (index < 30 ? 0 : .00024)
+                return {
+                    ...example, id: `osm:node:${200 + index}`, name: `Аптека №${index + 1}`,
+                    point: { lon, lat: example.point.lat }, geometry: { type: 'Point', coordinates: [lon, example.point.lat] },
+                }
+            })
+            data.count = data.counts_by_category.pharmacy = data.items.length
+        }
+        return route.fulfill({ json: result })
+    })
+    await page.goto('/analysis')
+    await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
+    await page.keyboard.press('Enter')
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
+    await showAnalysisSheet(page, 'collapsed')
+    const group = page.getByRole('button', { name: 'Аптеки в группе: 60', exact: true })
+    await expect(group).toBeVisible()
+    await expect(page.locator('.pa-map-marker:visible')).toHaveCount(0)
+    await group.press('Enter')
+    const list = page.getByRole('region', { name: 'Объекты в группе', exact: true })
+    await expect(list.getByRole('heading')).toBeFocused()
+    await expect(list.locator('li')).toHaveCount(60)
+    await expect.poll(() => list.locator('ul').evaluate(el => el.clientHeight > 0 && el.scrollHeight > el.clientHeight)).toBe(true)
+    await list.getByRole('heading').press('Escape')
+    await expect(group).toBeFocused()
+    await group.click()
+    const last = list.getByRole('button', { name: /Аптека №60/ })
+    await last.scrollIntoViewIfNeeded()
+    await last.click()
+    await expect(list).toHaveCount(0)
+    await expect(page.locator('.pa-objects [data-poi-id="osm:node:259"] > button')).toHaveAttribute('aria-pressed', 'true')
+
+    await showAnalysisSheet(page, 'collapsed')
+    await page.evaluate(({ lon, lat }) => window.__smokeMapIn('.pa-map').jumpTo({ center: [lon + .00012, lat], zoom: 18 }), point)
+    await expect(group).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Аптеки в группе: 30', exact: true })).toHaveCount(2)
+})
+
+test('coincident groups keep their category and stay in the analysis area when zoomed out', async ({ page }) => {
+    await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
+    await page.route('**/api/v1/place-analysis', route => {
+        const result = responseFor(route.request().postDataJSON(), { poi: 'READY' })
+        const data = result.blocks.poi?.data
+        if (data) {
+            const anchor = result.place.point
+            data.items = ['pharmacy', 'grocery', 'pharmacy', 'grocery'].map((category, index) => ({
+                ...data.items[0], category, id: `osm:node:${300 + index}`, point: anchor,
+                geometry: { type: 'Point', coordinates: [anchor.lon, anchor.lat] },
+            }))
+            data.count = data.items.length
+            data.counts_by_category = { ...data.counts_by_category, pharmacy: 2, grocery: 2 }
+        }
+        return route.fulfill({ json: result })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
+    await page.locator('.pa-map').press('Enter')
+    await page.getByRole('button', { name: 'Использовать точку', exact: true }).press('Enter')
+    await showAnalysisSheet(page, 'collapsed')
+    const groups = page.locator('.pa-map-poi-group')
+    await expect(groups).toHaveCount(2)
+    await expect(groups.filter({ hasText: '2' })).toHaveCount(2)
+    await expect(groups.filter({ visible: true })).toHaveCount(2)
+    await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ zoom: 11 }))
+    const visualCenters = () => groups.evaluateAll(nodes => {
+        const map = window.__smokeMapIn('.pa-map')
+        const ring = map.getSource('pa-radius').serialize().data.geometry.coordinates[0].map(point => map.project(point))
+        const mapRect = map.getContainer().getBoundingClientRect()
+        return nodes.map(node => {
+            const rect = node.getBoundingClientRect()
+            const x = rect.left + rect.width / 2 - mapRect.left
+            return x >= Math.min(...ring.map(point => point.x)) && x <= Math.max(...ring.map(point => point.x))
+        })
+    })
+    await expect.poll(visualCenters).toEqual([true, true])
+    for (const category of ['pharmacy', 'grocery']) {
+        await groups.and(page.locator(`[data-poi-group-category="${category}"]`)).press('Enter')
+        const list = page.getByRole('region', { name: 'Объекты в группе', exact: true })
+        await expect(list.locator('li')).toHaveCount(2)
+        await list.getByRole('heading').press('Escape')
+    }
+})
+
+test('the category catalog synchronizes the overview ring, list and map', async ({ page }) => {
     await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
     await page.route('**/api/v1/place-analysis', route => {
         const result = responseFor(route.request().postDataJSON(), { poi: 'READY' })
@@ -152,24 +259,41 @@ test('schools and kindergartens appear in overview, list and map with independen
         }
         return route.fulfill({ json: result })
     })
+    const choosePoint = async () => {
+        await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
+        await page.keyboard.press('Enter')
+        await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
+    }
     await page.goto('/')
-    await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
-    await page.keyboard.press('Enter')
-    await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
+    await choosePoint()
     const overview = page.locator('.pa-card__counts')
-    await expect(overview.getByText('Школы', { exact: true })).toBeVisible()
-    await expect(overview.getByText('Детские сады', { exact: true })).toBeVisible()
+    const ring = page.locator('.pa-poi-ring')
+    await expect(overview.locator('dt')).toHaveText(['Остановки', 'Продукты', 'Аптеки', 'Досуг'])
+    await expect(page.getByText('Категории выключены.', { exact: false })).toHaveCount(0)
+    const initialTotal = Number(await ring.textContent())
     const school = page.locator('.pa-map-marker--school')
     const kindergarten = page.locator('.pa-map-marker--kindergarten')
+    await expect(school).toHaveCount(0)
+    await expect(kindergarten).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
+    await page.getByRole('button', { name: 'Настроить категории', exact: true }).press('Enter')
+    const catalog = page.getByRole('group', { name: 'Показывать категории POI' })
+    await expect(catalog.getByRole('checkbox')).toHaveCount(15)
+    await expect(catalog.getByRole('checkbox', { name: 'Поликлиники', exact: true })).toBeDisabled()
+    await catalog.getByRole('checkbox', { name: 'Школы', exact: true }).check()
+    await catalog.getByRole('checkbox', { name: 'Детские сады', exact: true }).check()
     await expect(school).toHaveCount(1)
     await expect(kindergarten).toHaveCount(1)
-    await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
-    await page.getByRole('button', { name: 'Все', exact: true }).click()
     await expect(page.locator('.pa-objects')).toContainText('Тестовая школа')
     await expect(page.locator('.pa-objects')).toContainText('Тестовый детский сад')
-    await page.getByRole('button', { name: 'Настроить категории', exact: true }).press('Enter')
-    await page.getByRole('checkbox', { name: 'Школы', exact: true }).uncheck()
+    await catalog.getByRole('checkbox', { name: 'Школы', exact: true }).uncheck()
     await expect(school).toHaveCount(0)
     await expect(kindergarten).toHaveCount(1)
     await expect(page.locator('.pa-objects')).not.toContainText('Тестовая школа')
+    await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
+    await expect(overview.locator('dt')).toHaveText(['Остановки', 'Продукты', 'Аптеки', 'Досуг', 'Детские сады'])
+    await expect(ring).toHaveText(String(initialTotal + 1))
+    await page.reload()
+    await choosePoint()
+    await expect(overview.locator('dt')).toHaveText(['Остановки', 'Продукты', 'Аптеки', 'Досуг', 'Детские сады'])
 })

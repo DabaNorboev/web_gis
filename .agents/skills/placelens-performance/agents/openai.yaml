@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Производительность"
+  short_description: "Измеряет затраты и сверяет результаты оптимизации"

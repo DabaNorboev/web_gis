@@ -1,0 +1,140 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as vue from 'vue'
+import { loadModule } from './support/vue-component.mjs'
+
+const file = path => new URL('../../resources/js/' + path, import.meta.url)
+
+test('closing a comparison clears transient map selection and keeps the labels attached to their places', () => {
+    const { usePlaceComparisonView } = loadModule(file('composables/usePlaceComparisonView.ts'))
+    const comparison = { open: vue.ref(true), active: vue.ref('b'), second: vue.ref({}) }
+    const vegetation = vue.ref(false)
+    const view = usePlaceComparisonView(comparison, vegetation)
+    view.comparisonLabels.rename('b', 'Second')
+    assert.deepEqual(view.comparisonLabels.order, ['a', 'b'])
+    view.comparisonLabels.swap()
+    assert.deepEqual(view.comparisonLabels.order, ['b', 'a'])
+    assert.deepEqual(view.comparisonLabels.order.map(view.comparisonLetter), ['А', 'Б'])
+    assert.deepEqual(view.comparisonLabels.order.map(view.comparisonLabels.name), ['Second', ''])
+    view.openComparisonBlocksByDefault()
+    assert.equal(view.showingSecond.value, true)
+    assert.equal(view.comparisonLetter('b'), 'А')
+    assert.deepEqual([...view.openComparisonBlocks.value], ['poi', 'air'])
+    view.comparisonMapLayer.value = 'air'
+    view.comparisonStation.value = '123'
+    view.comparisonBoth.value = true
+    assert.equal(view.showingSecond.value, false)
+    view.clearComparisonView()
+    assert.equal(view.comparisonLabels.name('b'), 'Second')
+    assert.equal(view.comparisonLetter('b'), 'А')
+    assert.equal(view.comparisonMapLayer.value, null)
+    assert.equal(view.comparisonStation.value, null)
+    assert.equal(view.comparisonBoth.value, false)
+    assert.equal(comparison.active.value, 'a')
+    assert.equal(view.openComparisonBlocks.value.size, 0)
+    vegetation.value = true
+    view.openComparisonBlocksByDefault()
+    assert.equal(view.openComparisonBlocks.value.has('satellite'), true)
+})
+
+test('changing the air snapshot invalidates an obsolete hour and missing station before old replies arrive', async () => {
+    const scope = vue.effectScope()
+    const calls = []
+    const pending = (input, signal) => new Promise(resolve => calls.push({ input, signal, resolve }))
+    const requests = loadModule(file('composables/useAirSnapshotRequest.ts'), {
+        vue: { ...vue, onBeforeUnmount: vue.onScopeDispose },
+        '@/api/errors': loadModule(file('api/errors.ts')),
+    })
+    const { useAnalysisAirHistory } = loadModule(file('composables/useAnalysisAirHistory.ts'), {
+        '@/composables/useAirSnapshotRequest': requests,
+        '@/api/placeAnalysis': { fetchAirStationHistory: pending, fetchAirSnapshotHour: pending, fetchAirDailyHistory: pending },
+    })
+    const data = vue.shallowRef(null)
+    const history = scope.run(() => useAnalysisAirHistory(data))
+    const snapshot = (version, station, day) => ({
+        snapshot_version: version, stations: [{ id: station }],
+        window_raw: { begin_inclusive: day + ' 00:00:00', end_exclusive: day + ' 12:00:00' },
+        last_numeric_observed_at_raw: day + ' 11:00:00',
+    })
+    try {
+        data.value = snapshot('old', '1', '2026-01-01')
+        history.selectedStationId.value = '1'
+        history.stationContext.value = { lon: .12, lat: .23 }
+        history.pickedHour.value = '2026-01-01 03:00:00'
+        history.airRange.value = 'daily'
+        await vue.nextTick()
+        assert.equal(calls.length, 3)
+        data.value = snapshot('new', '2', '2026-01-02')
+        assert.equal(history.pickedHour.value, null)
+        assert.equal(history.selectedStationId.value, null)
+        assert.equal(history.stationContext.value, null)
+        await vue.nextTick()
+        assert.equal(calls.length, 4)
+        assert.ok(calls.slice(0, 3).every(call => call.signal.aborted))
+        assert.equal(calls[3].input.observed_at_raw, '2026-01-02 11:00:00')
+        for (const call of calls.toReversed()) call.resolve({ ...call.input, rows: [{ station_id: call.input.station_ids?.[0] }] })
+        await new Promise(resolve => setImmediate(resolve))
+        assert.deepEqual([...history.hourRows.value.keys()], ['2'])
+        assert.equal(history.historyState.value.phase, 'idle')
+        assert.equal(history.dailyAirState.value.phase, 'idle')
+    } finally { scope.stop() }
+})
+
+test('retained contour and satellite catalog stay scoped to the same point and radius', () => {
+    const { useAnalysisMapData } = loadModule(file('composables/useAnalysisMapData.ts'))
+    const scope = vue.effectScope()
+    const analysis = {
+        map: vue.shallowRef(null),
+        blocks: vue.reactive({ poi: { error: null }, satellite: { response: null } }),
+    }
+    const radius = vue.ref(500)
+    const view = scope.run(() => useAnalysisMapData(analysis, radius, vue.ref(true), vue.ref(false)))
+    analysis.map.value = { radius_m: 500 }
+    analysis.blocks.satellite.response = {
+        radius_m: 500,
+        blocks: { satellite: { status: 'READY', data: { selected: { layers: { ndvi: {} } } } } },
+    }
+    assert.ok(view.satelliteLayers.value.ndvi)
+    assert.ok(view.comparisonSatelliteCatalog.value)
+    radius.value = 1000
+    analysis.map.value = null
+    assert.equal(view.geometryStale.value, true)
+    assert.equal(view.displayedGeometry.value.radius_m, 500)
+    assert.equal(view.satelliteLayers.value, null)
+    assert.equal(view.comparisonSatelliteCatalog.value, null)
+    analysis.blocks.satellite.response = null
+    assert.ok(view.satelliteCatalog.value)
+    analysis.blocks.poi.error = { code: 'ADDRESS_POINT_CHANGED' }
+    assert.equal(view.displayedGeometry.value, null)
+    assert.equal(view.satelliteCatalog.value, null)
+    scope.stop()
+})
+
+test('search cancels a point check synchronously and submits only an explicit switch to external search', async t => {
+    const calls = []
+    const controls = {
+        modeMenu: { dismiss: () => calls.push('dismiss') },
+        geocodingRef: { focusInput: () => calls.push('focus'), searchAddress: () => calls.push('submit') },
+    }
+    const { useAnalysisSearch } = loadModule(file('composables/useAnalysisSearch.ts'))
+    const scope = vue.effectScope()
+    t.after(() => scope.stop())
+    const draft = {
+        moveMode: vue.ref(false), pendingPoint: vue.ref({ lon: 1, lat: 2 }),
+        cancelSelectionCheck: () => calls.push('cancel'), clearPointDraft: () => calls.push('clear'),
+    }
+    const search = scope.run(() => useAnalysisSearch(draft, () => calls.push('restore')))
+    search.modeMenu.value = controls.modeMenu
+    search.geocodingRef.value = controls.geocodingRef
+    search.searchQuery.value = 'Дом'
+    assert.deepEqual(calls.splice(0), ['cancel', 'restore'])
+    draft.pendingPoint.value = null
+    draft.moveMode.value = true
+    const switchMode = search.setSearchMode('geoapify', true)
+    assert.deepEqual(calls.splice(0), ['dismiss', 'cancel', 'clear'])
+    await switchMode
+    assert.deepEqual(calls.splice(0), ['focus', 'submit'])
+    assert.equal(search.searchQuery.value, 'Дом')
+    await search.setSearchMode('geoapify', true)
+    assert.deepEqual(calls, ['dismiss'])
+})

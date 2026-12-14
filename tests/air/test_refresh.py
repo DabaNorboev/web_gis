@@ -1,6 +1,7 @@
 """Isolated acquisition and publication checks with no source traffic."""
 import datetime as dt
 import importlib.util
+import io
 import multiprocessing
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +80,23 @@ class RefreshTest(unittest.TestCase):
 
     def active(self):
         return A11.decode((self.root / 'active.json').read_bytes())
+
+    def test_cli_failure_codes_do_not_expose_transport_or_storage_details(self):
+        args = ['refresh', '--root', '/unused', '--stations', '1001', '--end', END,
+                '--hours', '4', '--retention-days', '7']
+        for error, code in [
+            (TimeoutError('private'), 'TIMEOUT'),
+            (urllib.error.URLError(TimeoutError('private')), 'TIMEOUT'),
+            (urllib.error.HTTPError('private', 503, 'private', {}, None), 'HTTP'),
+            (urllib.error.URLError('private'), 'NETWORK'),
+            (sqlite3.Error('private'), 'HISTORY'),
+            (PermissionError('private'), 'STORAGE'),
+            (ValueError('private'), 'VALIDATION'),
+        ]:
+            with self.subTest(code=code), patch.object(sys, 'argv', args), patch.object(
+                    REFRESH, 'refresh', side_effect=error), patch.object(sys, 'stderr', io.StringIO()) as stderr:
+                self.assertEqual(REFRESH.main(), 1)
+                self.assertEqual(stderr.getvalue(), code + '\n')
 
     def test_older_window_preserves_active_history_and_skips_retention(self):
         self.assertEqual(refresh(self.root), 'ready')

@@ -8,11 +8,42 @@ use App\Services\Gis\GeoJsonBoundary;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\PostgisTestCase;
 
 class PlaceAnalysisTest extends PostgisTestCase
 {
     protected const READ_ONLY = true;
+
+    public function test_comparison_returns_only_current_circle_intersection_and_geography_distance(): void
+    {
+        $a = ['lon' => 92.8523, 'lat' => 56.0095, 'radius_m' => 500];
+        $compare = fn (array $b) => $this->postJson('/api/v1/place-analysis/comparison', ['a' => $a, 'b' => $b]);
+
+        $same = $compare($a)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->json();
+        $this->assertEqualsWithDelta(1.0, $same['overlap_fraction'], 1e-8);
+        $this->assertEquals(0.0, $same['distance_m']);
+        $this->assertSame('Polygon', $same['intersection']['type']);
+
+        $nested = $compare(array_replace($a, ['radius_m' => 250]))->assertOk()->json();
+        $this->assertEqualsWithDelta(0.25, $nested['overlap_fraction'], 1e-4);
+        $partial = $compare(array_replace($a, ['lon' => 92.8563]))->assertOk()->json();
+        $this->assertEqualsWithDelta(250, $partial['distance_m'], 3);
+        $this->assertGreaterThan(.5, $partial['overlap_fraction']);
+        $this->assertLessThan(.6, $partial['overlap_fraction']);
+        $this->assertSame('Polygon', $partial['intersection']['type']);
+
+        $disjoint = $compare(array_replace($a, ['lon' => 92.90]))->assertOk()->json();
+        $this->assertEquals(0.0, $disjoint['overlap_fraction']);
+        $this->assertNull($disjoint['intersection']);
+        $rules = (new \App\Http\Requests\PlaceComparisonRequest)->rules();
+        foreach (['b.radius_m' => array_replace($a, ['radius_m' => 199]), 'b.lon' => array_diff_key($a, ['lon' => true])] as $field => $invalid) {
+            $this->assertTrue(validator(['a' => $a, 'b' => $invalid], $rules)->errors()->has($field));
+            $compare($invalid)->assertUnprocessable()->assertJsonPath('code', 'INVALID_REQUEST')
+                ->assertJsonMissingPath('errors')->assertHeader('Cache-Control', 'no-store, private');
+        }
+        $compare(array_replace($a, ['lon' => 0, 'lat' => 0]))->assertUnprocessable()->assertJsonPath('code', 'OUTSIDE_SERVICE_AREA');
+    }
 
     public function test_air_stations_are_ordered_by_geography_distance_from_the_analysis_point(): void
     {
@@ -82,6 +113,24 @@ class PlaceAnalysisTest extends PostgisTestCase
         $check = DB::selectOne('SELECT ST_Covers(ST_GeomFromGeoJSON(?), ST_SetSRID(ST_MakePoint(?, ?), 4326)) AS includes_outside',
             [json_encode($response->json('analysis_area')), $outside['lon'], $outside['lat']]);
         $this->assertTrue($check->includes_outside);
+    }
+
+    public static function invalidCityPolygons(): array
+    {
+        return [
+            'self-intersection' => [[[0, 0], [1, 1], [1, 0], [0, 1], [0, 0]]],
+            'altitude' => [[[0, 0, 2], [1, 0, 2], [0, 1, 2], [0, 0, 2]]],
+            'longitude' => [[[180, 0], [181, 0], [180, 1], [180, 0]]],
+            'latitude' => [[[0, -90], [1, -90], [0, -91], [0, -90]]],
+        ];
+    }
+
+    #[DataProvider('invalidCityPolygons')]
+    public function test_city_boundary_validation_rejects_invalid_or_out_of_range_polygons(array $ring): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Boundary is invalid, empty or not a two-dimensional WGS84 polygon.');
+        app(GeoJsonBoundary::class)->geometry(json_encode(['type' => 'Polygon', 'coordinates' => [$ring]], JSON_THROW_ON_ERROR));
     }
 
     public function test_boundary_unavailability_is_an_explicit_server_error(): void

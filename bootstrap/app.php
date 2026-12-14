@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\Analysis\PlaceAreaException;
 use App\Http\Middleware\LimitGeocodingRequest;
 use App\Http\Middleware\PrivateGeocodingCors;
 use App\Services\Geocoding\GeocodingFailure;
@@ -29,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(PrivateGeocodingCors::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontReport([PlaceAreaException::class]);
         // Exception messages / SQL bindings / stack arguments may contain personal points.
         $exceptions->report(function (Throwable $error) {
             if (app()->bound('request') && request()->is('api/v1/geocoding/*')) {
@@ -38,7 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if (app()->bound('request') && request()->is('api/v1/satellite/*')) {
                 return false;
             }
-            if (app()->bound('request') && request()->is('api/v1/place-analysis', 'api/v1/place-analysis/selection', 'api/v1/place-analysis/wind-station')) {
+            if (app()->bound('request') && request()->is('api/v1/place-analysis', 'api/v1/place-analysis/*')) {
                 Log::error('Place analysis request failed.', ['exception_type' => get_class($error)]);
 
                 return false;
@@ -67,7 +69,19 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json(['code' => 'SATELLITE_TILE_UNAVAILABLE'], 404)
                     ->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
             }
-            if ($request->is('api/v1/place-analysis', 'api/v1/place-analysis/selection', 'api/v1/place-analysis/wind-station')) {
+            if ($request->is('api/v1/place-analysis', 'api/v1/place-analysis/*')) {
+                if ($error instanceof PlaceAreaException) {
+                    [$message, $status] = match ($error->reason) {
+                        'SELECTION_PREVIEW_UNAVAILABLE' => ['Не удалось построить круг предпросмотра. Попробуйте ещё раз.', 503],
+                        'SERVICE_AREA_UNAVAILABLE' => ['Не удалось проверить границу Красноярска. Попробуйте ещё раз.', 503],
+                        'OUTSIDE_SERVICE_AREA' => ['Точку для анализа можно выбрать только в пределах Красноярска.', 422],
+                        'COMPARISON_ZONES_UNAVAILABLE' => ['Не удалось рассчитать пересечение зон.', 503],
+                        default => ['Анализ места временно недоступен.', 503],
+                    };
+
+                    return response()->json(['code' => $error->reason, 'message' => $message], $status)
+                        ->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
+                }
                 if ($error instanceof HttpResponseException) {
                     return null; // Fixed validation and address resolver responses.
                 }
@@ -92,7 +106,7 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
         $exceptions->respond(function ($response) {
-            if (request()->is('api/v1/addresses/resolve-point', 'api/v1/place-analysis', 'api/v1/place-analysis/selection', 'api/v1/place-analysis/wind-station', 'api/v1/geocoding/*')) {
+            if (request()->is('api/v1/addresses/resolve-point', 'api/v1/place-analysis', 'api/v1/place-analysis/*', 'api/v1/geocoding/*')) {
                 $response->headers->set('Cache-Control', 'no-store');
                 $response->headers->set('Referrer-Policy', 'no-referrer');
             }

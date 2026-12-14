@@ -1,9 +1,11 @@
 ---
-status: current
-updated: 2026-11-04
+status: history
+updated: 2026-12-11
 verified: not verified
 replaces: local-routing-snap-2026-10-21.md
 ---
+
+> Исторический документ. Маршрутизация снята; описанные API и команды не действуют.
 
 # Автомобильная уличная привязка и явный выбор
 

@@ -69,12 +69,16 @@ class TransportAnalysisService
             $nearest = null;
         }
         $stops = DB::select(<<<'SQL'
+            WITH p AS (SELECT ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography AS geog)
             SELECT id, source_id, name, ST_X(geom) AS lon, ST_Y(geom) AS lat,
-                ST_Distance(geom::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography) AS distance_m FROM transport_stops
+                ST_Distance(geom::geography, p.geog) AS distance_m
+            FROM transport_stops CROSS JOIN p
             WHERE dataset_import_id = ?
-                AND ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)
+                -- Keep the indexed candidate filter conservative at the exact radius boundary.
+                AND ST_DWithin(geom::geography, p.geog, ? + 0.001)
+                AND ST_Distance(geom::geography, p.geog) <= ?
             ORDER BY distance_m, id
-            SQL, [$lon, $lat, $import->id, $lon, $lat, $radiusM]);
+            SQL, [$lon, $lat, $import->id, $radiusM, $radiusM]);
         $response['stops_in_radius'] = array_map(fn ($stop) => [
             'id' => $stop->id, 'source_id' => $stop->source_id, 'name' => $stop->name,
             'lon' => (float) $stop->lon, 'lat' => (float) $stop->lat, 'distance_m' => (float) $stop->distance_m,

@@ -20,6 +20,7 @@ function groceryResponse(request, mode = 'objects') {
         block.coverage.by_category[c].status = 'UNKNOWN'
         block.coverage.by_category[c].reason = `Provider категории ${c} ещё не подключён (А8).`
     }
+    if (mode === 'zero') block.coverage.by_category.park.status = 'OUTSIDE_SERVICE_AREA'
     block.completeness.status = 'UNKNOWN'
     for (const c of ['grocery', 'pharmacy', 'official_stop', 'park']) block.completeness.by_category[c] = { status: 'UNKNOWN', reason: 'Synthetic unknown completeness' }
     const common = { category: 'grocery', address: null, access: null, source: 'OpenStreetMap', dataset_import_id: 1, observed_at: null, source_updated_at: null }
@@ -48,7 +49,7 @@ test('grocery source polygons and points share list/map selection; missing categ
     await expect.poll(() => page.locator('.pa-map-marker[data-poi-id="osm:way:200"]').evaluate(el => el.style.display)).not.toBe('none')
     await expect(page.locator('.pa-object-details')).toHaveCount(0)
     await page.getByRole('button', { name: 'Аптеки (—)', exact: true }).click()
-    await expect(page.locator('.pa-found-summary').filter({ hasText: 'Аптеки · показано 0 в круге. Данные загружены частично.' })).toBeVisible()
+    await expect(page.locator('.pa-found-summary')).toHaveText('В доступных данных объекты не найдены. Покрытие или полнота данных ограничены.')
     await expect(page.getByText('Продукты · 0 в круге', { exact: true })).toHaveCount(0)
     await expect(page.locator('.pa-map-marker')).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map').getSource('pa-poi').serialize().data.features.length)).toBe(0)
@@ -73,8 +74,14 @@ for (const mode of ['zero','partial','error']) {
         await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
         if (mode === 'zero') {
             await page.getByRole('button', { name: 'Продукты (0)', exact: true }).click()
-            await expect(page.getByText('Продукты · 0 в круге', { exact: true })).toBeVisible()
+            await expect(page.locator('.pa-found-summary')).toHaveText('В используемых источниках объекты в круге не найдены.')
+            await expect(page.getByText('Выберите «Все», чтобы проверить другие категории.')).toBeVisible()
+            await expect(page.locator('.pa-objects')).toHaveCount(0)
             await expect(page.getByRole('button', { name: 'Продукты (0)', exact: true })).toBeVisible()
+            await page.getByRole('button', { name: 'Досуг (—)', exact: true }).click()
+            await expect(page.locator('.pa-found-summary')).toHaveText('Круг вне покрытия выбранных категорий.')
+            await page.getByRole('button', { name: 'Все', exact: true }).click()
+            await expect(page.locator('.pa-found-summary')).toHaveText('В доступных данных объекты не найдены. Покрытие или полнота данных ограничены.')
         } else if (mode === 'partial') {
             await page.getByRole('button', { name: 'Продукты (—)', exact: true }).click()
             await expect(page.getByRole('status').filter({ hasText: 'Продукты · показано 2 в круге. Данные загружены частично.' })).toBeVisible()
@@ -82,6 +89,7 @@ for (const mode of ['zero','partial','error']) {
             await expect(page.locator('.pa-objects > li')).toHaveCount(2)
         } else {
             await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Ошибка загрузки блока')
+            await expect(page.getByText(/объекты в круге не найдены/)).toHaveCount(0)
             await expect(page.locator('.pa-map-marker')).toHaveCount(0)
         }
     })

@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-type SiteTheme = 'system' | 'light' | 'dark'
+export type SiteTheme = 'system' | 'light' | 'dark'
 
 const storageKey = 'placelens:site-theme:v1'
 

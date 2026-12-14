@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import fcntl
 import hashlib
+import http.client
 import importlib.util
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import sqlite3
 import stat
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -251,6 +253,21 @@ def refresh(root, station_ids, end_raw, hours, retention_days, transport=fetch):
     return 'ready'
 
 
+def failure_code(error):
+    # The publisher log is shared with cron. Never forward a URL, path or response.
+    if isinstance(error, TimeoutError) or isinstance(getattr(error, 'reason', None), TimeoutError):
+        return 'TIMEOUT'
+    if isinstance(error, urllib.error.HTTPError):
+        return 'HTTP'
+    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, ConnectionError)):
+        return 'NETWORK'
+    if isinstance(error, sqlite3.Error):
+        return 'HISTORY'
+    if isinstance(error, OSError):
+        return 'STORAGE'
+    return 'VALIDATION'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True, type=Path)
@@ -261,8 +278,9 @@ def main():
     args = parser.parse_args()
     try:
         print(refresh(args.root, list(map(int, args.stations.split(','))), args.end, args.hours, args.retention_days))
-    except (ValueError, KeyError, TypeError, OSError, OverflowError, AttributeError, IndexError, sqlite3.Error) as error:
-        print('Air refresh rejected: ' + type(error).__name__, file=sys.stderr)
+    except (ValueError, KeyError, TypeError, OSError, OverflowError, AttributeError, IndexError, sqlite3.Error,
+            http.client.HTTPException) as error:
+        print(failure_code(error), file=sys.stderr)
         return 1
     return 0
 

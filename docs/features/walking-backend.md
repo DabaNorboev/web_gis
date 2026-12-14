@@ -1,8 +1,10 @@
 ---
-status: current
-updated: 2026-11-05
+status: history
+updated: 2026-12-11
 verified: not verified
 ---
+
+> Исторический документ. Маршрутизация снята; описанные API и команды не действуют.
 
 # Локальный пеший backend
 

@@ -1,0 +1,143 @@
+@media (max-width: 1050px) {
+    .pa-header { grid-template-columns: max-content minmax(0, 1fr) max-content; padding-inline: 16px; }
+    .pa-place-controls { grid-column: 2 / -1; }
+}
+
+@media (max-width: 360px) {
+    .pa-brand > span { display: none; }
+    .pa-header .pa-header-action { gap: 5px; padding-inline: 8px; font-size: 12px; }
+    .pa-place-controls { column-gap: 6px; }
+}
+
+@media (820px < width <= 1050px) {
+    .pa-map-toolbar { gap: 4px; }
+    .pa-map-notices { width: min(430px, calc(100% - 163px)); }
+    .pa-basemap-control button { font-size: 11px; padding-inline: 4px; }
+    .pa-map-toolbar > .pa-map-menu-toggle > span,
+    .pa-map-toolbar > .pa-map-menu-toggle > svg:last-child { display: none; }
+}
+
+@media (max-width: 820px) {
+    .pa-header { gap: 6px 8px; padding: 7px 12px; }
+    .pa-brand { font-size: 20px; gap: 6px; }
+    .pa-brand__mark { width: 30px; height: 30px; }
+    .pa-header .pa-preferences-button { width: var(--pa-header-control-height); justify-content: center; padding: 0; }
+    .is-comparing .pa-preferences-button.pa-outline { min-height: 44px; }
+    .pa-preferences-button > span { display: none; }
+    .pa-radius__options { width: min(245px, calc(100vw - 24px)); }
+    .pa-body { position: relative; display: block; }
+    .pa-map-workspace { position: absolute; inset: 0; }
+    .pa-panel {
+        --pa-sheet-handle-height: calc(54px + env(safe-area-inset-bottom, 0px));
+        --pa-sheet-full: max(var(--pa-sheet-handle-height), calc(100% - 52px));
+        position: absolute;
+        z-index: 11;
+        inset: auto 0 0;
+        height: clamp(var(--pa-sheet-handle-height), var(--pa-sheet-drag, var(--pa-sheet-handle-height)), var(--pa-sheet-full));
+        border: 1px solid var(--pa-border);
+        border-radius: 18px 18px 0 0;
+        overflow: clip;
+        box-shadow: 0 -4px 20px #18312a29;
+    }
+    .pa-panel[data-position="half"] {
+        height: clamp(var(--pa-sheet-handle-height), var(--pa-sheet-drag, max(224px, 53%)), var(--pa-sheet-full));
+    }
+    .pa-panel[data-position="full"] {
+        height: clamp(var(--pa-sheet-handle-height), var(--pa-sheet-drag, var(--pa-sheet-full)), var(--pa-sheet-full));
+    }
+    .pa-panel.is-picking { visibility: hidden; pointer-events: none; }
+    .pa-sheet-handle {
+        display: flex;
+        flex: 0 0 auto;
+        justify-content: center;
+        align-items: center;
+        gap: 6px;
+        position: relative;
+        min-height: 44px;
+        padding: 12px 10px 4px;
+        border: 0;
+        background: var(--pa-surface);
+        color: var(--pa-accent);
+        font-weight: 650;
+        touch-action: none;
+        user-select: none;
+    }
+    .pa-sheet-handle:focus-visible { outline-offset: -3px; border-radius: 16px 16px 0 0; }
+    .pa-sheet-handle small { display: block; color: var(--pa-muted); font-size: 11px; font-weight: 400; }
+    .pa-sheet-handle__grip {
+        position: absolute;
+        top: 7px;
+        left: 50%;
+        width: 34px;
+        height: 4px;
+        border-radius: 4px;
+        background: #829c8e;
+        transform: translateX(-50%);
+    }
+    .pa-panel[data-position="collapsed"] .pa-sheet-handle { min-height: var(--pa-sheet-handle-height); }
+    .pa-panel__content {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-height: 0;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .pa-panel[data-position="collapsed"]:not(.is-dragging) .pa-panel__content { visibility: hidden; }
+    .pa-panel__details { display: block; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+    .pa-panel__scroll { overflow: visible; padding: 6px 12px 16px; }
+    .pa-tabs { flex: none; padding: 0 8px 5px; }
+    .pa-tab { min-height: 44px; }
+    .pa-tab:disabled { opacity: 1; }
+    .pa-map-menu-toggle { display: grid; place-items: center; }
+    .pa-map-zoom { position: absolute; top: 62px; right: 10px; flex-direction: column; }
+    .pa-map-menu-toggle,
+    .pa-map-zoom button { width: 44px; min-height: 44px; }
+    .pa-map-menu-toggle > span,
+    .pa-map-menu-toggle > svg:last-child { display: none; }
+    .pa-map-popover {
+        top: 62px;
+        right: 61px;
+        width: min(280px, calc(100% - 71px));
+        max-height: max(100px, calc(100% - var(--pa-map-inset, 0px) - 70px));
+    }
+    .pa-map-basemap-status { max-width: calc(100% - 116px); }
+    .pa-map-shell { --pa-map-notice-top: var(--pa-map-control-top); }
+    .pa-map-notices { width: calc(100% - 112px); }
+    .pa-map-notices.has-air-hour.has-map-alert { max-height: calc(50% - 28px); overflow-y: auto; pointer-events: auto; }
+    .pa-map .maplibregl-ctrl-bottom-left,
+    .pa-map .maplibregl-ctrl-bottom-right { bottom: var(--pa-map-inset, 0px); }
+    .pa-map .maplibregl-ctrl-bottom-left { margin: 0 0 3px 8px; }
+    #pa-search-attribution { bottom: calc(var(--pa-map-inset, 0px) + 20px); }
+    .pa-move-hint {
+        inset: auto 0 0;
+        width: 100%;
+        max-height: 67%;
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: 9px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+        border-radius: 18px 18px 0 0;
+        box-shadow: 0 -4px 20px #18312a29;
+    }
+    .pa-point-cancel { width: 44px; height: 44px; }
+    .pa-point-card .pa-point-actions > .pa-primary { flex: 1 0 auto; }
+    .pa-point-card .pa-point-reference { margin: 4px 0 0; padding: 4px 0 0; }
+    .pa-point-card .pa-point-actions { margin-top: 4px; }
+    .pa-analysis-load-action { min-height: 44px; }
+}
+
+@media (max-width: 820px) and (min-height: 601px) {
+    .pa-point-card { padding-inline: 16px; text-align: center; }
+    .pa-point-card__head { font-size: 18px; }
+    .pa-point-card .pa-point-actions > button { flex: 1 0 100%; }
+    .pa-point-card .pa-point-compare { width: 100%; justify-content: center; }
+}
+
+@media (max-width: 820px) and (max-height: 600px) {
+    .pa-brand > span { display: none; }
+    .pa-map-zoom { flex-direction: row; }
+    .pa-map-popover { right: 105px; width: min(280px, calc(100% - 115px)); }
+    .pa-map-notices { width: calc(100% - 104px); }
+    .pa-map-marker:not(.is-selected, .is-highlighted) { width: 20px; height: 20px; }
+    .pa-map-marker:not(.is-selected, .is-highlighted) svg { width: 11px; height: 11px; }
+    .pa-air-map-hour--overview { display: none; }
+}

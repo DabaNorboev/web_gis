@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { distinguishAddressLabels, localAddressLabel, localAddressType } from '@/utils/addressLabels'
 import type { PointAddressCandidate } from '@/types/pointAddress'
 
@@ -15,6 +15,7 @@ const labels = computed(() => distinguishAddressLabels(
     props.candidates.map(c => localAddressType[c.object_type]),
 ))
 const chosenId = ref('')
+const addressActionHint = useId()
 watch(() => props.candidates, () => { chosenId.value = '' })
 const addressId = computed(() => props.candidates.length === 1 ? props.candidates[0]!.id : chosenId.value)
 </script>
@@ -34,8 +35,11 @@ const addressId = computed(() => props.candidates.length === 1 ? props.candidate
         <div v-if="$slots.point || candidates.length || status === 'error'" class="pa-point-actions">
             <slot name="point" />
             <button v-if="candidates.length" class="pa-outline" type="button" :disabled="!addressId || transitionPending"
-                @click="emit('analyze', addressId)">{{ transitionPending ? 'Получаем адрес…' : 'Использовать адрес' }}</button>
+                :aria-describedby="addressId ? addressActionHint : undefined"
+                @click="emit('analyze', addressId)">{{ transitionPending ? 'Получаем адрес…' : 'Анализировать по адресу' }}</button>
             <button v-else-if="status === 'error' && !$slots.point" class="pa-outline" type="button" @click="emit('retry')">Повторить поиск адреса</button>
         </div>
+        <p v-if="addressId" :id="addressActionHint" class="pa-note pa-point-reference__action-note"
+            :class="{ 'pa-visually-hidden': $slots.point }">Центр анализа переместится на этот адрес.</p>
     </section>
 </template>

@@ -1,0 +1,5 @@
+.pa-building-stats { display: grid; gap: 6px; font-size: 12px; }
+.pa-building-stats h2, .pa-building-stats p, .pa-building-stats ul { margin: 0; }
+.pa-building-stats ul { display: grid; gap: 4px; padding: 0; list-style: none; }
+.pa-building-stats li { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 6px; }
+.pa-building-stats li i { width: 9px; height: 9px; border-radius: 50%; }

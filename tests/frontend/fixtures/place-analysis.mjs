@@ -74,7 +74,7 @@ export function satelliteDataFor(date) {
         releases, delivery_status: 'READY', legend: structuredClone(satelliteLegend), selected,
     }
 }
-export function markSelectedSatelliteUnusable(data) {
+export function markSelectedSatelliteUnusable(data, date = data.selected.date) {
     const coverage = satelliteCoverage(1600, 0)
     coverage.reason_counts.nodata = 0
     coverage.reason_counts.cloud_or_cirrus = coverage.circle_pixels
@@ -82,8 +82,7 @@ export function markSelectedSatelliteUnusable(data) {
         status: 'UNAVAILABLE', reason: 'NO_USABLE_NDVI', mean_ndvi: null, mean_ndvi_reason: 'NO_USABLE_NDVI',
         coverage,
     }
-    const date = data.selected.date
-    Object.assign(data.selected, unavailable)
+    if (date === data.selected.date) Object.assign(data.selected, unavailable)
     Object.assign(data.releases.find(release => release.date === date), unavailable)
     data.available_dates = data.available_dates.filter(release => release.date !== date)
 }

@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-30
+updated: 2026-12-11
 verified: not verified
 ---
 
@@ -26,6 +26,6 @@ verified: not verified
 | Правило | Основной документ |
 |---|---|
 | Профиль, сравнение и сохранённые записи | [address-profile](address-profile.md), [address-comparison](address-comparison.md) |
-| Поездки, режимы и хранение ссылок | [trips](trips.md), [trip-privacy](trip-privacy.md) |
-| Машинные причины отказа и проверки доступности маршрута | [diagnostics](local-routing-diagnostics-contract.md), [car](car-street-choice.md), [walking](walking-backend.md) |
 | Источник и GeoJSON слоёв профиля | [остановки](map-stops-layer.md), [площади](map-area-layers.md), [линии](map-linear-layers.md) |
+
+Исторические [контракты поездок](trips.md), [пеший backend](walking-backend.md), [выбор улицы](car-street-choice.md), [диагностика](local-routing-diagnostics-contract.md) и [ограничения приватности](trip-privacy.md) не описывают действующие функции.

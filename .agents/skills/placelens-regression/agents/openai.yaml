@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Регрессионные проверки"
+  short_description: "Выбирает проверки и разбирает сбои окружения"

@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Владелец состояния"
+  short_description: "Отделяет общий жизненный цикл анализа от состояния панели"

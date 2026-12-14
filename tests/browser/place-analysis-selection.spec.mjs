@@ -40,6 +40,40 @@ async function beginDrag(page, marker, touch) {
     }
 }
 
+test('point selection hint stays clear of the map controls', async ({ page }) => {
+    const viewport = page.viewportSize()
+    const desktop = viewport.width > 820
+    if (desktop) await page.setViewportSize({ width: 1063, height: viewport.height })
+    await page.goto('/')
+
+    const point = page.getByRole('button', { name: 'Точка на карте', exact: true })
+    await point.click()
+    const hint = page.locator('.pa-pick-hint')
+    const label = hint.getByRole('status')
+    const cancel = hint.getByRole('button', { name: 'Отмена', exact: true })
+    await expect(label).toHaveText('Укажите точку на карте')
+    await expect.poll(() => label.evaluate(element => {
+        const { left, top } = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(left + 2, top + 2))
+    })).toBe(true)
+
+    if (desktop) {
+        const sidebar = page.getByRole('button', { name: 'Свернуть панель анализа' })
+        const controls = page.getByRole('group', { name: 'Управление картой' }).getByRole('button', { name: 'Вид карты' })
+        for (const control of [sidebar, controls]) {
+            const box = await control.boundingBox()
+            expect((await hint.boundingBox()).y).toBeGreaterThan(box.y + box.height)
+        }
+        await sidebar.click()
+        await expect(page.getByRole('button', { name: 'Показать панель анализа' })).toBeVisible()
+        await expect(label).toBeVisible()
+    }
+
+    await cancel.click()
+    await expect(hint).toBeHidden()
+    await expect(point).toBeFocused()
+})
+
 test('draft drag previews the server circle; moving an analyzed point starts only on release', async ({ browser, page: originalPage, baseURL }) => {
     const viewport = originalPage.viewportSize()
     const phone = viewport.width <= 820
@@ -63,34 +97,44 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
             return route.fulfill({ json: responseFor(input, { poi: 'READY' }) })
         })
         await page.goto('/')
-        await chooseDraft(page)
+        const mapControl = page.locator('.pa-map')
+        await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
+        const bounds = await mapControl.boundingBox()
+        const click = { x: Math.round(bounds.width * .67), y: Math.round(bounds.height * .58) }
+        const camera = () => page.evaluate(() => {
+            const map = window.__smokeMapIn('.pa-map')
+            return { center: map.getCenter().toArray(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() }
+        })
+        const beforeDraft = await camera()
+        if (phone) await mapControl.tap({ position: click })
+        else await mapControl.click({ position: click })
         await expect(draftCard(page).getByRole('button', { name: 'Использовать точку' })).toBeFocused()
         expect(analyses).toHaveLength(0)
         expect(validations).toHaveLength(1)
         expect(validations[0].radius_m).toBe(500)
         const preview = () => page.evaluate(() => window.__smokeMapIn('.pa-map').getSource('pa-draft-radius').serialize().data)
         await expect.poll(async () => (await preview()).geometry?.type).toBe('Polygon')
-        if (!phone) {
-            await expect.poll(() => page.evaluate(() => {
-                const map = window.__smokeMapIn('.pa-map')
-                const canvas = map.getCanvas().getBoundingClientRect()
-                const card = document.querySelector('.pa-point-card').getBoundingClientRect()
-                const ring = map.getSource('pa-draft-radius').serialize().data.geometry?.coordinates[0]
-                return !!ring?.length && ring.every(coordinates => {
-                    const { x, y } = map.project(coordinates)
-                    return x >= 0 && x <= canvas.width && y >= 0 && y <= canvas.height
-                        && (x + canvas.left > card.right || y + canvas.top < card.top)
-                })
-            })).toBe(true)
-        }
+        expect(await camera()).toEqual(beforeDraft)
+        const marker = page.locator('.pa-map-pending[data-draggable]')
+        const markerBox = await marker.boundingBox()
+        const x = markerBox.x + markerBox.width / 2
+        const y = markerBox.y + markerBox.height / 2
+        expect(Math.abs(x - bounds.x - click.x)).toBeLessThan(2)
+        expect(Math.abs(y - bounds.y - click.y)).toBeLessThan(2)
+        const card = await draftCard(page).boundingBox()
+        expect(x).toBeGreaterThan(card.x)
+        expect(x).toBeLessThan(card.x + card.width)
+        expect(Math.min(Math.abs(y - card.y), Math.abs(y - card.y - card.height))).toBeLessThanOrEqual(19)
+        await expect(draftCard(page)).toBeInViewport({ ratio: 1 })
 
-        const endDraft = await beginDrag(page, page.locator('.pa-map-pending[data-draggable]'), phone)
+        const endDraft = await beginDrag(page, marker, phone)
         expect(validations).toHaveLength(1)
         expect(analyses).toHaveLength(0)
         await endDraft()
         await expect.poll(() => validations.length).toBe(2)
         expect(validations[1].lon).not.toBe(validations[0].lon)
         expect(analyses).toHaveLength(0)
+        await expect.poll(camera).toEqual(beforeDraft)
         await draftCard(page).getByRole('button', { name: 'Использовать точку' }).click()
         await expect(cardStatus(page, 'poi')).toHaveText('Готово')
         await expect.poll(() => analyses.length).toBe(3)
@@ -98,10 +142,10 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
         await expect.poll(async () => (await preview()).type).toBe('FeatureCollection')
 
         const place = page.locator('header .pa-search-point')
-        const move = page.getByRole('button', { name: 'Переместить точку' })
+        const move = page.getByRole('button', { name: 'Сдвинуть текущий маркер' })
         await place.click()
         await move.click()
-        await expect(page.getByText(/Перенос точки\. Перетащите маркер/)).toBeVisible()
+        await expect(page.getByText(/Перетащите текущий маркер/)).toBeVisible()
         outside = true
         const endRejectedMove = await beginDrag(page, page.locator('.pa-map-pending.is-moving'), phone)
         expect(validations).toHaveLength(2)
@@ -136,31 +180,42 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
     }
 })
 
-test('cancelling autoload keeps ready results and lets the user retry one block', async ({ page }) => {
+test('cancelling autoload keeps ready results and continues only cancelled blocks', async ({ page }) => {
     const calls = []
-    let holdSatellite = true
+    let holdInitial = true
     const pending = []
     await page.route(analyzePath, route => {
         const input = route.request().postDataJSON()
         calls.push(input.blocks[0])
-        if (input.blocks[0] === 'satellite' && holdSatellite) {
+        if (input.blocks[0] !== 'poi' && holdInitial) {
             pending.push(route)
             return
         }
-        return route.fulfill({ json: responseFor(input, { poi: 'READY', satellite: 'READY' }) })
+        return route.fulfill({ json: responseFor(input, { poi: 'READY', satellite: 'READY', air: 'READY' }) })
     })
     await page.goto('/')
     await chooseDraft(page)
     await draftCard(page).getByRole('button', { name: 'Использовать точку' }).click()
     await expect(cardStatus(page, 'poi')).toHaveText('Готово')
     await expect(cardStatus(page, 'satellite')).toHaveText('Загрузка…')
+    await expect.poll(() => pending.length).toBe(2)
     await expect(page.locator('[data-analysis-block="satellite"] .pa-analysis-skeleton')).toBeVisible()
     await page.getByRole('button', { name: 'Отменить загрузку' }).click()
+    const status = page.locator('.pa-selection-context').getByRole('status')
+    const resume = page.getByRole('button', { name: 'Загрузить анализ', exact: true })
+    await expect(status).toHaveText('Загрузка отменена')
+    await expect(resume).toBeFocused()
     await expect(cardStatus(page, 'poi')).toHaveText('Готово')
-    await expect(cardStatus(page, 'satellite')).toHaveText('Данные можно загрузить.')
-    await expect(pending[0].request().response()).resolves.toBeNull()
-    holdSatellite = false
+    await expect(cardStatus(page, 'satellite')).toHaveText('Не загружено')
+    await expect(cardStatus(page, 'air')).toHaveText('Не загружено')
+    await Promise.all(pending.map(route => expect(route.request().response()).resolves.toBeNull()))
+    holdInitial = false
     await page.getByRole('button', { name: 'Загрузить растительность', exact: true }).click()
-    await expect(cardStatus(page, 'satellite')).toHaveText('Дата не выбрана')
-    expect(calls.toSorted()).toEqual(['air', 'poi', 'satellite', 'satellite'])
+    await expect(cardStatus(page, 'satellite')).toHaveText('Наблюдение готово')
+    await expect(resume).toBeVisible()
+    await resume.press('Enter')
+    await expect(cardStatus(page, 'air')).toHaveText('Готово')
+    await expect(cardStatus(page, 'poi')).toHaveText('Готово')
+    await expect(resume).toBeHidden()
+    expect(calls.toSorted()).toEqual(['air', 'air', 'poi', 'satellite', 'satellite', 'satellite'])
 })

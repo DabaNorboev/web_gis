@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-04
+updated: 2026-12-14
 verified: not verified
 ---
 
@@ -19,17 +19,9 @@ verified: not verified
 | HTTP/валидация/ошибки | PHP unit/feature; приватность, лимиты, 404/422/503 и независимые отказы |
 | SQL/GIS/импорт | Изолированный PostGIS suite с малыми fixtures, атомарность/повтор/coverage/метры/геометрия |
 | ETL | Python/PBF fixture suite, без рабочего импорта |
-| Routing/privacy | PHP feature + guard/snap integration, frontend/browser regressions; Nginx privacy при изменении соответствующего слоя |
+| Приватность активных API | PHP feature и изолированная проверка Nginx: безопасные ошибки, POST, лимиты тела и отсутствие координат в логах |
 
-Для пешего backend без изменений UI: PHP unit/feature для source-chain,
-подготовленного snapshot и API; `python3 -B tests/routing-runtime/test_walking_prepare.py -v`
-для offline-подготовки на синтетических fixtures. Это не запускает ORS/БД.
-Реальная готовность дополнительно требует проверки закреплённого ORS и отказов
-API в изолированном окружении; выполненный протокол — [walking-backend](features/walking-backend.md).
-
-Сохранённые клиентские контракты поездок проверяются в `walking-contract.test.mjs`,
-`trips.test.mjs`, `comparison-trips.test.mjs` и `comparison-link.test.mjs`.
-Прежняя страница поездок перенаправляет на анализ одного места. Production build можно
+Production build можно
 направить в новый каталог через `npm run build -- --outDir <новый-каталог>`,
 сохраняя опубликованный `public/build`.
 
@@ -50,7 +42,7 @@ API в изолированном окружении; выполненный п�
 | `docker compose exec php composer test` | PHP unit/feature | Script предварительно делает `artisan config:clear`; конфигурация тестов использует SQLite in-memory |
 | `docker compose exec php composer test:postgis` | Оба GIS-набора | Script делает `config:clear`; работает с `web_gis_test`, пишет fixtures/тестовые схемы в write-наборе |
 | `sh scripts/init-test-db.sh` | Создание тестовой БД/PostGIS | DDL через контейнер db: создаёт `web_gis_test` и extension при отсутствии. Не запускать как проверку документации |
-| `PYTHONDONTWRITEBYTECODE=1 python3 tests/security/test_trip_nginx.py` | Nginx synthetic privacy | Python 3 + Docker CLI/daemon; одноразовый контейнер без сети, временные файлы в tmpfs; при отсутствии получает образ проекта |
+| `PYTHONDONTWRITEBYTECODE=1 python3 tests/security/test_nginx_privacy.py` | Nginx synthetic privacy | Python 3 + Docker CLI/daemon; одноразовый контейнер без сети, временные файлы в tmpfs; при отсутствии получает образ проекта |
 
 `composer setup`, install/update, миграции, импорты и acceptance-скрипты не входят в безопасный универсальный «запустить всё». Изучать их отдельные эффекты перед использованием.
 
@@ -63,23 +55,18 @@ API в изолированном окружении; выполненный п�
 | Представление адресного поиска | `docker compose exec --user node node node --test tests/frontend/address-search-presentation.test.mjs` | Без backend/БД; добавить typecheck для TS, browser-сценарий при изменении подключения/взаимодействия |
 | Grocery А8 | `docker compose exec php composer test:postgis -- --filter=GroceryPoiTest`; `tests/etl/test_prepare_osm_grocery.py` в существующем ETL-образе; browser `place-analysis-grocery.spec.mjs` | Только защищённая `web_gis_test`; fixtures и транзакционный импорт; v2 rules/categories/scope через PostGIS, учёт/исключения relations, отказ старого формата и поздний отказ после деактивации. ETL: node-only/nested-only запрещают публикацию; внешнее исключение только по полным координатам. `A8_LEGACY_GROCERY_FILE` включает проверку сохранённого v1, `A8_GROCERY_FILE` явно включает тест подготовленного реального файла, `A8_GROCERY_QA_DIR` — запись новых QA-ответов в отдельный каталог и opt-in Node `grocery-real-response.test.mjs`; рабочие данные не меняются. ETL без сети/БД, временный output; browser — синтетические API/временная сборка |
 | Анализ места `/` и совместимые перенаправления | `docker compose exec --user node node npm run test:smoke -- tests/browser/place-analysis.spec.mjs`; `docker compose exec php php artisan test --filter=PlaceAnalysisPageTest` | Временная сборка и синтетический API. Проверяет редиректы, отсутствие демо и сохранность прежних записей браузера. |
-| Клиентские контракты поездок | `docker compose exec --user node node node --test tests/frontend/trips.test.mjs tests/frontend/walking-contract.test.mjs` | Без backend и БД. При общей логике добавить регрессии сравнения и ссылок |
-| Пеший API | `docker compose exec php composer test -- --filter=WalkingTripAnalysisTest` | Очищает config cache, синтетические snapshot/HTTP и временные файлы; добавить затронутые unit/privacy и GIS-проверки при изменении соответствующих границ |
-| Автомобильный geometry guard | `docker compose exec php composer test:postgis -- --testsuite=PostGISReadOnly --filter=RoutingGeometryGuardTest` | Очищает config cache, только защищённая `web_gis_test`; не проверяет импорты/запись или пеший guard. При их изменении выбрать соответствующие наборы |
 
 Файлы и фильтры — примеры выбора, не постоянный минимум для любой задачи. Полный прогон нужен при изменении общих зависимостей/стенда или риске за пределами выбранного набора. Для правки только документации достаточно проверок первой строки основной таблицы.
 
-### Python runtime: воздух и поездки
+### Python runtime: воздух
 
-CI-job `python-runtime` выполняет три отдельных обязательных шага стандартной библиотеки Python 3 на Linux:
+CI-job `python-runtime` проверяет воздух со стандартной библиотекой Python 3 на Linux:
 
 ```bash
 python3 -B -m unittest discover -s tests/air
-python3 -B tests/routing-runtime/test_walking_prepare.py
-python3 -B tests/routing-runtime/test_verify_trips_runtime.py
 ```
 
-Воздух использует синтетический транспорт, временные каталоги/SQLite и закреплённые fixtures из `tests/Fixtures/air`; walking — синтетические файлы и подставные hashes; verify-trips — временный корень и полностью подменённый HTTP. Рабочие данные, внешние API, Docker, БД и routing-сервисы не нужны; `-B` запрещает запись bytecode. Ошибка unittest завершает соответствующий CI-шаг с ошибкой. Вызов `publish-fixture` из PHP проверяет интеграцию, но не заменяет Python suites. Каталоги acceptance/experiments целиком не запускаются.
+Воздух использует синтетический транспорт, временные каталоги/SQLite и закреплённые fixtures из `tests/Fixtures/air`. Рабочие данные, внешние API, Docker, БД и routing-сервисы не нужны; `-B` запрещает запись bytecode. Ошибка unittest завершает соответствующий CI-шаг с ошибкой. Вызов `publish-fixture` из PHP проверяет интеграцию, но не заменяет Python suites. Каталоги acceptance/experiments целиком не запускаются.
 
 ### Спутниковая офлайн-подготовка А9.1
 
@@ -92,7 +79,7 @@ docker run --rm --network=none --memory=1g --cpus=2 \
   web-gis-osm-etl:ci python -m unittest discover -s tests/etl -v
 ```
 
-CI-job `documentation-and-environment` выполняет `python3 -B scripts/check-docs`, регрессии `python3 -B -m unittest discover -s tests/docs -v` и `python3 -B -m unittest discover -s tests/environment -v`. Последние требуют Docker Compose CLI и POSIX shell, но не Docker daemon/БД/volumes: чистые временные конфигурации проверяют базовый режим без satellite-данных, persisted dev/build, read-only mounts и `create_host_path: false`; настоящий PHP startup-script со stub финального server exec проверяет полноту четырёх параметров и формат pins. Compose config не проверяет существование каталогов: реальный отказ bind отдельно проверяется с daemon. Никакая из этих команд не запускает рабочий стек. Выбор Laravel manifest при существующем hot и устаревшем config проверяет `docker compose exec -T php php vendor/bin/phpunit tests/Feature/FrontendAssetsModeTest.php` (synthetic manifest/hot во временном каталоге, без БД).
+CI-job `documentation-and-environment` выполняет `python3 -B scripts/check-docs`, регрессии `python3 -B -m unittest discover -s tests/docs -v` и `python3 -B -m unittest discover -s tests/environment -v`. Последние требуют Docker Compose CLI и POSIX shell, но не Docker daemon/БД/volumes: чистые временные конфигурации проверяют базовый режим без satellite-данных, persisted dev/build, read-only mounts и `create_host_path: false`; настоящий PHP startup-script со stub финального server exec проверяет выбор профиля PHP-FPM, полноту четырёх параметров и формат pins. Compose config не проверяет существование каталогов: реальный отказ bind отдельно проверяется с daemon. Никакая из этих команд не запускает рабочий стек. Выбор Laravel manifest при существующем hot и устаревшем config проверяет `docker compose exec -T php php vendor/bin/phpunit tests/Feature/FrontendAssetsModeTest.php` (synthetic manifest/hot во временном каталоге, без БД).
 
 При изменении запуска дополнительно проверить изолированный стек без ignored-конфигурации/спутников и рабочих volumes: HTTP `UNAVAILABLE / SATELLITE_NOT_CONFIGURED`, dev/build и restart Node, отказ несуществующего явного bind без создания каталога. Затем в разрешённом локальном экземпляре — HTML и каждый опубликованный asset, спутниковый POST и PNG, сохранность POI и прежней сборки; режимы/команды — в [runbook](runbook-local.md#выбор-frontend-assets). Config-тесты не заменяют эти HTTP-проверки. Не запускать миграции/импорты ради smoke; одноразовая БД стенда изолируется от рабочей.
 
@@ -139,7 +126,7 @@ docker run --rm --network=none --memory=1g --cpus=2 \
 Конфигурации — `phpunit.xml`, `phpunit.postgis.xml`; CI запускает обычный `composer test` и полный `composer test:postgis`. `tests/Support/PostgisDatabase.php` и `tests/PostgisTestCase.php` проверяют конфигурацию до подключения, затем фактическую БД и режим.
 
 - `PostGISWrite`: только `web_gis_test`, READ ONLY off; миграции и записывающие fixtures. Миграционные проверки используют изолированные тестовые схемы.
-- `PostGISReadOnly`: connection, RoutingGeometryGuard, RoutingSnap и PlaceAnalysis (круг 200/1000 и SQL timeout); только `web_gis_test`, отдельное read-only соединение на тест, SELECT/CTE на синтетической геометрии.
+- `PostGISReadOnly`: connection и PlaceAnalysis (круг 200/1000 и SQL timeout); только `web_gis_test`, отдельное read-only соединение на тест, SELECT/CTE на синтетической геометрии.
 - DB_URL принудительно пустой; read/write host overrides запрещены guard. Тесты не меняют defaults БД/роли и не отключают внешнюю read-only защиту.
 - При несовместимой конфигурации suite должен отказать. Обход guards ради зелёного результата запрещён.
 
@@ -152,7 +139,33 @@ docker compose exec php composer test:postgis -- --testsuite=PostGISWrite
 
 Обёртки Composer очищают config и при выбранном suite. Для целевого PHP-запуска без этой обёртки возможен прямой `vendor/bin/phpunit` с `--do-not-cache-result --no-logging --no-coverage`; это всё равно исполняет приложение/тесты и требует проверки test configuration, не является статическим анализом.
 
+## Повторы кода
+
+В CI [проверка PHP](../scripts/check-php-duplicates.php) запускается после установки Composer командой `php scripts/check-php-duplicates.php`. Она разбирает методы классов в `app/` через PHP-Parser из зафиксированных зависимостей без загрузки приложения. Для TS, JS и скриптов Vue в `resources/js/` аналогичная проверка включена в `npm run check:architecture`.
+
+Сравниваются целые тела методов и функций от 50 токенов без сигнатур, комментариев и форматирования. Имена внутри тела и литералы значимы. В TS учитываются также стрелочные функции с блоком. Совпадения не блокируют сборку. Проверьте владельца поведения и различия входов до объединения. Переименованные переменные и совпадающие фрагменты разных функций эта проверка не ищет.
+
+Для шаблонов Vue [проверка сложности](../scripts/frontend-complexity.mjs) сравнивает деревья от четырёх элементов внутри одного файла и между файлами. Учитываются теги, порядок атрибутов, выражения, текст и обработчики. Комментарии и отступы между тегами пропускаются. Для вложенных совпадений выводится одно предупреждение с расположением внешнего фрагмента и его первой копии. Проверка не сопоставляет отдельные соседние элементы без общего контейнера, шаблоны с препроцессором или одинаковое поведение при разных именах.
+
 ## Frontend и browser
+
+В CI задача backend передаёт настоящие ответы Laravel на синтетических данных в тесты TypeScript. Новый временный каталог `POI_CONTRACT_DIR` содержит подкаталоги grocery, pharmacy, park и stops для двух радиусов в защищённой `web_gis_test`. Для воздуха и спутника используются `AIR_API_TEST_EXCHANGE` и `SATELLITE_API_FIXTURES_FILE`. Переменные потребителя и команда приведены в [workflow](../.github/workflows/tests.yml). Любой пропуск в этом наборе завершает задачу ошибкой. Проверки полных снимков запускаются отдельно со своими каталогами обмена.
+
+В PHP `AnalysisBoundariesTest` проверяет сервисы анализа на зависимости от HTTP и прямые вызовы помощников контейнера и HTTP. Проверка токенов не обнаруживает динамические вызовы.
+
+После сборки CI запускает `npm run check:architecture`. Локально для отдельной сборки используйте `docker compose exec -T --user node node npm run check:architecture -- <каталог-сборки>`. Бюджет 420 КиБ gzip охватывает уникальные JS-файлы страницы и модульного worker MapLibre. Скрипт обходит статические импорты обоих входов по manifest, пропускает динамические импорты и отдельно показывает объём страницы. Сборка должна содержать один и тот же файл `maplibre-shared` в обоих графах. При обновлении Vite или MapLibre проверьте также запуск worker и загрузку GeoJSON в сценарии Playwright `MapLibre worker`. Размер уникальных файлов не гарантирует повторное использование HTTP-кэша или ускорение отрисовки.
+
+Для [основного экрана анализа](frontend-structure.md#основной-экран-анализа) проверка блокирует прямые импорты API, MapLibre и внутренних модулей выбора, поиска и карты со страницы. Список модулей задаёт `analysisInternals` в [скрипте проверки](../scripts/frontend-architecture.mjs). Импорты типов разрешены. Прямые вызовы `setTimeout` и `setInterval` в скриптах страницы и `PlaceAnalysisMap` также блокируют сборку. Таймеры и их очистка принадлежат модулю соответствующего сценария.
+
+Для [общих элементов](frontend-structure.md#стили-и-ui-tooling) из `components/ui/` разрешены локальные зависимости времени выполнения только внутри этого каталога. Зависимость от MapLibre также блокирует сборку. Проверка учитывает реэкспорты и динамические импорты с литеральным путём.
+
+[Проверка сложности](../scripts/frontend-complexity.mjs) предупреждает о Vue-файлах длиннее 250 строк, composables длиннее 200 строк и публичных контрактах свыше 10 входов, 8 событий или 10 полей `defineExpose`. Каждый `defineModel` добавляет вход и событие `update:имя`, по умолчанию используется `modelValue`. Совпадающие имена в одной группе считаются один раз.
+
+Проверка учитывает вызовы верхнего уровня, в том числе без присваивания, `withDefaults`, встроенные объектные типы, поля локальных интерфейсов и простых псевдонимов, явные массивы имён и объектные литералы. Для `defineExpose` учитываются явные поля объекта. Импортированные и составные типы, наследование, вычисляемые имена, spread, слоты и связи внутри переданных объектов проверяйте вручную. Совпадающие таблицы из пяти и более пар идентификаторов в объектных литералах верхнего уровня требуют проверки общего владельца. Сигналы не блокируют сборку и не требуют механического дробления.
+
+Из `api`, `utils`, `types` и `search` запрещены зависимости времени выполнения от компонентов, страниц, composables, Vue и MapLibre GL. Компоненты и composables не могут зависеть от страниц. Проверка проходит через промежуточные модули, реэкспорты и динамические импорты с литеральным путём. Динамические импорты исключены из проверки статических циклов. Обе проверки пропускают импорты типов и ресурсов с `?raw` или `?url`. В скрипте Vue и в composables запрещён прямой `fetch`, включая вызов через строковый ключ. При подсчёте наблюдателей учитываются также псевдонимы импортов Vue, вызовы через пространство имён, `watchPostEffect` и `watchSyncEffect`. Отсутствие входящих импортов внутри `resources/js` и восемь или более вызовов `watch/watchEffect` в компоненте требуют ручного разбора. Эти предупреждения не блокируют сборку и не доказывают, что модуль можно удалить.
+
+При оптимизации маркеров `place-analysis-object-list.spec.mjs` проверяет повторные события `moveend` без сдвига камеры. При неизменной видимости маркеры не должны перезаписывать `tabindex` и `hidden`. Этот тест измеряет записи атрибутов DOM. Частоту кадров и время работы WebGL измеряют отдельно.
 
 `npm test` проверяет настоящие TS-модули/composables/API/storage через `tests/frontend/support/vue-component.mjs`. После удаления прежних UI сохранены headless-части смешанных тестов; SSR/browser-сценарии удалённых страниц сняты. Loader по-прежнему отклоняет неизвестные модули/экспорты.
 
@@ -176,7 +189,7 @@ Nginx privacy запускается локально и в самостояте
 `.github/workflows/tests.yml` одной командой:
 
 ```bash
-python3 -B tests/security/test_trip_nginx.py -v
+python3 -B tests/security/test_nginx_privacy.py -v
 ```
 
 Нужны Python 3 (только стандартная библиотека), Docker CLI и доступ к Docker daemon.
@@ -211,31 +224,7 @@ fastcgi_params и закрытый upstream. Проверяются config/start
 
 ## Acceptance и отчётность
 
-`scripts/check-routing-provider.php`, `verify-trips-runtime.py`, routing PoC и browser live-check из прошлых отчётов могут обращаться к настоящему приложению/БД/router и писать результаты. Они не часть обычного изолированного smoke. У некоторых датированных скриптов фиксированные выходные пути; перед повторением проверить защиту от перезаписи и сохранить исторические свидетельства.
-
-`scripts/verify-trips-runtime.py` требует `--output-dir`: конечный каталог должен
-ещё не существовать (в том числе как пустой каталог, файл или симлинк), его
-родитель должен существовать. Все JSON создаются исключительно новыми; каталог
-не удаляется даже при ошибке, для повторного запуска нужен другой путь.
-`--no-path-candidates` задаёт вход только для чтения; по умолчанию это
-`data/reports/local-routing-integration-2026-10-21/no-path-candidates.json`.
-В обычном режиме отсутствие входа даёт ошибку до HTTP; `--unavailable` его не читает.
-Пример для отдельно разрешённого acceptance в подготовленном окружении
-(путь результатов заранее не создавать):
-
-```bash
-python3 -B scripts/verify-trips-runtime.py \
-  --output-dir data/reports/trips-runtime-2026-10-27-run-01 \
-  --no-path-candidates data/reports/local-routing-integration-2026-10-21/no-path-candidates.json
-```
-
-Изолированная проверка защиты: `python3 -B tests/routing-runtime/test_verify_trips_runtime.py -v`.
-Она использует временные каталоги и синтетические входы, полностью подменяет HTTP;
-не подтверждает реальную маршрутизацию и не закрывает весь C2.
-
-F03: `python3 -B tests/routing-runtime/test_audit_admissions.py -v` — PHP CLI + Tokenizer, tmp без Laravel/БД/сети. [CLI](../experiments/routing-clicks/README.md).
-
-Отчёт: команда, область/окружение, результат, пропуски/ограничения. Mocked browser не подтверждает GIS/OSRM, старый протокол — текущую публикацию, localhost — физический телефон/screen reader. Lint/ссылки не проверяют поведение.
+Отчёт: команда, область/окружение, результат, пропуски/ограничения. Mocked browser не подтверждает GIS, старый протокол — текущую публикацию, localhost — физический телефон/screen reader. Lint/ссылки не проверяют поведение.
 
 `home-mobile-navigation.spec.mjs` проверяет пустые настройки/восстановление, профиль до поездок, явную загрузку и частичный отказ, поздний ответ при редактировании, независимые позиции экранов, приоритет и потребление возврата, удаление цели, один MapLibre/отсутствие неявного fit/POST, breakpoint в обе стороны и интерфейсы. Последовательный visual case утверждает фактические 1440×900, 1280×720, 1280×560, 390×844, 320×740, 390×480; снимает три экрана и диалог, проверяет Tab/Escape, CSS zoom 200% в Chromium и reflow 640×360 для desktop 1280×720 при увеличении. Это не физические touch/экранная клавиатура или screen reader. Запускать вместе с home-workspace/trips/orientations/result-matrix/map-overview и interface-switch; снимки через outputPath не перезаписывают прежние свидетельства.
 
@@ -321,7 +310,7 @@ Browser: `npm run test:smoke -- tests/browser/place-analysis-geocoding.spec.mjs 
 
 `GeocodingApiTest`, `GeocodingTokensTest` — SQLite/fixtures, без сети: строгие POST и request_id, приватные ошибки/debug/CORS, номер/уровень/территория, candidate/selection/reconfirm, фиксированные часы и предел 7 суток, ключи/previous_keys, три блока v2 и совместимость v1 (`PlaceAnalysisApiTest`). `GeocodingTransportTest` запускает отдельный PHP TLS-peer только на loopback с временным self-signed CA. Тест передаёт CA только запросам к этому peer и запускается обычным `composer test`. Проверяет сертификат, handshake 2 с, headers/body/чанки 8 с, redirect, gzip >1 MiB и остановку при отказе locks. Файлы сертификата/ключа — только `/tmp`, peer не журналирует запросы. Изолированный DNS-тест включается `G3_ISOLATED_DNS=1` исключительно в network-none контейнере с отдельным `/etc/resolv.conf` (`nameserver 127.0.0.1`, `options timeout:10 attempts:1`); хостовый DNS не менять. В неподдержанном runtime тест проверяет 503 до DNS/HTTP, в c-ares — реальный stall/deadline. Заявленный ASYNCHDNS без c-ares недостаточен: PHP 8.4.26/libcurl 7.88.1 дал около 10 с вместо 2/8 с на stalled DNS и теперь отвергается.
 
-`GeocodingStateTest` — только `phpunit.postgis.xml`/существующие guards `web_gis_test`: новая уникальная схема и миграция up/down, encrypted cache/TTL/eviction, граница/отверстия, квоты/четыре slots/частота, отдельные PDO-сессии и конкурентные процессы PHP, смерть worker и разрыв HTTP-клиента. Все создаваемые схемы и процессы удаляет сам стенд; рабочие данные/volumes не используются. Запуск: `php vendor/bin/phpunit -c phpunit.postgis.xml --do-not-cache-result --no-logging --no-coverage --filter GeocodingStateTest` в подготовленном защищённом окружении. Тест client abort использует локальный PHP HTTP-server и незавершённый TLS-handshake, не Geoapify. TLS/Nginx не подтверждают рабочий FPM/browser. `tests/security/test_trip_nginx.py` дополнен четырьмя geocoding-путями: 8 KiB/8 KiB+1, Content-Length/chunked, безопасные ошибки, no-store/no-referrer и отсутствие ввода в logs/spool.
+`GeocodingStateTest` — только `phpunit.postgis.xml`/существующие guards `web_gis_test`: новая уникальная схема и миграция up/down, encrypted cache/TTL/eviction, граница/отверстия, квоты/четыре slots/частота, отдельные PDO-сессии и конкурентные процессы PHP, смерть worker и разрыв HTTP-клиента. Все создаваемые схемы и процессы удаляет сам стенд; рабочие данные/volumes не используются. Запуск: `php vendor/bin/phpunit -c phpunit.postgis.xml --do-not-cache-result --no-logging --no-coverage --filter GeocodingStateTest` в подготовленном защищённом окружении. Тест client abort использует локальный PHP HTTP-server и незавершённый TLS-handshake, не Geoapify. TLS/Nginx не подтверждают рабочий FPM/browser. `tests/security/test_nginx_privacy.py` дополнен четырьмя geocoding-путями: 8 KiB/8 KiB+1, Content-Length/chunked, безопасные ошибки, no-store/no-referrer и отсутствие ввода в logs/spool.
 
 Для изолированных запусков использовать PHP-образ проекта с read-only checkout, writable `/tmp`, временными config/packages/services caches и пустым файлом поверх `.env`; synthetic APP_KEY/GEOAPIFY key, без файла реальных API-ключей. PostGIS можно запустить отдельно в tmpfs с `POSTGRES_DB=web_gis_test`, без рабочей сети/volumes; PHP присоединяется только к его network namespace. Эти тесты не выполняют реальную активацию, сборку frontend, импорт или запрос Geoapify.
 

@@ -1,0 +1,81 @@
+import { computed, ref, watch, type Ref } from 'vue'
+import { categoryOrder, defaultPoiCategories, poiName, type AnalysisTab, type PoiCategory } from '@/place-analysis'
+import type { AnalysisPoi, PlaceAnalysisResponse } from '@/types/placeAnalysis'
+
+export function mapPoiItem(poi: AnalysisPoi) {
+    return {
+        id: poi.id, category: poi.category, name: poiName(poi), ...poi.point,
+        distance_m: poi.distance_m, geometry: poi.geometry,
+    }
+}
+
+export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['poi']>, activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>) {
+    const activeCategory = ref<PoiCategory | 'all'>('all')
+    const poiCategoryStorageKey = 'placelens:poi-categories:v1'
+    const enabledPoiCategories = ref<PoiCategory[]>([...defaultPoiCategories])
+    try {
+        const saved: unknown = JSON.parse(window.localStorage.getItem(poiCategoryStorageKey) ?? 'null')
+        if (Array.isArray(saved) && saved.every(category => categoryOrder.includes(category))) {
+            enabledPoiCategories.value = categoryOrder.filter(category => saved.includes(category))
+        }
+    } catch { /* The default remains available without browser storage. */ }
+    watch(enabledPoiCategories, enabled => {
+        try { window.localStorage.setItem(poiCategoryStorageKey, JSON.stringify(enabled)) } catch { /* Keep the choice in this page. */ }
+    })
+    function poiCategories(block: PlaceAnalysisResponse['blocks']['poi']) {
+        return categoryOrder.filter(category =>
+            !['school', 'kindergarten'].includes(category) || block?.coverage?.by_category?.[category] !== undefined)
+    }
+    const availablePoiCategories = computed(() => poiCategories(realPoi.value))
+    const failedPoiCategories = computed(() => realPoi.value?.status === 'READY'
+        ? availablePoiCategories.value.filter(category => realPoi.value?.availability_by_category?.[category]?.status === 'ERROR')
+        : [])
+
+    const shownPoiCategories = computed(() => availablePoiCategories.value.filter(category => enabledPoiCategories.value.includes(category)))
+    const selectedPoiId = ref<string | null>(null)
+    const pointerPoi = ref<string | null>(null)
+    const focusedPoi = ref<string | null>(null)
+    const highlightedPoi = computed(() => pointerPoi.value ?? focusedPoi.value)
+    const listedPois = computed(() => realPoi.value?.status === 'READY'
+        ? realPoi.value.data.items.filter(poi => shownPoiCategories.value.includes(poi.category)
+            && (activeCategory.value === 'all' || poi.category === activeCategory.value)) : [])
+    const poiNumbers = computed(() => new Map(activeTab.value === 'objects'
+        ? listedPois.value.map((poi, index) => [poi.id, index + 1]) : []))
+
+    const hiddenMapCategories = ref<PoiCategory[]>([])
+    const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(mapPoiItem) : [])
+    const eligibleMapPois = computed(() => comparing.value
+        ? realMapPois.value
+        : realMapPois.value.filter(poi => enabledPoiCategories.value.includes(poi.category)))
+    const mapPois = computed(() => eligibleMapPois.value.filter(poi => !hiddenMapCategories.value.includes(poi.category)))
+
+    watch(realMapPois, () => { selectedPoiId.value = null })
+    watch([activeTab, listedPois, mapPois], () => {
+        pointerPoi.value = null
+        focusedPoi.value = null
+    })
+
+    function selectCategory(category: PoiCategory | 'all') {
+        activeCategory.value = category
+        selectedPoiId.value = null
+    }
+
+    function togglePoiCategory(category: PoiCategory) {
+        const enabled = enabledPoiCategories.value
+        enabledPoiCategories.value = enabled.includes(category)
+            ? enabled.filter(key => key !== category)
+            : categoryOrder.filter(key => key === category || enabled.includes(key))
+        activeCategory.value = 'all'
+        if (!mapPois.value.some(poi => poi.id === selectedPoiId.value)) selectedPoiId.value = null
+    }
+
+    function highlightPoi(id: string | null, origin: 'pointer' | 'focus') {
+        if (origin === 'pointer') pointerPoi.value = id
+        else focusedPoi.value = id
+    }
+
+    return {
+        activeCategory, availablePoiCategories, failedPoiCategories, shownPoiCategories, selectedPoiId, highlightedPoi,
+        listedPois, poiNumbers, hiddenMapCategories, eligibleMapPois, mapPois, selectCategory, togglePoiCategory, highlightPoi,
+    }
+}

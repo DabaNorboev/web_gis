@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+import { ArrowLeft, ArrowRight } from '@lucide/vue'
 import type { AirSnapshotState } from '@/composables/useAirSnapshotRequest'
 import { airDateLabel as dateLabel, airHourLabel as observationLabel, airReadingLabel as rowLabel, airStationDistanceLabel } from '@/utils/airObservation'
 import type { AirDailyHistory, AirObservation, AirStationHistory, AnalysisStation } from '@/types/placeAnalysis'
@@ -36,6 +37,30 @@ const latest = computed(() => archiveRows.value.filter(row => row.value !== null
 const pointer = ref<{ index: number; x: number; y: number } | null>(null)
 const activeRow = computed(() => pointer.value && rows.value[pointer.value.index])
 const activeComparison = computed(() => pointer.value && comparedRows.value[pointer.value.index])
+const selectedIndex = computed(() => {
+    if (!props.selectedHour) return rows.value.length - 1
+    const index = rows.value.findIndex(row => row.observed_at_raw === props.selectedHour)
+    if (index >= 0) return index
+    const first = rows.value[0]
+    return first && props.selectedHour < first.observed_at_raw ? -1 : rows.value.length
+})
+const panelIndex = computed(() => pointer.value?.index ?? selectedIndex.value)
+const panelRow = computed(() => rows.value[panelIndex.value])
+const panelComparison = computed(() => comparedRows.value[panelIndex.value])
+const previousHour = computed(() => rows.value[selectedIndex.value - 1])
+const nextHour = computed(() => rows.value[selectedIndex.value + 1])
+const valuesTable = useTemplateRef<HTMLDetailsElement>('valuesTable')
+function selectHour(row: AirObservation | undefined) {
+    if (!row) return
+    pointer.value = null
+    emit('hour', row.observed_at_raw)
+}
+function openValuesTable() {
+    const table = valuesTable.value
+    if (!table) return
+    table.open = true
+    table.querySelector('summary')?.focus()
+}
 function reading(row: AirObservation) {
     return rowLabel(row) + (row.value === null ? '' : ' мкг/м³')
 }
@@ -107,6 +132,10 @@ function formatPeriod(series: AirObservation[], withTime: boolean) {
     return `${observationLabel(first, differentYears)} — ${observationLabel(last, differentYears)}`
 }
 function readHour(event: PointerEvent) {
+    if (props.mobile && event.pointerType === 'touch') {
+        pointer.value = null
+        return
+    }
     const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
     if (bounds.width <= 0 || bounds.height <= 0) return
     const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width))
@@ -203,6 +232,25 @@ function retry() {
                             <div v-if="comparisons" class="pa-air-series-key" aria-label="Цвета рядов">
                                 <span>PM2,5</span><span>PM₁₀</span>
                             </div>
+                            <div v-if="mobile && rows.length" class="pa-air-hour-picker" role="group" aria-label="Почасовые показания станции">
+                                <div class="pa-chart__reading" role="status">
+                                    <template v-if="panelRow">
+                                        <time :datetime="panelRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(panelRow.observed_at_raw) }}</time>
+                                        <strong><template v-if="comparisons">PM2,5 </template>{{ reading(panelRow) }}</strong>
+                                        <strong v-if="panelComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(panelComparison) }}</strong>
+                                    </template>
+                                    <span v-else>Выбранный час вне периода графика</span>
+                                </div>
+                                <div class="pa-air-hour-picker__steps">
+                                    <button class="pa-outline" type="button" :aria-disabled="!previousHour" @click="selectHour(previousHour)">
+                                        <ArrowLeft :size="14" aria-hidden="true" /> Предыдущий час
+                                    </button>
+                                    <button class="pa-outline" type="button" :aria-disabled="!nextHour" @click="selectHour(nextHour)">
+                                        Следующий час <ArrowRight :size="14" aria-hidden="true" />
+                                    </button>
+                                </div>
+                                <button class="pa-air-hour-picker__table" type="button" @click="openValuesTable">К таблице значений</button>
+                            </div>
                             <div v-if="rows.length" class="pa-chart">
                                 <span class="pa-chart__unit">мкг/м³</span>
                                 <div class="pa-chart__plot">
@@ -228,7 +276,7 @@ function retry() {
                                                     :class="{ 'is-zero': comparedRows[index]?.value === 0 }" :style="chart.comparisonBars[index]"></span>
                                             </button>
                                         </div>
-                                        <div v-if="activeRow && pointer" class="pa-chart__reading" aria-hidden="true"
+                                        <div v-if="!mobile && activeRow && pointer" class="pa-chart__reading" aria-hidden="true"
                                             :class="{ 'is-left': pointer.x > 0.5, 'is-above': pointer.y > 0.5, 'is-comparing': comparisons }"
                                             :style="{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` }">
                                             <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(activeRow.observed_at_raw) }}</time>
@@ -248,7 +296,7 @@ function retry() {
                         </template>
                     </div>
                 </div>
-                <details v-if="range !== 'daily'" class="pa-air-values">
+                <details v-if="range !== 'daily'" ref="valuesTable" class="pa-air-values">
                     <summary>Таблица значений</summary>
                     <div class="pa-air-values__scroll" role="region" aria-label="Почасовая таблица" tabindex="0">
                         <table>
@@ -267,7 +315,7 @@ function retry() {
             </section>
             <p class="pa-note">Источник: <a href="https://air.krasn.ru/" target="_blank" rel="noopener noreferrer">{{ station.source }}</a></p>
             <p class="pa-note">Измерения на станции. Значение в выбранной точке неизвестно. Часовой пояс исходных меток и контроль качества неизвестны.</p>
-            <p v-if="station.crs !== 'EPSG:4326'" class="pa-note">Для этого выпуска положение станции неизвестно.</p>
+            <p class="pa-note">{{ station.crs === 'EPSG:4326' ? 'Местоположение по данным источника' : 'Для этого выпуска положение станции неизвестно.' }}</p>
         </div>
     </section>
 </template>

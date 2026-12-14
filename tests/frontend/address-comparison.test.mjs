@@ -1,11 +1,7 @@
-import { personalState, personalUtils } from './support/comparison-trips-dependencies.mjs'
-import { topics, facts } from './support/overview-dependencies.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadModule, loadComponent, loadSetup } from './support/vue-component.mjs'
+import { loadModule } from './support/vue-component.mjs'
 import * as vue from 'vue'
-import * as ssr from 'vue/server-renderer'
-import { mapDependencies } from './support/map-dependencies.mjs'
 
 const build = (ref, shallowReactive, onBeforeUnmount, fetchAddressProfile) => loadModule(new URL('../../resources/js/composables/useAddressComparison.ts', import.meta.url), {
     vue: { ...vue, ref, shallowReactive, onBeforeUnmount }, '@/api/profiles': { fetchAddressProfile },
@@ -134,22 +130,6 @@ test('different source dates, snapshots, methods, availability and coverage prod
     assert.deepEqual(comparisonDifferences(undefined, right), [])
     assert.match(comparisonDifferences(left, { ...left, unit: 'm2' })[0], /Единицы различаются/)
 })
-
-const display = loadModule(new URL('../../resources/js/utils/metricDisplay.ts', import.meta.url))
-const presentation = loadModule(new URL('../../resources/js/utils/profilePresentation.ts', import.meta.url))
-const paired = loadModule(new URL('../../resources/js/utils/comparisonPresentation.ts', import.meta.url), { './profilePresentation': presentation })
-function fullProfile(id) {
-    const result = { address: { id, label: id === 'osm:way:1' ? 'Ленина, 102' : 'Киренского, 32' }, point: { lat: 56, lon: 92.9 }, radius_m: 500, map: {}, blocks: {} }
-    for (const key of ['transport','parks','vegetation','water','roads','railways']) {
-        const metrics = {}
-        for (const field of key === 'transport' ? ['stops_count','nearest_stop_distance'] : ['nearest_distance','share','area','length']) {
-            metrics[field] = { key: field, value: 0, unit: field === 'share' ? '%' : field === 'stops_count' ? 'count' : 'm', source: 'OpenStreetMap', dataset_import_id: 12,
-                observed_at: null, source_updated_at: null, calculated_at: '2026-10-20T00:00:00Z', quality: { method: 'DERIVED', availability: 'AVAILABLE', freshness: 'UNKNOWN', reason: 'Ограничения источника.' } }
-        }
-        result.blocks[key] = { status: 'READY', data: { metrics, coverage: { status: 'COVERED', reason: 'Радиус обеспечен данными.' }, nearest: null, nearest_stop: null }, message: null }
-    }
-    return result
-}
 
 test('only a verified label of the same object survives reload, radius changes and retries; all old analysis is cleared', async () => {
     const { state, pending, dispose } = setup()

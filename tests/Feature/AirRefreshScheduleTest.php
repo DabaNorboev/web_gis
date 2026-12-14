@@ -37,14 +37,18 @@ class AirRefreshScheduleTest extends TestCase
 
         Process::fake([
             '*' => Process::sequence()->push('ready')->push('busy')->push('older_window')
-                ->push(Process::result(exitCode: 1)),
+                ->push(Process::result(errorOutput: "TIMEOUT\n", exitCode: 1))
+                ->push(Process::result(errorOutput: "NETWORK\nprivate-canary", exitCode: 1)),
         ]);
         $this->artisan('air:refresh')->expectsOutput('Air snapshot verified.')->assertSuccessful();
         $this->artisan('air:refresh', ['--end' => '2026-08-09 04:00:00'])
             ->expectsOutput('Air refresh already running.')->assertSuccessful();
         $this->artisan('air:refresh', ['--end' => '2026-08-09 04:00:00'])
             ->expectsOutput('Air refresh skipped: requested window ends before the active snapshot.')->assertSuccessful();
-        $this->artisan('air:refresh')->assertFailed();
+        $this->artisan('air:refresh')->expectsOutput('Air refresh failed: TIMEOUT.')->assertFailed();
+        $this->artisan('air:refresh')
+            ->expectsOutput('Air refresh failed. Check the configured source window and local snapshot storage.')
+            ->doesntExpectOutputToContain('private-canary')->assertFailed();
 
         foreach (['2026-11-20 09:00:00', '2026-08-09 04:00:00'] as $end) {
             Process::assertRan(fn ($process) => $process->timeout === 45 && $process->command === [
