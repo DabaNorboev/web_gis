@@ -3,7 +3,6 @@
 namespace App\Services\Weather;
 
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 class OpenMeteoWeatherProvider
@@ -16,7 +15,7 @@ class OpenMeteoWeatherProvider
 
     public function current(): ?array
     {
-        return Cache::remember('weather:open-meteo:krasnoyarsk:v1', 600, fn () => $this->fetchCurrent());
+        return WeatherCache::remember('weather:open-meteo:krasnoyarsk:v1', 600, fn () => $this->fetchCurrent());
     }
 
     private function fetchCurrent(): ?array

@@ -132,6 +132,21 @@ class AirSnapshotApiTest extends TestCase
             ->assertJsonPath('blocks.poi.status', 'READY')->assertJsonPath('blocks.satellite.status', 'READY');
 
         $this->python('tests/air/test_refresh.py', 'publish-fixture', $this->root);
+        // A separate process releases the lock even if a blocking read regresses.
+        $publisher = new Process([PHP_BINARY, '-r',
+            '$f = fopen($argv[1], "rb"); if (flock($f, LOCK_EX)) { echo "locked"; sleep(3); }',
+            $this->root.'/.publish.lock']);
+        $publisher->start();
+        try {
+            $this->assertTrue($publisher->waitUntil(fn ($type, $output) => $output === 'locked'));
+            $this->postJson('/api/v1/place-analysis', self::POINT)->assertOk()
+                ->assertJsonPath('blocks.air.code', 'AIR_SOURCE_UNAVAILABLE')
+                ->assertJsonPath('blocks.poi.status', 'READY')->assertJsonPath('blocks.satellite.status', 'READY');
+            $this->assertTrue($publisher->isRunning());
+        } finally {
+            $publisher->stop(0);
+        }
+
         $request = self::POINT + ['blocks' => ['air'], 'stations' => ['selected_ids' => ['1001']]];
         $summary = $this->postJson('/api/v1/place-analysis', $request)->assertOk()
             ->assertJsonPath('blocks.air.data.stations.0.lon', null)

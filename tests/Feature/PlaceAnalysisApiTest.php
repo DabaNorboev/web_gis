@@ -118,7 +118,7 @@ class PlaceAnalysisApiTest extends TestCase
             ->assertExactJson(['status' => 'INSIDE', 'point' => $point, 'radius_m' => 800] + $geometry);
         $this->postJson(self::PATH.'/selection', ['lon' => .24, 'lat' => .36, 'radius_m' => 800])
             ->assertUnprocessable()->assertJsonPath('code', 'OUTSIDE_SERVICE_AREA')->assertJsonMissingPath('analysis_area');
-        foreach ([199, 1001, '800', 500.1] as $invalid) {
+        foreach ([199, 1001, '800', 500.1, '', '  '] as $invalid) {
             $this->postJson(self::PATH.'/selection', $point + ['radius_m' => $invalid])->assertUnprocessable();
         }
     }
@@ -199,6 +199,22 @@ class PlaceAnalysisApiTest extends TestCase
         $this->postJson(self::PATH, ['place' => ['kind' => 'address', 'address_id' => 'osm:way:1'], 'radius_m' => 200])
             ->assertOk()->assertJsonPath('place.address', $address)->assertJsonPath('place.label', 'Synthetic')
             ->assertJsonPath('place.point', ['lon' => .4, 'lat' => .5])->assertJsonPath('analysis_bounds', self::MAP['analysis_bounds']);
+    }
+
+    public function test_optional_fields_reject_blank_strings_but_allow_an_empty_station_list(): void
+    {
+        foreach (['', '  '] as $blank) {
+            foreach (['analysis_version', 'radius_m', 'date', 'blocks', 'stations', 'stations.radius_m', 'stations.selected_ids'] as $field) {
+                $input = self::POINT;
+                data_set($input, $field, $blank);
+                $this->postJson(self::PATH, $input)->assertUnprocessable()->assertJsonPath('code', 'INVALID_REQUEST')
+                    ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer');
+            }
+        }
+        $this->postJson(self::PATH, self::POINT + ['stations' => []])->assertUnprocessable();
+        $this->area();
+        $this->postJson(self::PATH, self::POINT + ['stations' => ['selected_ids' => []], 'blocks' => ['air']])
+            ->assertOk()->assertJsonPath('station_selection.selected_ids', []);
     }
 
     public function test_invalid_input_never_runs_analysis_or_echoes_values(): void

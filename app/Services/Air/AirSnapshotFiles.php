@@ -25,8 +25,12 @@ final class AirSnapshotFiles
         }
 
         try {
-            if (! flock($lock, LOCK_SH)) {
-                return null;
+            $deadline = hrtime(true) + 50_000_000; // 50 ms for the publisher to swap active.json.
+            while (! flock($lock, LOCK_SH | LOCK_NB, $wouldBlock)) {
+                if (! $wouldBlock || hrtime(true) >= $deadline) {
+                    return null;
+                }
+                usleep(2_000);
             }
             $active = json_decode($this->file($root.'/active.json', 4096), true, 64, JSON_THROW_ON_ERROR);
             $pin = $active['snapshot_version'] ?? '';
