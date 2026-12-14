@@ -286,3 +286,60 @@ test('exposed map controls are reviewed independently of props and models', () =
     assert.deepEqual(review(10), [])
     assert.deepEqual(review(11), ['Map.vue: review defineExpose (11 members)'])
 })
+
+function contractWarnings(script) {
+    return inspect(new Map([
+        ['app.js', "import './Panel.vue'"],
+        ['Panel.vue', '<script setup lang="ts">' + script + '</script>'],
+    ])).warnings
+}
+
+test('local inherited and intersected Vue inputs count each public key once', () => {
+    const base = `
+        interface Base { a: string; b: number; c: boolean; data: { nested: string } }
+        interface Part extends Base { d: string; e: string; f: string }
+        type Extra = { g: string; h: number; i: number }
+        type Inputs = Part & (Base & Extra)
+        type Alias = Inputs
+        defineProps<Alias>()
+    `
+    assert.deepEqual(contractWarnings(base), [])
+    assert.deepEqual(contractWarnings(base + "defineModel('open')"), [
+        'Panel.vue: review defineProps (11 members, including 1 defineModel)',
+    ])
+})
+
+test('Vue event overloads count literal alternatives but not payload names', () => {
+    const script = `
+        interface Events {
+            (name: 'a' | 'b' | 'c' | 'd', data: 'ignored'): void
+            (name: 'e' | 'f' | 'g' | 'h' | 'a'): void
+        }
+        defineEmits<Events>()
+    `
+    assert.deepEqual(contractWarnings(script), [])
+    assert.deepEqual(contractWarnings(script + 'defineModel()'), [
+        'Panel.vue: review defineEmits (9 members, including 1 defineModel)',
+    ])
+})
+
+test('static exposed object spreads retain aliases and ignore nested data and unknown spreads', () => {
+    const base = `
+        const shared = { a, b, c, d, e } as const
+        const options = { ...shared, f, g, h, i, data: { k, l }, ...dynamic() }
+    `
+    assert.deepEqual(contractWarnings(base + 'defineExpose({ ...options, ...shared, a })'), [])
+    assert.deepEqual(contractWarnings(base + 'const api = { ...options, close }; defineExpose(api)'), [
+        'Panel.vue: review defineExpose (11 members)',
+    ])
+})
+
+test('cyclic and unavailable helpers terminate and preserve visible declarations', () => {
+    assert.deepEqual(contractWarnings(`
+        type A = B & { one: string }
+        type B = A & External
+        defineProps<B>()
+        const api = { ...api, close }
+        defineExpose(api)
+    `), [])
+})

@@ -4,20 +4,53 @@ import ts from 'typescript'
 // Only top-level compiler macros count. Imported types require manual review.
 function reviewContracts(file, tree, warnings) {
     const props = new Set(), events = new Set(), models = new Set(), exposed = new Set()
-    const types = new Map()
+    const types = new Map(), constants = new Map()
     for (const node of tree.statements) {
         if (ts.isInterfaceDeclaration(node)) types.set(node.name.text, node)
         if (ts.isTypeAliasDeclaration(node)) types.set(node.name.text, node.type)
+        if (ts.isVariableStatement(node) && (node.declarationList.flags & ts.NodeFlags.Const)) {
+            for (const declaration of node.declarationList.declarations) {
+                if (ts.isIdentifier(declaration.name)) constants.set(declaration.name.text, declaration.initializer)
+            }
+        }
     }
 
-    function collect(target, fields) {
-        for (const field of fields) {
-            if (ts.isStringLiteralLike(field)) target.add(field.text)
-            else if (field.name && (ts.isStringLiteralLike(field.name) || ts.isIdentifier(field.name))) target.add(field.name.text)
-            else if (ts.isCallSignatureDeclaration(field)) {
-                const name = field.parameters[0]?.type
-                if (name && ts.isLiteralTypeNode(name) && ts.isStringLiteralLike(name.literal)) target.add(name.literal.text)
+    function eventNames(type) {
+        if (!type) return
+        if (ts.isUnionTypeNode(type)) type.types.forEach(eventNames)
+        if (ts.isLiteralTypeNode(type) && ts.isStringLiteralLike(type.literal)) events.add(type.literal.text)
+    }
+
+    // Follow only declarations contributing top-level keys, never payloads or nested fields.
+    function collect(target, node, seen = new Set()) {
+        if (!node || seen.has(node)) return
+        seen.add(node)
+        const visit = child => collect(target, child, seen)
+        if (ts.isTypeReferenceNode(node)) return visit(types.get(node.typeName.getText(tree)))
+        if (ts.isParenthesizedTypeNode(node)) return visit(node.type)
+        if (ts.isIntersectionTypeNode(node)) return node.types.forEach(visit)
+        if (ts.isIdentifier(node)) return visit(constants.get(node.text))
+        if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) {
+            return visit(node.expression)
+        }
+
+        let fields
+        if (ts.isInterfaceDeclaration(node) || ts.isTypeLiteralNode(node)) {
+            if (ts.isInterfaceDeclaration(node)) {
+                for (const clause of node.heritageClauses ?? []) {
+                    for (const base of clause.types) visit(types.get(base.expression.getText(tree)))
+                }
             }
+            fields = node.members
+        } else if (ts.isObjectLiteralExpression(node)) fields = node.properties
+        else if (ts.isArrayLiteralExpression(node)) fields = node.elements
+        else return
+
+        for (const field of fields) {
+            if (ts.isSpreadAssignment(field) || ts.isSpreadElement(field)) visit(field.expression)
+            else if (ts.isStringLiteralLike(field)) target.add(field.text)
+            else if (field.name && (ts.isStringLiteralLike(field.name) || ts.isIdentifier(field.name))) target.add(field.name.text)
+            else if (target === events && ts.isCallSignatureDeclaration(field)) eventNames(field.parameters[0]?.type)
         }
     }
 
@@ -28,10 +61,7 @@ function reviewContracts(file, tree, warnings) {
         const macro = call.expression.text
         const arg = call.arguments[0]
         if (macro === 'withDefaults') return inspectMacro(arg)
-        if (macro === 'defineExpose') {
-            if (arg && ts.isObjectLiteralExpression(arg)) collect(exposed, arg.properties)
-            return
-        }
+        if (macro === 'defineExpose') return collect(exposed, arg)
         if (macro === 'defineModel') {
             const name = arg && ts.isStringLiteralLike(arg) ? arg.text : 'modelValue'
             models.add(name)
@@ -41,11 +71,8 @@ function reviewContracts(file, tree, warnings) {
         }
         if (macro !== 'defineProps' && macro !== 'defineEmits') return
         const target = macro === 'defineProps' ? props : events
-        let type = call.typeArguments?.[0]
-        if (type && ts.isTypeReferenceNode(type)) type = types.get(type.typeName.getText(tree))
-        if (type && (ts.isInterfaceDeclaration(type) || ts.isTypeLiteralNode(type))) collect(target, type.members)
-        if (arg && ts.isArrayLiteralExpression(arg)) collect(target, arg.elements)
-        if (arg && ts.isObjectLiteralExpression(arg)) collect(target, arg.properties)
+        collect(target, call.typeArguments?.[0])
+        collect(target, arg)
     }
 
     for (const node of tree.statements) {
