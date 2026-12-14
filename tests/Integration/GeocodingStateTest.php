@@ -252,7 +252,8 @@ class GeocodingStateTest extends PostgisTestCase
             }
             $this->assertIsResource($socket);
             fwrite($socket, "GET /synthetic HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-            for ($i = 0; $i < 100 && file_get_contents($marker) !== 'admitted'; $i++) {
+            // Allow cold Laravel startup on bind mounts before the transfer deadline starts.
+            for ($i = 0; $i < 1000 && file_get_contents($marker) !== 'admitted'; $i++) {
                 usleep(10000);
             }
             $this->assertSame('admitted', file_get_contents($marker));
