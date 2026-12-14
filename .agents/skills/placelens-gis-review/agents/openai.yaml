@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Проверка GIS"
+  short_description: "Сверяет пространственный отбор, покрытие и импорт"

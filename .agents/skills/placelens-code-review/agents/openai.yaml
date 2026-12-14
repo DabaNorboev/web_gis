@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Ревью изменений"
+  short_description: "Проверяет последствия правок и достаточность тестов"

@@ -42,24 +42,25 @@ PlaceLens — веб-ГИС анализа и сравнения мест в К�
 
 ## Проектные навыки
 
-До реализации или ревью открой подходящий `SKILL.md` из `.agents/skills/`. Для сквозного изменения совмести только затронутые проверки. Если навык недоступен, следуй текущему контракту и правилам проекта.
+До реализации или ревью выбери основной навык по решению, которое предстоит принять, и открой его `SKILL.md`. Подключай дополнительные навыки только для затронутых рисков. Например, при перестановке мест начни с владельца состояния, при позднем ответе — с запроса. Для изолированной правки текста без изменения поведения достаточно контракта функции. Если навык недоступен, следуй текущему контракту и правилам проекта.
 
-- Перед копированием логики или созданием общей реализации — [placelens-reuse](.agents/skills/placelens-reuse/SKILL.md).
-- Для общих элементов интерфейса и выбора UI-примитивов — [placelens-design-system](.agents/skills/placelens-design-system/SKILL.md).
-- Для стилей, тем и адаптивности — [placelens-css-architecture](.agents/skills/placelens-css-architecture/SKILL.md).
-- При росте компонентов, composables или их публичных контрактов — [placelens-component-complexity](.agents/skills/placelens-component-complexity/SKILL.md).
-- При добавлении поведения во Vue или разборе толстого компонента — [placelens-vue-boundaries](.agents/skills/placelens-vue-boundaries/SKILL.md).
-- Для зависимых запросов, отмены, повторов и смены выбранного места или снимка — [placelens-async-state](.agents/skills/placelens-async-state/SKILL.md).
-- Для Laravel API, границ контроллера и сервиса, валидации и приватности ошибок — [placelens-api-contract](.agents/skills/placelens-api-contract/SKILL.md).
-- Для пространственного отбора, покрытия и импорта — [placelens-gis-review](.agents/skills/placelens-gis-review/SKILL.md).
-- Для разбора регрессий, пропусков тестов и различий окружений — [placelens-regression](.agents/skills/placelens-regression/SKILL.md).
-- Для измерения и оптимизации производительности — [placelens-performance](.agents/skills/placelens-performance/SKILL.md).
-- Для частичных результатов, неизвестных значений и согласованности карты со сводкой — [placelens-data-integrity](.agents/skills/placelens-data-integrity/SKILL.md).
-- Для общего состояния нескольких экранов или мест — [placelens-state-ownership](.agents/skills/placelens-state-ownership/SKILL.md).
-- Для распределения логики между контроллером, сервисом и провайдером — [placelens-backend-boundaries](.agents/skills/placelens-backend-boundaries/SKILL.md).
-- Для диагностики отказов, логирования и восстановления — [placelens-error-handling](.agents/skills/placelens-error-handling/SKILL.md).
+- Ревью diff или готовности к передаче. При запросе только на ревью ограничься выводами — [placelens-code-review](.agents/skills/placelens-code-review/SKILL.md).
+- Копирование правила, общий модуль или сомнения в необходимости новой абстракции — [placelens-reuse](.agents/skills/placelens-reuse/SKILL.md).
+- Рост компонента, composable или публичного контракта, предупреждения сложности — [placelens-component-complexity](.agents/skills/placelens-component-complexity/SKILL.md).
+- Размещение и перенос поведения между страницей, компонентом Vue, картой и API — [placelens-vue-boundaries](.agents/skills/placelens-vue-boundaries/SKILL.md).
+- Общее состояние, производные значения, выбор владельца и момента сброса — [placelens-state-ownership](.agents/skills/placelens-state-ownership/SKILL.md).
+- Гонки ответов, отмена, тайм-аут, повтор и зависимости запросов — [placelens-async-state](.agents/skills/placelens-async-state/SKILL.md).
+- Выбор HTML, общего UI-примитива или взаимодействия с клавиатуры — [placelens-design-system](.agents/skills/placelens-design-system/SKILL.md).
+- Каскад, токены, темы, адаптивность и перенос стилей — [placelens-css-architecture](.agents/skills/placelens-css-architecture/SKILL.md).
+- Границы Laravel, валидация и совместимость JSON с TypeScript — [placelens-backend-contract](.agents/skills/placelens-backend-contract/SKILL.md).
+- Контроль доступа, приватность, ключи, внешние получатели, хранение, Nginx и содержимое логов — [placelens-security](.agents/skills/placelens-security/SKILL.md).
+- Классификация отказа, изоляция, диагностика и восстановление — [placelens-error-handling](.agents/skills/placelens-error-handling/SKILL.md).
+- Достоверный ноль, покрытие, частичные метрики и сопоставимость результатов — [placelens-data-integrity](.agents/skills/placelens-data-integrity/SKILL.md).
+- Пространственный отбор, геометрия, границы снимка и импорт — [placelens-gis-review](.agents/skills/placelens-gis-review/SKILL.md).
+- Измерение и оптимизация времени, SQL, памяти, загрузки и отрисовки — [placelens-performance](.agents/skills/placelens-performance/SKILL.md).
+- План прогонов, диагностика падений, пропусков и расхождений окружений — [placelens-regression](.agents/skills/placelens-regression/SKILL.md).
 
-При серьёзной или повторяющейся ошибке установи общую причину, проверь соседние сценарии, добавь регрессионный тест и дополни подходящий навык. Для отдельного класса проблем создай навык и добавь ссылку сюда. Если нарушение можно однозначно определить автоматически, закрепи проверку в тестах или CI.
+При серьёзной или повторяющейся ошибке установи общую причину, проверь соседние сценарии, добавь регрессионный тест и дополни подходящий навык. Для отдельного класса проблем создай навык и добавь ссылку сюда. Если нарушение можно однозначно определить автоматически, закрепи проверку в тестах или CI. Изменённые навыки сверь с [контрольными задачами](docs/testing.md#проверка-проектных-навыков).
 
 ## Данные и пользовательские обещания
 

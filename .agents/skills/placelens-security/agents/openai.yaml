@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Защита данных"
+  short_description: "Проверяет доступ и приватность от браузера до журналов"

@@ -59,9 +59,11 @@ def check(root, size_limit=40 * 1024, extra_files=(), notices=None):
     if root / 'docs/README.md' not in documents:
         errors.append('docs/README.md: missing documentation index')
     # Root entry points are checked too, but don't require front matter.
-    for name in ('README.md', 'AGENTS.md', *extra_files):
+    skills = root / '.agents/skills'
+    skill_files = sorted(skills.glob('placelens-*/**/*.md'))
+    for name in ('README.md', 'AGENTS.md', *extra_files, *skill_files):
         p = root / name
-        if p.exists():
+        if p not in documents and p.exists():
             documents[p] = p.read_text(encoding='utf-8')
     for path, text in documents.items():
         name = path.relative_to(root).as_posix()
@@ -149,6 +151,10 @@ def check(root, size_limit=40 * 1024, extra_files=(), notices=None):
             # replaces is descriptive metadata; its target must also be indexed as a normal link.
             if '\n' in fields['replaces']:
                 errors.append(f'{name}: invalid replaces value')
+    registered = graph.get(root / 'AGENTS.md', set())
+    for skill in skills.glob('placelens-*/SKILL.md'):
+        if skill not in registered:
+            errors.append(f'AGENTS.md: missing project skill link {skill.relative_to(root)}')
     seen, pending = set(), [root / 'docs/README.md']
     while pending:
         path = pending.pop()

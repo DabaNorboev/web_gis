@@ -27,6 +27,17 @@ class DocumentationChecks(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(header + body)
 
+    def test_project_skill_needs_a_direct_agents_link_even_before_git_add(self):
+        self.write('docs/README.md', '# Index')
+        self.write('.agents/skills/placelens-demo/SKILL.md', '[Guide](references/guide.md)', '')
+        self.write('.agents/skills/placelens-demo/references/guide.md', '[Missing](unknown.md)', '')
+        errors, _, _ = module.check(self.root)
+        self.assertTrue(any('AGENTS.md' in e and 'placelens-demo' in e for e in errors), errors)
+        self.assertTrue(any('unknown.md' in e for e in errors), errors)
+        self.write('AGENTS.md', '[Demo](.agents/skills/placelens-demo/SKILL.md)', '')
+        self.write('.agents/skills/placelens-demo/references/guide.md', '[Back](../SKILL.md)', '')
+        self.assertEqual(module.check(self.root)[0], [])
+
     def test_nested_relative_encoded_and_reference_links(self):
         self.write('docs/README.md', '# Index\n[A](features/a.md#пеший-путь)\n')
         self.write('docs/features/a.md', '# Пеший путь\n[home][index]\n[index]: ../README.md\n[asset](<my%20file.txt>)\n')
