@@ -44,6 +44,12 @@ export function poiName(poi: { name: string | null; category: PoiCategory }): st
     return name && name !== 'Без названия' ? name : categoryMeta[poi.category].objectLabel
 }
 
+const poiDistanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
+
+export function formatPoiDistance(metres: number): string {
+    return `${poiDistanceFormat.format(metres)} м по прямой`
+}
+
 export function normalizeAnalysisRadius(value: number): number | null {
     return Number.isFinite(value) ? Math.min(1000, Math.max(200, Math.round(value))) : null
 }

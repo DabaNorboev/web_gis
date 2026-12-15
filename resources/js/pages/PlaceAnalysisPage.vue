@@ -91,7 +91,7 @@ const {
     acceptGeocodingSelection, commitRadius,
 } = primary
 const {
-    checkingSelection, selectionIssue,
+    checkingSelection, showSelectionProgress, selectionIssue,
     pickMode, moveMode, pendingPoint, drafting,
 } = primary.draft
 const { candidates: pointCandidates, status: pointStatus, transitionPending, transitionError } = pointReference
@@ -317,7 +317,8 @@ function changeMapLayer(key: AnalysisLayer, visible: boolean) {
         if (visible && satelliteLayers.value) revealMobileMap()
     }
 }
-watch(place, () => {
+watch(place, (current, previous) => {
+    if (current.id === null && previous.id !== null) search.searchQuery.value = ''
     requests.resetPlace()
     selectedStationId.value = null
     resetSatelliteDisplay()
@@ -630,16 +631,16 @@ onMounted(() => {
                             v-model:show-wind="showWind" v-model:show-service-boundary="showServiceBoundary"
                             @toggle="changeMapLayer" @move="moveLayer" @category="toggleMapCategory" />
                     </template>
-                    <template v-if="pickMode || checkingSelection || selectionIssue" #selection>
-                        <div v-if="pickMode" class="pa-pick-hint" @keydown.esc.stop="cancelPoint">
-                            <span role="status">Укажите точку на карте</span>
-                            <button class="pa-outline" type="button" @click="cancelPoint">Отмена</button>
+                    <template v-if="pickMode || showSelectionProgress || selectionIssue" #selection>
+                        <div v-if="pickMode || showSelectionProgress" class="pa-pick-hint" @keydown.esc.stop="cancelPoint">
+                            <span role="status">{{ showSelectionProgress ? 'Проверяем, входит ли место в зону анализа…' : 'Укажите точку на карте' }}</span>
+                            <button v-if="pickMode" class="pa-outline" type="button" @click="cancelPoint">Отмена</button>
                         </div>
-                        <p v-if="checkingSelection" class="pa-map-alert" role="status">Проверяем границу Красноярска…</p>
-                        <MapAlert v-else-if="selectionIssue === 'outside'" action="Вернуться к Красноярску" @action="returnToCity">
+                        <MapAlert v-if="selectionIssue === 'outside'" action="Вернуться к Красноярску" @action="returnToCity">
                             Точку для анализа можно выбрать только в пределах Красноярска.
                         </MapAlert>
-                        <MapAlert v-else-if="selectionIssue">Не удалось проверить границу Красноярска. Выберите точку ещё раз.</MapAlert>
+                        <MapAlert v-else-if="selectionIssue === 'timeout'">Сервер не ответил вовремя. Выберите это место ещё раз.</MapAlert>
+                        <MapAlert v-else-if="selectionIssue">Не удалось проверить границу Красноярска. Выберите это место ещё раз.</MapAlert>
                     </template>
                     <template v-if="!comparing && (showAirHour || stationToShow)" #air-hour>
                         <MapAirHour v-if="showAirHour" :compact="activeTab !== 'air'" :explicit-hour="explicitHour"

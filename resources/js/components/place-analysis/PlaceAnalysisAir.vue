@@ -35,6 +35,15 @@ const comparedRows = computed(() => comparisons.value ? inRange(pm10Archive.valu
 watch(() => props.station.id, () => { metric.value = 'pm25' })
 const latest = computed(() => archiveRows.value.filter(row => row.value !== null).at(-1))
 const pointer = ref<{ index: number; x: number; y: number } | null>(null)
+const tooltip = useTemplateRef<HTMLElement>('tooltip')
+watch(tooltip, (element, _, onCleanup) => {
+    if (!element) return
+    const measure = () => element.style.setProperty('--tooltip-height', `${element.getBoundingClientRect().height}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element, { box: 'border-box' })
+    onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
 const activeRow = computed(() => pointer.value && rows.value[pointer.value.index])
 const activeComparison = computed(() => pointer.value && comparedRows.value[pointer.value.index])
 const selectedIndex = computed(() => {
@@ -276,7 +285,7 @@ function retry() {
                                                     :class="{ 'is-zero': comparedRows[index]?.value === 0 }" :style="chart.comparisonBars[index]"></span>
                                             </button>
                                         </div>
-                                        <div v-if="!mobile && activeRow && pointer" class="pa-chart__reading" aria-hidden="true"
+                                        <div v-if="!mobile && activeRow && pointer" ref="tooltip" class="pa-chart__reading" aria-hidden="true"
                                             :class="{ 'is-left': pointer.x > 0.5, 'is-above': pointer.y > 0.5, 'is-comparing': comparisons }"
                                             :style="{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` }">
                                             <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(activeRow.observed_at_raw) }}</time>

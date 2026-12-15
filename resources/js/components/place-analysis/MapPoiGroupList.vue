@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
 import type { MapPoi } from '@/composables/useMapPoiGroups'
+import { formatPoiDistance } from '@/place-analysis'
 import { categoryIcons } from '@/components/place-analysis/categoryIcons'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import { X } from '@lucide/vue'
@@ -37,7 +38,7 @@ defineExpose({
                     <span class="pa-object__body">
                         <strong>{{ poi.name }}</strong>
                         <small v-if="poi.comparisonSides">{{ poi.comparisonSides.join(' и ') }}</small>
-                        <small v-else>{{ poi.distance_m }} м по прямой</small>
+                        <small v-else>{{ formatPoiDistance(poi.distance_m) }}</small>
                     </span>
                 </button>
             </li>

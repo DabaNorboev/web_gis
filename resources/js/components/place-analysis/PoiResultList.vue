@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { categoryIcons } from './categoryIcons'
-import { poiName } from '@/place-analysis'
+import { formatPoiDistance, poiName } from '@/place-analysis'
 import type { AnalysisPoi } from '@/types/placeAnalysis'
 
 export interface PoiListState {
@@ -22,7 +22,6 @@ const offscreenOnMap = computed(() => {
     const inView = new Set(props.inViewPoiIds)
     return props.items.filter(item => mappedIds.value.has(item.id) && !inView.has(item.id)).length
 })
-const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
 </script>
 
 <template>
@@ -40,7 +39,7 @@ const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0
                 <span class="pa-object__number" aria-hidden="true">{{ index + 1 }}</span>
                 <span class="pa-object__body">
                     <strong><component :is="categoryIcons[item.category]" :class="`pa-summary-icon--${item.category}`" :size="14" aria-hidden="true" />{{ poiName(item) }}</strong>
-                    <small>{{ distanceFormat.format(item.distance_m) }} м по прямой<span v-if="item.address"> · {{ item.address }}</span></small>
+                    <small>{{ formatPoiDistance(item.distance_m) }}<span v-if="item.address"> · {{ item.address }}</span></small>
                     <small v-if="item.identity_note">{{ item.identity_note }}</small>
                     <small v-if="item.category === 'park' && item.geometry.type === 'Point'">Отметка: границы неизвестны</small>
                 </span>

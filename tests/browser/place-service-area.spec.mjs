@@ -223,6 +223,40 @@ test('late boundary checks and unavailable results cannot confirm an obsolete ke
     expect(analyses).toHaveLength(0)
 })
 
+test('a slow boundary check shows a neutral status and times out without applying the point', async ({ page }) => {
+    const analyses = await setup(page)
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1_000))
+    let pending
+    let recover = false
+    await page.route(selectionUrl, route => {
+        if (recover) return route.fulfill({ json: { status: 'INSIDE' } })
+        pending = route
+    })
+
+    const progress = page.getByText('Проверяем, входит ли место в зону анализа…', { exact: true })
+    const map = page.locator('.pa-map')
+    await pick(page).press('Enter')
+    await map.press('Enter')
+    await expect.poll(() => !!pending).toBe(true)
+    await expect(progress).toHaveCount(0)
+    await page.clock.fastForward(401)
+    await expect(progress).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.clock.fastForward(8_000)
+    await expect(progress).toHaveCount(0)
+    await expect(page.getByRole('alert').filter({ hasText: 'Сервер не ответил вовремя' })).toBeVisible()
+    await expect(draft(page)).toHaveCount(0)
+
+    await pending.fulfill({ json: { status: 'INSIDE' } }).catch(() => {})
+    recover = true
+    await map.press('Enter')
+    await expect(draft(page)).toBeVisible()
+    await expect(progress).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(analyses).toHaveLength(0)
+})
+
 test('outside local resolver coordinates stay unselected', async ({ page }) => {
     const analyses = await setup(page)
     const address = { ...places.a, lon: 93.4, lat: 56.1 }

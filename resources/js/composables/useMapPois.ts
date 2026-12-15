@@ -3,7 +3,7 @@ import { categoryIcons } from '@/components/place-analysis/categoryIcons'
 import { computed, h, render, watch } from 'vue'
 import { Marker, type Map as MapLibreMap, type GeoJSONSource } from 'maplibre-gl'
 import type { Feature, Polygon } from 'geojson'
-import { categoryMeta, type AnalysisLayer, type PoiCategory } from '@/place-analysis'
+import { categoryMeta, formatPoiDistance, type AnalysisLayer, type PoiCategory } from '@/place-analysis'
 import { setVisibility } from '@/utils/analysisLayerOrder'
 import { comparisonColor, type ComparisonOverlay } from './useMapComparison'
 import { useMapPoiGroups, type MapPoi } from './useMapPoiGroups'
@@ -130,7 +130,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
                 const element = poiMarkerElement(
                     poi,
                     poi.comparisonSides ? `${poi.name} · ${poi.comparisonSides.join(' и ')}`
-                        : `${poi.name} · ${poi.distance_m} м по прямой`,
+                        : `${poi.name} · ${formatPoiDistance(poi.distance_m)}`,
                 )
                 poiMarkers.push(new Marker({ element }).setLngLat([poi.lon, poi.lat]).addTo(instance))
             }

@@ -55,7 +55,7 @@ export function usePointDraft(place: Ref<AnalysisPoint>) {
     }
 
     return {
-        checkingSelection: check.checkingSelection, selectionIssue: check.selectionIssue,
+        checkingSelection: check.checkingSelection, showSelectionProgress: check.showSelectionProgress, selectionIssue: check.selectionIssue,
         cancelSelectionCheck: check.cancelSelectionCheck, validateSelection: check.validateSelection,
         pickMode, moveMode, movingPoint, pendingPoint, draftPreview, drafting,
         startDraft, clearPointDraft: () => startDraft('idle'), previewPoint, refreshPreview, movePoint,

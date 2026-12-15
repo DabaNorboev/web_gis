@@ -43,10 +43,15 @@ export function addComparisonLayers(instance: MapLibreMap) {
     instance.addLayer({ id: 'pa-comparison-hatch', type: 'fill', source: 'pa-comparison',
         filter: ['==', ['get', 'role'], 'intersection'], paint: { 'fill-pattern': 'pa-comparison-hatching' } })
     instance.addLayer({ id: 'pa-comparison-outline', type: 'line', source: 'pa-comparison',
-        filter: ['all', ['!=', ['get', 'role'], 'intersection'], ['!=', ['get', 'letter'], 'Б']],
+        filter: ['==', ['get', 'role'], 'distance'],
         paint: { 'line-color': ['get', 'color'], 'line-width': 2, 'line-dasharray': [2, 2] } })
+    const firstZone: FilterSpecification = ['==', ['get', 'letter'], 'А']
+    instance.addLayer({ id: 'pa-comparison-a-casing', type: 'line', source: 'pa-comparison', filter: firstZone,
+        paint: { 'line-color': '#fff', 'line-width': 6 } })
+    instance.addLayer({ id: 'pa-comparison-a-outline', type: 'line', source: 'pa-comparison', filter: firstZone,
+        paint: { 'line-color': ['get', 'color'], 'line-width': 3 } })
     const secondZone: FilterSpecification = ['==', ['get', 'letter'], 'Б']
-    // MapLibre measures dash lengths in line widths. Both layers use 6 px dashes and gaps.
+    // Both B layers use 6 px dashes and gaps so the solid A stroke can show through on shared edges.
     instance.addLayer({ id: 'pa-comparison-b-casing', type: 'line', source: 'pa-comparison', filter: secondZone,
         paint: { 'line-color': '#fff', 'line-width': 6, 'line-dasharray': [1, 1] } })
     instance.addLayer({ id: 'pa-comparison-b-outline', type: 'line', source: 'pa-comparison', filter: secondZone,

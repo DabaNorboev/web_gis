@@ -58,7 +58,8 @@
 .pa-chart__unit { line-height: 1; }
 .pa-chart__series .pa-chart__reading {
     --tooltip-width: min(148px, 100%);
-    --tooltip-height: 42px;
+    --tooltip-min-height: 42px;
+    --tooltip-height: var(--tooltip-min-height);
     --tooltip-x: calc(var(--pointer-x) + 8px);
     --tooltip-y: calc(var(--pointer-y) + 8px);
     position: absolute;
@@ -68,7 +69,7 @@
     display: grid;
     align-content: center;
     width: var(--tooltip-width);
-    min-height: var(--tooltip-height);
+    min-height: var(--tooltip-min-height);
     padding: 4px 8px;
     border: 1px solid var(--pa-border);
     border-radius: 6px;

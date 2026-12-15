@@ -27,7 +27,7 @@ export function orderAnalysisLayers(map: MapLibreMap, order: readonly AnalysisLa
         }
     }
     for (const id of ['pa-comparison-fill', 'pa-comparison-hatch', 'pa-comparison-outline',
-        'pa-comparison-b-casing', 'pa-comparison-b-outline', ...serviceBoundaryLayers,
+        'pa-comparison-a-casing', 'pa-comparison-a-outline', 'pa-comparison-b-casing', 'pa-comparison-b-outline', ...serviceBoundaryLayers,
         'pa-address-fill', 'pa-address-outline', 'pa-address-point']) {
         if (map.getLayer(id)) map.moveLayer(id)
     }

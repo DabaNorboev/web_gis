@@ -1,4 +1,4 @@
-import { enablePlaceComparison, enableVegetation, openMapLayers } from './support/map-controls.mjs'
+import { enablePlaceComparison, enableVegetation, openMapLayers, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { fixtures, point, preview, switchAddressMode } from './support/geocoding.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -101,6 +101,26 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     await expect(ready(page)).toHaveText('Готово'); expect(f.calls).toHaveLength(0)
     await switchAddressMode(page); await expect(input(page)).toHaveValue('Тестовая улица, 1')
     await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0); expect(f.requests).toHaveLength(3)
+})
+test('confirming a map point clears the previous address, but cancelling keeps it', async ({ page }) => {
+    const f = await local(page)
+    await page.goto('/')
+    await input(page).fill(places.a.label)
+    await page.getByRole('button', { name: places.a.label, exact: true }).click()
+    await expect(ready(page)).toHaveText('Готово')
+    const card = page.getByRole('dialog', { name: 'Подтвердите точку' })
+    await startPointSelection(page)
+    await page.keyboard.press('Enter')
+    await expect(card).toBeVisible()
+    await expect(input(page)).toHaveValue(places.a.label)
+    await card.getByRole('button', { name: 'Отмена', exact: true }).click()
+    await expect(input(page)).toHaveValue(places.a.label)
+    expect(f.requests.every(r => r.place.kind === 'address')).toBe(true)
+
+    await point(page)
+    await expect(input(page)).toHaveValue('')
+    await expect(ready(page)).toHaveText('Готово')
+    expect(f.requests.slice(-3).every(r => r.place.kind === 'point')).toBe(true)
 })
 test('Geoapify Enter searches the preserved query once after switching modes', async ({ page }) => {
     const f = await local(page)

@@ -157,7 +157,7 @@ test('dense map groups let users scroll, choose an object and split groups by zo
             data.items = Array.from({ length: 60 }, (_, index) => {
                 const lon = example.point.lon + (index < 30 ? 0 : .00024)
                 return {
-                    ...example, id: `osm:node:${200 + index}`, name: `Аптека №${index + 1}`,
+                    ...example, id: `osm:node:${200 + index}`, name: `Аптека №${index + 1}`, distance_m: 100.74607902,
                     point: { lon, lat: example.point.lat }, geometry: { type: 'Point', coordinates: [lon, example.point.lat] },
                 }
             })
@@ -177,6 +177,7 @@ test('dense map groups let users scroll, choose an object and split groups by zo
     const list = page.getByRole('region', { name: 'Объекты в группе', exact: true })
     await expect(list.getByRole('heading')).toBeFocused()
     await expect(list.locator('li')).toHaveCount(60)
+    await expect(list.getByRole('button', { name: 'Аптека №1 101 м по прямой', exact: true })).toBeVisible()
     await expect.poll(() => list.locator('ul').evaluate(el => el.clientHeight > 0 && el.scrollHeight > el.clientHeight)).toBe(true)
     await list.getByRole('heading').press('Escape')
     await expect(group).toBeFocused()

@@ -3,6 +3,24 @@ import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
 import { showAnalysisSheet } from './support/map-controls.mjs'
 
+test('the initial page shows loading until the app mounts', async ({ page }) => {
+    let release
+    const delayedEntry = new Promise(resolve => { release = resolve })
+    await page.route(/\/assets\/entry-[^/]+\.js$/, async route => {
+        await delayedEntry
+        await route.continue()
+    })
+
+    const loading = page.getByRole('status').filter({ hasText: 'Загружаем PlaceLens…' })
+    try {
+        await page.goto('/', { waitUntil: 'commit' })
+        await expect(loading).toBeVisible()
+    } finally { release() }
+
+    await expect(page.getByRole('combobox', { name: 'Поиск адреса' })).toBeVisible()
+    await expect(loading).toHaveCount(0)
+})
+
 test('root is the only screen; retired URLs redirect, demo is gone and stored records are untouched', async ({ page }) => {
     await page.addInitScript(() => {
         if (!sessionStorage.getItem('single-ui-test-seeded')) {

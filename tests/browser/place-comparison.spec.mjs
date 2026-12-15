@@ -216,8 +216,8 @@ test('adds confirmed map points to comparison and swaps the place labels on the 
     expect(calls).toHaveLength(7)
 })
 
-test('zone B renders a contrasting dashed outline on vector and satellite maps', async ({ page }) => {
-    await setup(page)
+test('both zones render contrasting, distinct outlines on vector and satellite maps', async ({ page }) => {
+    const calls = await setup(page)
     await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: {
         provider: 'google', attribution: 'Test imagery', max_zoom: 18, tile_size: 256,
     } }))
@@ -232,14 +232,16 @@ test('zone B renders a contrasting dashed outline on vector and satellite maps',
     await expect(placeCard(page, 'Б')).toContainText('Ориентир: Synthetic reference 1')
     await expect(page.locator('.pa-map-host')).toHaveAttribute('data-map-theme', 'dark')
     await expect(compare(page).getByText('Зоны не пересекаются', { exact: true })).toBeVisible()
-    await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.9205, 56.021], zoom: 15 }))
+    const { lon, lat } = calls[0].place
+    const a = { coordinate: [lon + .0005, lat + .004], stroke: '37,98,107', gap: false }
+    const b = { coordinate: [92.9205, 56.021], stroke: '72,52,118', gap: true }
 
-    const sampleOutline = () => page.evaluate(() => new Promise(resolve => {
+    const sampleOutline = ({ coordinate, stroke }) => page.evaluate(({ coordinate, stroke }) => new Promise(resolve => {
         const map = window.__smokeMapIn('.pa-map')
         map.once('render', () => {
             const canvas = map.getCanvas(), gl = canvas.getContext('webgl2')
             // The fixture's polygon has a horizontal north edge through this point.
-            const p = map.project([92.9205, 56.021])
+            const p = map.project(coordinate)
             const x = Math.round(p.x * canvas.width / canvas.clientWidth)
             const y = Math.round(canvas.height - p.y * canvas.height / canvas.clientHeight)
             const pixels = new Uint8Array(32 * 15 * 4)
@@ -255,12 +257,12 @@ test('zone B renders a contrasting dashed outline on vector and satellite maps',
             resolve({
                 background,
                 casing: colors.has('255,255,255'),
-                stroke: colors.has('72,52,118'),
+                stroke: colors.has(stroke),
                 gap: centerRow.has(background),
             })
         })
         map.triggerRepaint()
-    }))
+    }), { coordinate, stroke })
     const luminance = color => color.split(',').map(Number).reduce((sum, channel, index) => {
         const srgb = channel / 255
         const linear = srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
@@ -270,18 +272,24 @@ test('zone B renders a contrasting dashed outline on vector and satellite maps',
         const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y)
         return (high + 0.05) / (low + 0.05)
     }
-    const expectOutline = async background => {
-        await expect.poll(sampleOutline).toEqual({ background, casing: true, stroke: true, gap: true })
-        expect(Math.max(contrast(background, '255,255,255'), contrast(background, '72,52,118'))).toBeGreaterThanOrEqual(3)
+    const expectOutline = async (side, background) => {
+        await page.evaluate(center => window.__smokeMapIn('.pa-map').jumpTo({ center, zoom: 15 }), side.coordinate)
+        const expected = { casing: true, stroke: true, gap: side.gap }
+        if (background) expected.background = background
+        await expect.poll(() => sampleOutline(side)).toMatchObject(expected)
+        const { background: observed } = await sampleOutline(side)
+        expect(Math.max(contrast(observed, '255,255,255'), contrast(observed, side.stroke))).toBeGreaterThanOrEqual(3)
     }
     for (const [hex, rgb] of [['#213e51', '33,62,81'], ['#252f38', '37,47,56'], ['#f0f2ee', '240,242,238']]) {
         await page.evaluate(color => window.__smokeMapIn('.pa-map').setPaintProperty('background', 'background-color', color), hex)
-        await expectOutline(rgb)
+        await expectOutline(a, rgb)
+        await expectOutline(b, rgb)
     }
     await openMapSettings(page)
     await page.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
     await expect(page.locator('.pa-imagery-credit')).toBeVisible()
-    await expectOutline('210,45,70')
+    await expectOutline(a, '210,45,70')
+    await expectOutline(b, '210,45,70')
 })
 
 test('result sections can be reordered with mobile buttons or desktop drag handles', async ({ page }) => {
@@ -741,9 +749,10 @@ test('comparison shows one map layer independently of sections and keeps A visib
     await expect.poll(activeRasters).toEqual([expect.any(String), expect.any(String)])
     const layeredAboveRasters = await page.evaluate(() => {
         const layers = window.__smokeMapIn('.pa-map').getStyle().layers.map(layer => layer.id)
-        const casing = layers.indexOf('pa-comparison-b-casing')
-        return casing > Math.max(layers.indexOf('pa-comparison-a-raster'), layers.indexOf('pa-comparison-b-raster'))
-            && layers.indexOf('pa-comparison-b-outline') > casing
+        const topRaster = Math.max(layers.indexOf('pa-comparison-a-raster'), layers.indexOf('pa-comparison-b-raster'))
+        const outlines = ['a-casing', 'a-outline', 'b-casing', 'b-outline']
+            .map(part => layers.indexOf(`pa-comparison-${part}`))
+        return outlines.every((index, i) => index > (i === 0 ? topRaster : outlines[i - 1]))
     })
     expect(layeredAboveRasters).toBe(true)
     const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
@@ -755,7 +764,8 @@ test('comparison shows one map layer independently of sections and keeps A visib
     await layers.press('Enter')
     const sampleMap = () => page.evaluate(() => new Promise(resolve => {
         const map = window.__smokeMapIn('.pa-map')
-        const outlines = ['pa-comparison-outline', 'pa-comparison-b-casing', 'pa-comparison-b-outline']
+        const outlines = ['pa-comparison-outline', 'pa-comparison-a-casing', 'pa-comparison-a-outline',
+            'pa-comparison-b-casing', 'pa-comparison-b-outline']
         // On a narrow map the stroke can cover the raster sample, even at the place center.
         for (const id of outlines) map.setLayoutProperty(id, 'visibility', 'none')
         map.once('render', () => {
