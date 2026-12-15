@@ -4,12 +4,12 @@ import PointConfirmationCard from '@/components/place-analysis/PointConfirmation
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import {
     ArrowLeftRight, ChevronDown, ChevronUp,
-    MapPin, Search,
     Wind, PanelLeftClose, PanelLeftOpen,
 } from '@lucide/vue'
 import { useSiteTheme } from '@/composables/useSiteTheme'
 import MapAlert from '@/components/place-analysis/MapAlert.vue'
 import AnalysisTabs from '@/components/place-analysis/AnalysisTabs.vue'
+import AnalysisStart from '@/components/place-analysis/AnalysisStart.vue'
 import AnalysisPreferences from '@/components/place-analysis/AnalysisPreferences.vue'
 import PlaceAnalysisMap from '@/components/place-analysis/PlaceAnalysisMap.vue'
 import { type AnalysisLayer, type AnalysisTab, type SatelliteMode } from '@/place-analysis'
@@ -48,6 +48,7 @@ import '../../css/place-analysis.css'
 const AirStationList = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/AirStationList.vue') })
 const MapLayersPanel = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/MapLayersPanel.vue') })
 const PlaceAnalysisWind = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisWind.vue') })
+const PlaceBuildingStats = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceBuildingStats.vue') })
 const PlaceAnalysisGuide = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisGuide.vue') })
 const PlaceAnalysisAir = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisAir.vue') })
 const SatelliteControls = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/SatelliteControls.vue') })
@@ -250,7 +251,7 @@ const stationToShow = computed(() => {
     }
     return null
 })
-const { siteTheme, colorScheme } = useSiteTheme()
+const { siteTheme } = useSiteTheme()
 const resultsPanel = useTemplateRef<HTMLElement>('resultsPanel')
 const mapRef = useTemplateRef<InstanceType<typeof PlaceAnalysisMap>>('mapRef')
 watch([mobile, sheetPosition], () => {
@@ -491,23 +492,12 @@ onMounted(() => {
                             </section>
                         </div>
                     </div>
-                    <div v-else-if="!hasSelection" class="pa-panel__scroll">
-                        <section class="pa-selection-hint" aria-labelledby="pa-selection-title">
-                            <h2 id="pa-selection-title">Сначала выберите место</h2>
-                            <p v-if="pickMode || pendingPoint">Укажите или подтвердите точку на карте.</p>
-                            <template v-else>
-                                <p>Выберите адрес или точку, чтобы начать анализ.</p>
-                                <div class="pa-selection-hint__actions">
-                                    <button class="pa-primary" type="button" @click="focusAddressSearch">
-                                        <Search :size="16" aria-hidden="true" /> Найти адрес
-                                    </button>
-                                    <button class="pa-outline" type="button" @click="enterPointMode('pick')">
-                                        <MapPin :size="16" aria-hidden="true" /> Выбрать точку
-                                    </button>
-                                </div>
-                            </template>
-                        </section>
-                    </div>
+                    <AnalysisStart v-else-if="!hasSelection" :drafting="pickMode || !!pendingPoint"
+                        :vegetation="vegetationEnabled" :comparison="placeComparisonEnabled"
+                        @search="focusAddressSearch" @pick="enterPointMode('pick')">
+                        <PlaceBuildingStats v-if="mapRef?.viewportBuildingStats" class="pa-card pa-card--analysis is-ready"
+                            v-bind="mapRef.viewportBuildingStats" @retry="mapRef?.retryBuildings()" />
+                    </AnalysisStart>
                     <div v-else class="pa-panel__details">
                         <AnalysisProgress :replacing-selection="replacingSelection" :geometry-stale="geometryStale"
                             :map-radius="mapFrame.radius" :loading="analysisLoading" :cancelled="!!cancelledBlocks.length"
@@ -528,8 +518,11 @@ onMounted(() => {
                             <PlaceAnalysisWind v-if="mobile && windEnabled" class="pa-wind--sheet"
                                 :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="showingSecond ? null : stationSide"
                                 @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
-                            <button v-if="placeComparisonEnabled && !mobile && activeTab === 'overview'" ref="compareButton" type="button"
-                                class="pa-overview-compare" @click="openComparison"><ArrowLeftRight :size="16" aria-hidden="true" />Сравнить с другим местом</button>
+                            <div v-if="!mobile" class="pa-result-heading">
+                                <h1>{{ analysisPlaceLabel }}</h1>
+                                <button v-if="placeComparisonEnabled && activeTab === 'overview'" ref="compareButton" type="button"
+                                    class="pa-outline pa-overview-compare" @click="openComparison"><ArrowLeftRight :size="16" aria-hidden="true" />Сравнить с другим местом</button>
+                            </div>
                             <PlaceAnalysisGuide v-if="activeTab === 'air' || activeTab === 'satellite'" :key="activeTab" :topic="activeTab" />
                             <PlaceAnalysisResults :tab="activeTab" :blocks="analysis.blocks" :cancelled-blocks="cancelledBlocks"
                                 :failed-categories="failedPoiCategories"
@@ -593,7 +586,7 @@ onMounted(() => {
                 <PlaceAnalysisMap
                     ref="mapRef"
                     :objects="objectOverlay" :air="airOverlay" :satellite="satelliteOverlay"
-                    :color-scheme="colorScheme" :has-selection="hasSelection"
+                    :has-selection="hasSelection"
                     :center="mapFrame.center"
                     :comparison="comparisonOverlay"
                     :bottom-inset="mapBottomInset"

@@ -1,6 +1,6 @@
 .pa-body {
     display: grid;
-    grid-template-columns: var(--sidebar-width, clamp(320px, calc(100% - min(440px, 50%) - 12px), 500px)) 12px minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-width, clamp(320px, 33%, 500px)) 12px minmax(0, 1fr);
     flex: 1;
     min-height: 0;
 }

@@ -181,8 +181,7 @@ test('map controls float over the canvas with separate view and layer popovers',
     const canvas = await page.locator('.pa-map').boundingBox()
     const header = await page.getByRole('banner').boundingBox()
     expect(canvas.y).toBeCloseTo(header.y + header.height, 0)
-    if (!mobile) await expect(page.getByRole('separator', { name: 'Ширина панели анализа' })).toHaveAttribute('aria-valuenow', '500')
-
+    if (!mobile) await expect(page.getByRole('separator', { name: 'Ширина панели анализа' })).toHaveAttribute('aria-valuenow', '475')
 
     await expect(layers).toBeHidden()
     await toggle.press('Enter')
@@ -224,7 +223,10 @@ test('map controls float over the canvas with separate view and layer popovers',
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (!mobile) {
         await page.setViewportSize({ width: 821, height: 560 })
-        await expect(page.getByRole('separator', { name: 'Ширина панели анализа' })).toHaveAttribute('aria-valuenow', '399')
+        const separator = page.getByRole('separator', { name: 'Ширина панели анализа' })
+        await expect(separator).toHaveAttribute('aria-valuenow', '320')
+        await separator.press('End')
+        await expect(separator).toHaveAttribute('aria-valuenow', '399')
         const bar = await toolbar.boundingBox()
         const zoomOutBox = await zoomOut.boundingBox()
         expect(zoomOutBox.x + zoomOutBox.width).toBeLessThanOrEqual(bar.x + bar.width)

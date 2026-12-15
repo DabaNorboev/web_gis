@@ -1,5 +1,11 @@
+.pa-building-layer { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--pa-border); }
+.pa-building-layer svg { flex: none; }
+.pa-building-preview { margin: 0 0 4px; }
+.pa-start .pa-building-stats h2 { font-size: 15px; }
 .pa-building-stats { display: grid; gap: 6px; font-size: 12px; }
 .pa-building-stats h2, .pa-building-stats p, .pa-building-stats ul { margin: 0; }
-.pa-building-stats ul { display: grid; gap: 4px; padding: 0; list-style: none; }
+.pa-building-distribution { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.pa-building-distribution .pa-building-ring { flex: 0 0 60px; width: 60px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.pa-building-stats ul { display: grid; flex: 1 1 155px; min-width: 0; gap: 4px; padding: 0; list-style: none; }
 .pa-building-stats li { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 6px; }
 .pa-building-stats li i { width: 9px; height: 9px; border-radius: 50%; }

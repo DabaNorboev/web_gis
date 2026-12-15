@@ -12,7 +12,7 @@ const categorizedBuildings3dLayer = 'pa-categorized-buildings-3d'
 const categorizedHeight: ExpressionSpecification = ['number', ['get', 'height_m'], -1]
 const categorizedBase: ExpressionSpecification = ['number', ['get', 'base_m'], -1]
 const hasCategorizedVolume: ExpressionSpecification = ['all', ['>=', categorizedBase, 0], ['>', categorizedHeight, categorizedBase]]
-const buildingsColors = { light: '#a0aba4', bright: '#aea396', dark: '#657589' }
+const buildingsColors: Record<MapTheme, string> = { streets: '#aea396', dark: '#657589' }
 
 interface BuildingView {
     draft: Pick<MapDraft, 'pickMode' | 'moveMode'>

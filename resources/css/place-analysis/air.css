@@ -12,7 +12,7 @@
     text-align: left;
 }
 .pa-station:hover { background: var(--pa-control-fill); }
-.pa-station.is-selected { border-color: var(--pa-accent); background: var(--pa-control-hover); }
+.pa-station.is-selected { border-color: var(--pa-accent); background: var(--pa-accent-soft); }
 .pa-station > svg { flex: none; color: var(--pa-accent); }
 .pa-station__body { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .pa-station strong { font-size: 13px; }

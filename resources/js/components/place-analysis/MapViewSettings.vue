@@ -3,7 +3,6 @@ import { mapThemes, type MapTheme } from '@/utils/mapTheme'
 
 defineProps<{ ready: boolean; imagery: boolean; terrain: boolean }>()
 const theme = defineModel<MapTheme>('theme', { required: true })
-const buildings = defineModel<boolean>('buildings', { required: true })
 const emit = defineEmits<{ basemap: [boolean]; terrainMode: [boolean] }>()
 </script>
 
@@ -22,10 +21,6 @@ const emit = defineEmits<{ basemap: [boolean]; terrainMode: [boolean] }>()
             <select v-model="theme" aria-label="Тема подложки карты">
                 <option v-for="item in mapThemes" :key="item.key" :value="item.key">{{ item.label }}</option>
             </select>
-        </label>
-        <label class="pa-layer-row">
-            <input v-model="buildings" type="checkbox">
-            <span>Категории и статистика зданий</span>
         </label>
         <slot />
     </aside>

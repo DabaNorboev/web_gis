@@ -11,6 +11,7 @@ import SatelliteRecalculation from './SatelliteRecalculation.vue'
 import SatelliteObservation from './SatelliteObservation.vue'
 import PoiResultList, { type PoiListState } from './PoiResultList.vue'
 import PoiSources from './PoiSources.vue'
+import PoiCategoryChart from './PoiCategoryChart.vue'
 import { categoryMeta, poiCategoryCount } from '@/place-analysis'
 import {
     formatCircleFraction, formatMeanNdvi, formatObservationDate,
@@ -263,17 +264,22 @@ function reloadAirSummary() {
             <button id="pa-load-poi" class="pa-outline" type="button" :disabled="!canLoad" @click="emit('load', 'poi')">{{ retryLabels.poi }}</button>
         </div>
         <p v-else-if="blocks.poi.phase === 'loading'" class="pa-note" role="status">Обновляем объекты…</p>
-        <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
+        <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
+            :available="availableCategories" @toggle="emit('toggle-category', $event)">
+            <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
+        </PoiCategorySettings>
         <div class="pa-chips" role="group" aria-label="Категории объектов">
             <button class="pa-chip" :class="{ 'is-active': category === 'all' }" :aria-pressed="category === 'all'" type="button" @click="emit('category', 'all')"><Layers :size="14" aria-hidden="true" />Все</button>
             <button v-for="key in enabledCategories" :key="key" class="pa-chip" :class="{ 'is-active': category === key }" :aria-pressed="category === key" type="button" @click="emit('category', key)"><component :is="categoryIcons[key]" :size="14" aria-hidden="true" />{{ categoryMeta[key].label }} ({{ poiCategoryCount(poi.data, key) ?? '—' }})</button>
         </div>
-        <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
-            :available="availableCategories" @toggle="emit('toggle-category', $event)" />
         <template v-for="categoryKey in visibleCategories" :key="categoryKey">
             <p v-if="poi.availability_by_category?.[categoryKey]?.status !== undefined && poi.availability_by_category[categoryKey].status !== 'READY'" class="pa-note" role="status">{{ categoryMeta[categoryKey].label }}: {{ poi.availability_by_category[categoryKey].status === 'ERROR' ? 'Ошибка категории' : 'Категория недоступна' }}: {{ poi.availability_by_category[categoryKey].message }}</p>
             <p v-if="categoryKey === 'official_stop' && unlocatedStops" class="pa-note pa-stop-unlocated">В исходном наборе {{ unlocatedStops }} {{ unlocatedWord }} без координат. Неизвестно, относятся ли они к этой окрестности</p>
         </template>
+        <section v-if="enabledCategories.length" class="pa-poi-chart-panel" aria-label="Распределение объектов по категориям">
+            <h3>Объекты по категориям</h3>
+            <PoiCategoryChart :poi="poi" :enabled-categories="enabledCategories" />
+        </section>
         <PoiResultList v-bind="poiList" :empty="!!emptyPoiSummary" :all-categories="category === 'all'"
             @poi="emit('poi', $event)" @highlight-poi="(id, origin) => emit('highlight-poi', id, origin)" />
         <PoiSources :items="poiList.items" />

@@ -19,7 +19,7 @@ import type { AnalysisPoint, PoiCategory, PoiData } from '@/types/placeAnalysis'
 export interface PlaceSelection extends AnalysisPoint { id: string | null; label: string }
 
 export const categoryOrder: PoiCategory[] = ['official_stop', 'grocery', 'pharmacy', 'park', 'school', 'kindergarten']
-export const defaultPoiCategories: readonly PoiCategory[] = ['official_stop', 'grocery', 'pharmacy', 'park']
+export const defaultPoiCategories: readonly PoiCategory[] = [...categoryOrder]
 export const plannedPoiCategories = [
     'Поликлиники', 'Детские площадки', 'Кафе и рестораны', 'Спортивные объекты',
     'Библиотеки', 'Дома культуры', 'Почта', 'МФЦ', 'Банки и банкоматы',

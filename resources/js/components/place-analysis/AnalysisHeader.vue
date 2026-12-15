@@ -37,10 +37,8 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
     <header class="pa-header">
         <a class="pa-brand" href="/" aria-label="PlaceLens — главная">
             <svg class="pa-brand__mark" viewBox="0 0 32 32" aria-hidden="true">
-                <rect width="32" height="32" rx="9" fill="var(--pa-accent)" />
-                <path d="M9 10h7a5.5 5.5 0 0 1 0 11h-2.5v4H9V10Z" fill="var(--pa-on-accent)" />
-                <circle cx="20" cy="14" r="4.5" stroke="var(--pa-on-accent)" stroke-width="1.8" fill="none" />
-                <path d="m23.5 17.5 3 3" stroke="var(--pa-on-accent)" stroke-width="1.8" stroke-linecap="round" />
+                <path d="M16 30S5 19.8 5 13A11 11 0 0 1 27 13c0 6.8-11 17-11 17Z" fill="var(--pa-accent)" />
+                <circle cx="16" cy="13" r="4" fill="var(--pa-on-accent)" />
             </svg>
             <span>Place<span>Lens</span></span>
         </a>

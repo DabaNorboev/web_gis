@@ -2,7 +2,7 @@
     --pa-header-control-height: 40px;
     z-index: 20;
     display: grid;
-    grid-template-columns: max-content minmax(230px, 480px) minmax(0, 1fr) max-content;
+    grid-template-columns: max-content minmax(190px, 1fr) minmax(160px, .7fr) max-content;
     align-items: start;
     gap: 8px 16px;
     min-height: 60px;

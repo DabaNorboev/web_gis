@@ -48,7 +48,10 @@ test('UI hides only excluded records; unknown records still warn and found count
     })
     const settings = loadComponent(new URL('place-analysis/PoiCategorySettings.vue', components), {
         '@lucide/vue': icons, '@/place-analysis': placeAnalysis, './PoiCategoryCheckbox.vue': checkbox,
-        '@/components/ui/UiIconButton.vue': loadComponent(new URL('ui/UiIconButton.vue', components)),
+    })
+    const poiCategoryChart = loadComponent(new URL('place-analysis/PoiCategoryChart.vue', components), {
+        './categoryIcons': categoryIcons, '@/place-analysis': placeAnalysis,
+        '@/utils/categoryRing': loadModule(new URL('../../resources/js/utils/categoryRing.ts', import.meta.url)),
     })
     const component = loadComponent(new URL('../../resources/js/components/place-analysis/PlaceAnalysisResults.vue', import.meta.url), {
         './PoiResultList.vue': loadComponent(new URL('place-analysis/PoiResultList.vue', components), {
@@ -61,10 +64,11 @@ test('UI hides only excluded records; unknown records still warn and found count
         './SatelliteObservation.vue': loadComponent(new URL('place-analysis/SatelliteObservation.vue', components), {
             '@lucide/vue': icons, '@/utils/satellite': satellite,
         }),
+        './PoiCategoryChart.vue': poiCategoryChart,
         './PoiCategorySettings.vue': settings, '@/components/place-analysis/categoryIcons': categoryIcons,
         './AnalysisOverview.vue': loadComponent(new URL('place-analysis/AnalysisOverview.vue', components), {
-            './AirNearestReading.vue': airNearestReading, './categoryIcons': categoryIcons,
-            '@lucide/vue': icons, '@/place-analysis': placeAnalysis,
+            './AirNearestReading.vue': airNearestReading, './PoiCategoryChart.vue': poiCategoryChart,
+            '@lucide/vue': icons,
         }),
         '@lucide/vue': icons, '@/utils/satellite': satellite, '@/utils/airObservation': airObservation, '@/place-analysis': placeAnalysis,
     })
@@ -88,6 +92,7 @@ test('UI hides only excluded records; unknown records still warn and found count
     assert.match(await render(2, 'overview', 0), /class="pa-poi-ring"[^>]*>\s*<span>0<\/span>/)
     assert.match(await render(2, 'overview', null), /class="pa-poi-ring"[^>]*>\s*<span>—<\/span>/)
     const excluded = await render(2)
+    assert.match(excluded, /class="pa-poi-ring"[^>]*>\s*<span>7<\/span>/)
     assert.ok(excluded.includes('Остановки · 7 в круге'))
     assert.ok(!excluded.includes('pa-stop-unlocated'))
     assert.ok((await render(undefined)).includes('2 записи без координат'))

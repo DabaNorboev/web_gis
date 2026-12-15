@@ -1,13 +1,13 @@
 .pa-page {
-    --pa-ink: light-dark(#23372f, #e1eee6);
-    --pa-muted: light-dark(#5b6c62, #adc1b4);
-    --pa-soft: light-dark(#5f7368, #9fb3a7);
-    --pa-border: light-dark(#dce5dd, #364940);
-    --pa-accent: light-dark(#245b45, #8dd5aa);
-    --pa-accent-soft: light-dark(#eaf2df, #293e33);
-    --pa-canvas: light-dark(#f2f5ef, #111b17);
-    --pa-surface: light-dark(#fff, #17231e);
-    --pa-on-accent: light-dark(#fff, #11251a);
+    --pa-ink: light-dark(#102923, #eaf5ee);
+    --pa-muted: light-dark(#4e645d, #b3c9c0);
+    --pa-soft: light-dark(#536e64, #a4bdb2);
+    --pa-border: light-dark(#d3e2dd, #344c43);
+    --pa-accent: light-dark(#006e56, #88e5af);
+    --pa-accent-soft: light-dark(#e5f4ed, #243e34);
+    --pa-canvas: light-dark(#f0f7f5, #101f1b);
+    --pa-surface: light-dark(#fff, #172923);
+    --pa-on-accent: light-dark(#fff, #10271a);
     --pa-focus: light-dark(#2d6450, #9ce1b7);
     --pa-line: light-dark(#edf1ed, #2e4036);
     --pa-info: light-dark(#245565, #a7d7e5);

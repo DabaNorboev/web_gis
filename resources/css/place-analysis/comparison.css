@@ -10,7 +10,7 @@
 }
 .pa-comparison__heading, .pa-comparison__zone { justify-content: space-between; margin-block: 0 8px; }
 .pa-comparison__heading .pa-outline, .pa-comparison__zone .pa-outline { margin-top: 0; }
-.pa-comparison__heading h2 { font-size: 19px; font-weight: 600; line-height: 1.25; margin: 0; }
+.pa-comparison__heading h2 { font-size: 21px; font-weight: 720; line-height: 1.2; letter-spacing: -.025em; margin: 0; }
 .pa-comparison__places {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-block: 8px;
     align-items: stretch;
@@ -159,8 +159,7 @@ p.pa-comparison__measure { font-size: 13px; }
 .pa-comparison__date-status { display: grid; gap: 2px; margin-top: 3px; }
 .pa-comparison__dates button[aria-pressed=true] { background: var(--pa-ink); color: var(--pa-surface); border-color: var(--pa-ink); }
 .pa-comparison__dates button:hover:not([aria-pressed=true], :disabled) { border-color: var(--pa-ink); }
-.pa-overview-compare { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; color: var(--pa-accent); min-height: 34px; font-size: 13px; }
-.pa-overview-compare:hover { text-decoration: underline; }
+.pa-overview-compare { flex: 0 0 auto; margin: 0; min-height: 36px; }
 .is-comparing .pa-header > :is(.pa-search-fields, .pa-place-controls) { display: none; }
 .pa-comparison-map {
     position: absolute; z-index: 3; left: 10px; top: 10px; display: flex; align-items: center; gap: 2px;

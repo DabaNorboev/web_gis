@@ -1,14 +1,13 @@
-import { computed, onMounted, onBeforeUnmount, ref, type Ref } from 'vue'
-import { mapThemes, mapThemeStorageKey, type MapTheme } from '@/utils/mapTheme'
+import { readonly, onMounted, onBeforeUnmount, ref } from 'vue'
+import { defaultMapTheme, mapThemeStorageKey, parseMapTheme, type MapTheme } from '@/utils/mapTheme'
 
-const selectedTheme = ref<MapTheme | null>(null)
+const selectedTheme = ref<MapTheme>(defaultMapTheme)
 let initialized = false
-export function useMapTheme(siteScheme?: Readonly<Ref<'light' | 'dark'>>) {
-    const theme = computed(() => selectedTheme.value ?? siteScheme?.value ?? 'light')
+export function useMapTheme() {
     function restore() {
         try {
             const saved = window.localStorage.getItem(mapThemeStorageKey)
-            selectedTheme.value = saved === 'streets' ? 'light' : mapThemes.find(({ key }) => key === saved)?.key ?? null
+            selectedTheme.value = parseMapTheme(saved)
         } catch { /* Private browser storage may be disabled. */ }
     }
     function setTheme(value: MapTheme) {
@@ -20,5 +19,5 @@ export function useMapTheme(siteScheme?: Readonly<Ref<'light' | 'dark'>>) {
     function storage(event: StorageEvent) { if (event.key === mapThemeStorageKey || event.key === null) restore() }
     onMounted(() => { if (!initialized) { restore(); initialized = true }; window.addEventListener('storage', storage) })
     onBeforeUnmount(() => window.removeEventListener('storage', storage))
-    return { theme, setTheme }
+    return { theme: readonly(selectedTheme), setTheme }
 }

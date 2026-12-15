@@ -1,19 +1,30 @@
 <script setup lang="ts">
-import { Settings } from '@lucide/vue'
+import { ChevronDown } from '@lucide/vue'
+import { ref } from 'vue'
 import { categoryOrder, plannedPoiCategories, type PoiCategory } from '@/place-analysis'
-import UiIconButton from '@/components/ui/UiIconButton.vue'
 import PoiCategoryCheckbox from './PoiCategoryCheckbox.vue'
 
 defineProps<{ enabled: readonly PoiCategory[]; available: readonly PoiCategory[] }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ toggle: [PoiCategory] }>()
+const trigger = ref<HTMLButtonElement | null>(null)
+
+function close() {
+    open.value = false
+    trigger.value?.focus()
+}
 </script>
 
 <template>
-    <UiIconButton class="pa-outline pa-poi-settings" :icon="Settings" :aria-expanded="open"
-        label="Настроить категории" title="Настроить категории" aria-controls="pa-poi-category-settings"
-        @click="open = !open" />
-    <div v-show="open" id="pa-poi-category-settings" class="pa-poi-category-settings" role="group" aria-label="Показывать категории POI">
+    <div class="pa-poi-filter-bar">
+        <slot />
+        <button ref="trigger" class="pa-outline pa-poi-settings" type="button" :aria-expanded="open"
+            aria-controls="pa-poi-category-settings" @click="open = !open" @keydown.esc="open && close()">
+            Выбрать категории <ChevronDown :size="14" aria-hidden="true" />
+        </button>
+    </div>
+    <div v-show="open" id="pa-poi-category-settings" class="pa-poi-category-settings" role="group"
+        aria-label="Показывать категории POI" @keydown.esc.stop="close">
         <PoiCategoryCheckbox v-for="key in categoryOrder" :key="key" class="pa-poi-category"
             :category="key" :size="15" :checked="enabled.includes(key)" :disabled="!available.includes(key)" @toggle="emit('toggle', $event)">
             <small v-if="!available.includes(key)">Нет источника</small>

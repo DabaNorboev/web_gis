@@ -1,0 +1,40 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { categoryIcons } from './categoryIcons'
+import { categoryRingBackground } from '@/utils/categoryRing'
+import { categoryMeta, poiCategoryCount } from '@/place-analysis'
+import type { AnalysisBlock, PoiCategory } from '@/types/placeAnalysis'
+
+const props = defineProps<{ poi: AnalysisBlock<'poi'>; enabledCategories: readonly PoiCategory[] }>()
+
+function countLabel(category: PoiCategory): number | string {
+    const state = props.poi.availability_by_category?.[category]?.status
+    if (state === 'ERROR') return 'Ошибка'
+    if (state === 'UNAVAILABLE') return 'Нет данных'
+    const coverage = props.poi.coverage?.by_category?.[category]?.status
+    if (coverage === 'OUTSIDE_SERVICE_AREA') return 'Вне покрытия'
+    const count = poiCategoryCount(props.poi.data, category)
+    if (count !== null) return count
+    return coverage === 'PARTIAL' ? 'Частичное покрытие' : 'Неизвестно'
+}
+const poiOverview = computed(() => props.enabledCategories.map(key => ({ key, count: countLabel(key) })))
+const knownPoiCounts = computed(() => poiOverview.value.flatMap(row =>
+    typeof row.count === 'number' ? [{ key: row.key, count: row.count }] : []))
+const knownPoiTotal = computed(() => knownPoiCounts.value.reduce((sum, row) => sum + row.count, 0))
+const poiRingBackground = computed(() => categoryRingBackground(knownPoiCounts.value.map(row => ({
+    color: categoryMeta[row.key].color, count: row.count,
+}))))
+</script>
+
+<template>
+    <div class="pa-poi-overview">
+        <div class="pa-poi-ring" :style="{ background: poiRingBackground }" aria-hidden="true">
+            <span>{{ knownPoiCounts.length ? knownPoiTotal : '—' }}</span>
+        </div>
+        <dl class="pa-card__counts" aria-label="Объекты по выбранным категориям">
+            <div v-for="row in poiOverview" :key="row.key"><dt><component :is="categoryIcons[row.key]" :class="`pa-summary-icon--${row.key}`" :size="16" aria-hidden="true" />{{ categoryMeta[row.key].label }}</dt>
+                <dd :class="{ 'pa-count-value': typeof row.count === 'number' }">{{ row.count }}</dd></div>
+        </dl>
+    </div>
+    <p v-if="knownPoiCounts.length && knownPoiCounts.length < poiOverview.length" class="pa-note">На диаграмме — категории с известным количеством.</p>
+</template>

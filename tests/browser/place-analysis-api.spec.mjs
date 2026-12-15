@@ -148,7 +148,7 @@ test('API blocks arrive and retry independently; real POI selection and server c
     })
     await page.goto('/analysis')
     await showAnalysisSheet(page)
-    await expect(page.getByRole('heading', { name: 'Сначала выберите место', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Анализ территории', exact: true })).toBeVisible()
     const search = page.getByRole('banner').getByRole('combobox', { name: 'Поиск адреса' })
     for (const colorScheme of ['light', 'dark']) {
         await setSystemColorScheme(page, colorScheme)

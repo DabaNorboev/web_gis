@@ -225,6 +225,10 @@ test('both zones render contrasting, distinct outlines on vector and satellite m
         route.fulfill({ contentType: 'image/png', body: comparisonTile }))
     await page.emulateMedia({ colorScheme: 'dark' })
     await chooseA(page)
+    const mapView = page.getByRole('button', { name: 'Вид карты', exact: true })
+    await mapView.click()
+    await page.getByLabel('Тема подложки карты').selectOption('dark')
+    await mapView.click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
     await chooseBPoint(page, 92.92)
     await expect(page.getByRole('dialog', { name: 'Подтвердите точку' })).toContainText('Synthetic reference 1')
@@ -280,7 +284,7 @@ test('both zones render contrasting, distinct outlines on vector and satellite m
         const { background: observed } = await sampleOutline(side)
         expect(Math.max(contrast(observed, '255,255,255'), contrast(observed, side.stroke))).toBeGreaterThanOrEqual(3)
     }
-    for (const [hex, rgb] of [['#213e51', '33,62,81'], ['#252f38', '37,47,56'], ['#f0f2ee', '240,242,238']]) {
+    for (const [hex, rgb] of [['#213e51', '33,62,81'], ['#252f38', '37,47,56'], ['#f0ece5', '240,236,229']]) {
         await page.evaluate(color => window.__smokeMapIn('.pa-map').setPaintProperty('background', 'background-color', color), hex)
         await expectOutline(a, rgb)
         await expectOutline(b, rgb)
