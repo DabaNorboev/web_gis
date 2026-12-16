@@ -115,6 +115,15 @@ export interface SatelliteSelected {
     warnings?: SatelliteWarning[]
     limitations?: string[]
 }
+export interface SatelliteDateComparison {
+    earlier: string
+    later: string
+    common_pixels: number
+    common_fraction: number
+    earlier_mean_ndvi: number | null
+    later_mean_ndvi: number | null
+    delta_ndvi: number | null
+}
 export interface SatelliteData {
     status: 'READY'
     reason: null
@@ -124,6 +133,8 @@ export interface SatelliteData {
     mask_version: string
     legend_version: string
     available_dates: SatelliteReleaseRef[]
+    date_comparisons?: SatelliteDateComparison[]
+    ndvi_rasters?: { date: string; raster: SatelliteRasterSource }[]
     releases: SatelliteRelease[]
     delivery_status: 'READY' | 'UNAVAILABLE'
     legend: SatelliteLegend

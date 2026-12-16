@@ -1,6 +1,6 @@
 import { enableVegetation, openMapLayers, showAnalysisSheet, showSatelliteInLayers, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
-import { markSelectedSatelliteUnusable, responseFor } from '../frontend/fixtures/place-analysis.mjs'
+import { markSelectedSatelliteUnusable, responseFor, satelliteRaster } from '../frontend/fixtures/place-analysis.mjs'
 
 test.beforeEach(async ({ page }) => enableVegetation(page))
 
@@ -86,6 +86,52 @@ async function setOpacity(page, slider, value) {
         element.dispatchEvent(new Event('change', { bubbles: true }))
     }, value)
 }
+
+test('one place compares two NDVI dates through a keyboard-operated map swipe', async ({ page }) => {
+    const earlier = '2024-05-07', later = '2024-08-15'
+    const state = await setup(page, { changeSatellite: block => {
+        block.data.ndvi_rasters = [earlier, later].map(date => ({ date, raster: satelliteRaster(date, 'ndvi') }))
+        block.data.date_comparisons = [{ earlier, later, common_pixels: 1200, common_fraction: 0.75,
+            earlier_mean_ndvi: 0.3, later_mean_ndvi: 0.45, delta_ndvi: 0.15 }]
+    } })
+    await openSatellite(page)
+    await expectReady(page)
+    await expect(page.locator('.pa-ndvi-pair__result')).toBeVisible()
+    await expect(page.locator('.pa-ndvi-pair__result')).toContainText('Разница NDVI между снимками: +0,15')
+    await expect(page.locator('.pa-ndvi-pair__result')).toContainText(/75\s*% круга/)
+    const count = state.calls.length
+    const actions = page.locator('.pa-sat-actions')
+    await expect(actions).toHaveCSS('column-gap', '8px')
+    await actions.getByRole('button', { name: 'Открыть шторку NDVI на карте' }).click()
+    const slider = page.getByRole('slider', { name: 'Шторка сравнения NDVI' })
+    await expect(slider).toBeVisible()
+    await expect(slider).toHaveValue('50')
+    await expect.poll(() => sourceTiles(page, 'pa-ndvi-date-left-raster')).toContain(earlier)
+    await expect.poll(() => sourceTiles(page, 'pa-ndvi-date-right-raster')).toContain(later)
+    await expect.poll(() => state.tiles.some(tile => tile.path.includes(earlier)) && state.tiles.some(tile => tile.path.includes(later))).toBe(true)
+    await slider.press('ArrowRight')
+    await expect(slider).toHaveValue('51')
+    const divider = page.locator('.pa-ndvi-divider')
+    await expect(page.locator('.pa-ndvi-divider__controls')).toHaveCount(0)
+    await slider.press('Home')
+    await expect(slider).toHaveValue('0')
+    const start = () => divider.evaluate(el => parseFloat(el.style.getPropertyValue('--pa-ndvi-split')))
+    expect(await start()).toBeGreaterThan(0)
+    const circleStart = await start()
+    await page.evaluate(() => window.__smokeMapIn('.pa-map')?.panBy([35, 0], { duration: 0 }))
+    await expect.poll(start).not.toBe(circleStart)
+    await showAnalysisSheet(page)
+    await page.getByLabel('Область на карте', { exact: true }).selectOption('territory')
+    await expect.poll(start).toBe(0)
+    await slider.press('End')
+    await expect.poll(start).toBe(100)
+    await page.getByLabel('Область на карте', { exact: true }).selectOption('circle')
+    await expect.poll(start).toBeLessThan(100)
+    expect(state.calls).toHaveLength(count)
+    await slider.press('Escape')
+    await expect(slider).toHaveCount(0)
+    await expect.poll(() => sourceTiles(page, 'pa-ndvi-date-right-raster')).toBeUndefined()
+})
 
 test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and persistence across tabs', async ({ page }) => {
     const state = await setup(page)

@@ -124,6 +124,22 @@ function satelliteBlockData(d: any, releaseByDate: Map<string, any>): boolean {
         || new Set(d.available_dates.map((r: any) => r.date)).size !== d.available_dates.length) return false
     const readyDates = new Set(d.releases.filter((r: any) => r.status === 'READY').map((r: any) => r.date))
     if (!d.available_dates.every((r: any) => readyDates.has(r.date))) return false
+    if (d.ndvi_rasters !== undefined && (!Array.isArray(d.ndvi_rasters) || d.ndvi_rasters.length > readyDates.size
+        || !d.ndvi_rasters.every((item: any) => record(item) && readyDates.has(item.date)
+            && d.delivery_status === 'READY' && satelliteRaster(item.raster, item.date, 'ndvi'))
+        || new Set(d.ndvi_rasters.map((item: any) => item.date)).size !== d.ndvi_rasters.length)) return false
+    if (d.date_comparisons !== undefined && (!Array.isArray(d.date_comparisons) || d.date_comparisons.length > 15
+        || !d.date_comparisons.every((pair: any) => {
+            if (!record(pair) || !readyDates.has(pair.earlier) || !readyDates.has(pair.later) || pair.earlier >= pair.later) return false
+            const a = releaseByDate.get(pair.earlier).coverage
+            const b = releaseByDate.get(pair.later).coverage
+            if (a.circle_pixels !== b.circle_pixels || !Number.isSafeInteger(pair.common_pixels) || pair.common_pixels < 0
+                || pair.common_pixels > Math.min(a.usable_pixels, b.usable_pixels)
+                || pair.common_fraction !== pair.common_pixels / a.circle_pixels) return false
+            if (!pair.common_pixels) return pair.earlier_mean_ndvi === null && pair.later_mean_ndvi === null && pair.delta_ndvi === null
+            return [pair.earlier_mean_ndvi, pair.later_mean_ndvi].every(value => finite(value) && Math.abs(value) <= 1)
+                && finite(pair.delta_ndvi) && Math.abs(pair.delta_ndvi - (pair.later_mean_ndvi - pair.earlier_mean_ndvi)) < 1e-10
+        }) || new Set(d.date_comparisons.map((pair: any) => pair.earlier + '/' + pair.later)).size !== d.date_comparisons.length)) return false
     const selected = d.selected
     if (!record(selected) || !(selected.date === null || date(selected.date))
         || !['READY', 'UNAVAILABLE'].includes(selected.status)

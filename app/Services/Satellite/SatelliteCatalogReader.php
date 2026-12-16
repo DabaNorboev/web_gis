@@ -63,13 +63,20 @@ final class SatelliteCatalogReader
         }
         $rows = [];
         $available = [];
+        // Keep only valid samples, indexed by native pixel position inside this
+        // circle. The index is identical for every date on the pinned grid.
+        $samples = [];
+        $circlePixels = 0;
         foreach ($catalog['releases'] as $release) {
             $description = array_intersect_key($release, array_flip(['date', 'release_id', 'manifest_sha256', 'scenes', 'warnings', 'limitations']));
             try {
-                $result = $this->circle($catalog, $release, $x, $y, $radius);
+                $valid = [];
+                $result = $this->circle($catalog, $release, $x, $y, $radius, $valid, count($catalog['releases']) > 1);
                 $row = $description + $result;
                 if ($row['status'] === 'READY') {
                     $available[] = $description;
+                    $samples[$release['date']] = $valid;
+                    $circlePixels = $row['coverage']['circle_pixels'];
                 }
             } catch (RuntimeException $e) {
                 $failure = $e->getMessage() === 'READ_BUDGET_EXCEEDED' ? 'READ_BUDGET_EXCEEDED' : 'SATELLITE_RELEASE_UNTRUSTED';
@@ -79,10 +86,41 @@ final class SatelliteCatalogReader
             $rows[] = $row;
         }
 
+
+        $dateComparisons = [];
+        try {
+            ksort($samples, SORT_STRING);
+            $dates = array_keys($samples);
+            foreach ($dates as $i => $earlier) {
+                for ($j = $i + 1; $j < count($dates); $j++) {
+                    $this->budget();
+                    $later = $dates[$j];
+                    $count = 0;
+                    $earlierSum = $laterSum = 0.0;
+                    foreach ($samples[$earlier] as $position => $value) {
+                        if (isset($samples[$later][$position])) {
+                            $count++;
+                            $earlierSum += $value;
+                            $laterSum += $samples[$later][$position];
+                        }
+                    }
+                    $dateComparisons[] = ['earlier' => $earlier, 'later' => $later,
+                        'common_pixels' => $count, 'common_fraction' => $count / $circlePixels,
+                        'earlier_mean_ndvi' => $count ? $earlierSum / $count : null,
+                        'later_mean_ndvi' => $count ? $laterSum / $count : null,
+                        'delta_ndvi' => $count ? ($laterSum - $earlierSum) / $count : null];
+                }
+            }
+            $this->budget();
+        } catch (RuntimeException) {
+            // The optional pair summary must not make individual dates unavailable.
+            $dateComparisons = [];
+        }
+
         return ['status' => 'READY', 'reason' => null, 'catalog_sha256' => $this->trustedSha256,
             'source_index_sha256' => $catalog['source_index']['sha256'], 'method_version' => $catalog['method_version'],
             'mask_version' => $catalog['mask_version'], 'legend_version' => $catalog['legend_version'],
-            'available_dates' => $available, 'releases' => $rows,
+            'available_dates' => $available, 'releases' => $rows, 'date_comparisons' => $dateComparisons,
             'metrics' => ['read_bytes' => $this->bytes, 'seconds' => microtime(true) - $this->began, 'PHP_peak_bytes' => memory_get_peak_usage(true)]];
     }
 
@@ -135,7 +173,7 @@ final class SatelliteCatalogReader
         return $c;
     }
 
-    private function circle(array $catalog, array $release, float $x, float $y, int $radius): array
+    private function circle(array $catalog, array $release, float $x, float $y, int $radius, array &$valid, bool $collect): array
     {
         $g = $catalog['grid'];
         $t = $g['transform'];
@@ -217,6 +255,9 @@ final class SatelliteCatalogReader
                     $this->check($v['geographic'] === 1 && abs($v['ndvi']) <= 1, 'Invalid usable NDVI');
                     $counts['usable_pixels']++;
                     $sum += $v['ndvi'];
+                    if ($collect) {
+                        $valid[$counts['circle_pixels']] = $v['ndvi'];
+                    }
                 } else {
                     $this->check($v['ndvi'] == -9999, 'Unknown NDVI must remain nodata');
                 }

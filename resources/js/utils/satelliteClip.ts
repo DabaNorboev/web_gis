@@ -5,7 +5,7 @@ import type { Polygon } from 'geojson'
  * Capture the layers below the raster, then restore them outside its screen contour.
  * Keeping both passes adjacent to the raster also preserves user-defined layer order.
  */
-export function satelliteClipLayers(state: () => { enabled: boolean; area: Polygon | null; exclude?: Polygon },
+export function satelliteClipLayers(state: () => { enabled: boolean; area: Polygon | null; exclude?: Polygon; allowOutsideArea?: boolean; swipe?: { side: 'left' | 'right'; fraction: number } },
     id = 'pa-satellite-clip'): CustomLayerInterface[] {
     let map: MapLibreMap
     let texture: WebGLTexture | null = null
@@ -117,7 +117,7 @@ export function satelliteClipLayers(state: () => { enabled: boolean; area: Polyg
                     point(inner[i]!); point(outer[i]!); point(inner[j]!)
                     point(inner[j]!); point(outer[i]!); point(outer[j]!)
                 }
-            } else {
+            } else if (!state().allowOutsideArea) {
                 // Without confirmed geometry, never show the whole city as a circle.
                 vertices.push(-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1)
             }
@@ -127,6 +127,14 @@ export function satelliteClipLayers(state: () => { enabled: boolean; area: Polyg
                 for (let i = 1; i < excluded.length - 1; i++) {
                     point(excluded[0]); point(excluded[i]!); point(excluded[i + 1]!)
                 }
+            }
+            // Restore the backdrop outside this date's side of the swipe.
+            const swipe = state().swipe
+            if (swipe) {
+                const x = 2 * swipe.fraction - 1
+                const left = swipe.side === 'left' ? x : -1
+                const right = swipe.side === 'left' ? 1 : x
+                vertices.push(left, -1, right, -1, left, 1, left, 1, right, -1, right, 1)
             }
             gl.useProgram(program)
             gl.bindVertexArray(vao)

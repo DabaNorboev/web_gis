@@ -12,6 +12,8 @@ export function setVisibility(map: MapLibreMap, id: string, visible: boolean) {
 export const layerFillGroups: Record<AnalysisLayer, string[]> = {
     objects: ['pa-poi-fill', 'pa-poi-outline'],
     satellite: ['pa-satellite-clip-start', 'pa-satellite-true-color-raster', 'pa-satellite-ndvi-raster', 'pa-satellite-clip-end',
+        'pa-ndvi-date-left-clip-start', 'pa-ndvi-date-left-raster', 'pa-ndvi-date-left-clip-end',
+        'pa-ndvi-date-right-clip-start', 'pa-ndvi-date-right-raster', 'pa-ndvi-date-right-clip-end',
         'pa-comparison-a-clip-start', 'pa-comparison-a-raster', 'pa-comparison-a-clip-end',
         'pa-comparison-b-clip-start', 'pa-comparison-b-raster', 'pa-comparison-b-clip-end'],
     stations: [],

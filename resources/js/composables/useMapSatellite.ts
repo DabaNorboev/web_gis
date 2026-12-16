@@ -6,7 +6,14 @@ import type { SatelliteLayerKey, SatelliteRasterSource } from '@/types/placeAnal
 import { setVisibility } from '@/utils/analysisLayerOrder'
 import { satelliteClipLayers } from '@/utils/satelliteClip'
 
+export interface DateSwipeOverlay {
+    left: SatelliteRasterSource
+    right: SatelliteRasterSource
+    fraction: number
+}
+
 export interface SatelliteOverlay {
+    dateSwipe?: DateSwipeOverlay | null
     comparisonRasters: readonly { letter: string; area: Polygon; raster: SatelliteRasterSource }[]
     visible: boolean
     mode: SatelliteMode
@@ -27,10 +34,12 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
     }))
     const failedSources = reactive(new Set<string>())
     const rasterError = computed(() => failedSources.size > 0)
-    type RasterLayerKey = SatelliteLayerKey | 'comparison-a' | 'comparison-b'
+    type RasterLayerKey = SatelliteLayerKey | 'comparison-a' | 'comparison-b' | 'date-left' | 'date-right'
     const rasterLayers: Record<RasterLayerKey, { source: string; layer: string }> = {
         'true-color': { source: '', layer: 'pa-satellite-true-color-raster' },
         ndvi: { source: '', layer: 'pa-satellite-ndvi-raster' },
+        'date-left': { source: '', layer: 'pa-ndvi-date-left-raster' },
+        'date-right': { source: '', layer: 'pa-ndvi-date-right-raster' },
         'comparison-a': { source: '', layer: 'pa-comparison-a-raster' },
         'comparison-b': { source: '', layer: 'pa-comparison-b-raster' },
     }
@@ -49,7 +58,9 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
         const map = readyMap()
         if (!map) return
         if (!props.satellite.visible) failedSources.clear()
-        const next = { ...props.satellite.layers, 'comparison-a': comparedRasters.value.a?.raster, 'comparison-b': comparedRasters.value.b?.raster }
+        const swipe = props.satellite.dateSwipe
+        const next = { ...props.satellite.layers, 'comparison-a': comparedRasters.value.a?.raster, 'comparison-b': comparedRasters.value.b?.raster,
+            'date-left': swipe?.left, 'date-right': swipe?.right }
         let changed = false
         for (const key of rasterKeys) {
             const descriptor = next[key]
@@ -81,7 +92,8 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
         for (const key of rasterKeys) {
             const { layer } = rasterLayers[key]
             if (!map.getLayer(layer)) continue
-            const visible = props.satellite.visible && (active === key || key === 'comparison-a' || key === 'comparison-b')
+            const visible = props.satellite.visible && (swipe ? key === 'date-left' || key === 'date-right'
+                : active === key || key === 'comparison-a' || key === 'comparison-b')
             setVisibility(map, layer, visible)
             map.setPaintProperty(layer, 'raster-opacity', Math.max(0, Math.min(1, props.satellite.opacity)))
         }
@@ -91,6 +103,14 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
 
     function addSatelliteClips(map: MapLibreMap) {
         for (const layer of satelliteClipLayers(() => ({ enabled: props.satellite.scope === 'circle' && props.satellite.visible && !!props.satellite.layers, area: props.analysisArea }))) map.addLayer(layer)
+        for (const side of ['left', 'right'] as const) {
+            for (const layer of satelliteClipLayers(() => {
+                const swipe = props.satellite.dateSwipe
+                const territory = props.satellite.scope === 'territory'
+                return { enabled: props.satellite.visible && !!swipe, area: territory ? null : props.analysisArea,
+                    allowOutsideArea: territory, swipe: swipe ? { side, fraction: swipe.fraction } : undefined }
+            }, `pa-ndvi-date-${side}-clip`)) map.addLayer(layer)
+        }
         for (const side of ['a', 'b'] as const) {
             for (const layer of satelliteClipLayers(() => ({
                 enabled: props.satellite.visible && !!comparedRasters.value[side],
@@ -107,7 +127,10 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
     watch([
         () => props.satellite.visible, () => props.satellite.mode, () => props.satellite.scope,
         () => props.satellite.opacity, () => props.satellite.layers, () => props.satellite.comparisonRasters,
+        () => props.satellite.dateSwipe?.left, () => props.satellite.dateSwipe?.right,
     ], () => syncSatelliteRasters())
+
+    watch(() => props.satellite.dateSwipe?.fraction, () => readyMap()?.triggerRepaint())
 
     return { rasterError, syncSatelliteRasters, addSatelliteClips, onRasterError }
 }

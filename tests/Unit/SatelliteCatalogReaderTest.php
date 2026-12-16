@@ -73,10 +73,48 @@ class SatelliteCatalogReaderTest extends TestCase
         self::assertSame('READY', $r['status']);
         self::assertCount(2, $r['available_dates']);
         self::assertSame(0.0, $r['releases'][0]['mean_ndvi']);
+        self::assertSame(0.0, $r['date_comparisons'][0]['delta_ndvi']);
         self::assertEquals(1.0, $r['releases'][0]['coverage']['usable_fraction']);
         self::assertCount(2, $r['releases'][0]['scenes']);
         self::assertSame('EARLY_SPRING_SNOW', $r['releases'][0]['warnings'][0]['code']);
         self::assertLessThan(16 * 1024 * 1024, $r['metrics']['read_bytes']);
+    }
+
+    public function test_paired_difference_uses_only_common_pixels_and_keeps_zero_distinct_from_no_overlap(): void
+    {
+        $pixels = [90 * 128 + 90, 90 * 128 + 91, 90 * 128 + 92];
+        foreach (['2024-05-07', '2026-06-06'] as $i => $date) {
+            $path = $this->root."/cells/$date/0-0.bin";
+            $raw = file_get_contents($path);
+            $raw = substr_replace($raw, pack('gCCCC', -9999, 5, 2, 1, 1), $pixels[$i] * 8, 8);
+            $raw = substr_replace($raw, pack('gCCCC', -.5, 0, 2, 1, 1), $pixels[1 - $i] * 8, 8);
+            $raw = substr_replace($raw, pack('gCCCC', $i ? .75 : .25, 0, 2, 1, 1), $pixels[2] * 8, 8);
+            file_put_contents($path, $raw);
+            $this->catalog['releases'][$i]['tiles']['0-0']['sha256'] = hash('sha256', $raw);
+        }
+        $this->writeCatalog();
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $r = $reader->forProjectedPoint(494900, 6213100, 200);
+        $pair = $r['date_comparisons'][0];
+        $total = $r['releases'][0]['coverage']['circle_pixels'];
+        self::assertSame($total - 2, $pair['common_pixels']);
+        self::assertSame(($total - 2) / $total, $pair['common_fraction']);
+        self::assertEqualsWithDelta(.25 / ($total - 2), $pair['earlier_mean_ndvi'], 1e-12);
+        self::assertEqualsWithDelta(.75 / ($total - 2), $pair['later_mean_ndvi'], 1e-12);
+        self::assertEqualsWithDelta(.5 / ($total - 2), $pair['delta_ndvi'], 1e-12);
+
+        foreach (['2024-05-07', '2026-06-06'] as $i => $date) {
+            $path = $this->root."/cells/$date/0-0.bin";
+            $raw = str_repeat(pack('gCCCC', -9999, 5, 2, 1, 1), 128 * 128);
+            $raw = substr_replace($raw, pack('gCCCC', 0, 0, 2, 1, 1), $pixels[$i] * 8, 8);
+            file_put_contents($path, $raw);
+            $this->catalog['releases'][$i]['tiles']['0-0']['sha256'] = hash('sha256', $raw);
+        }
+        $this->writeCatalog();
+        $pair = (new SatelliteCatalogReader($this->root, $this->hash))
+            ->forProjectedPoint(494900, 6213100, 200)['date_comparisons'][0];
+        self::assertSame(0, $pair['common_pixels']);
+        self::assertNull($pair['delta_ndvi']);
     }
 
     public function test_full_circle_denominator_edge_outside_masks_and_seam(): void

@@ -33,10 +33,17 @@ class SatelliteProvider
             }
             $delivery = new SatelliteDelivery;
             $result['delivery_status'] = 'UNAVAILABLE';
+            $result['ndvi_rasters'] = [];
             $result['legend'] = config('satellite.legend');
             try {
                 $c = $delivery->catalog();
                 $result['delivery_status'] = 'READY';
+                foreach ($result['available_dates'] as $dateRef) {
+                    $raster = $delivery->sources($c, $dateRef)['ndvi'] ?? null;
+                    if ($raster !== null) {
+                        $result['ndvi_rasters'][] = ['date' => $dateRef['date'], 'raster' => $raster];
+                    }
+                }
                 if (isset($selected['manifest_sha256']) && ($selected['coverage']['prepared_pixels'] ?? 0) > 0) {
                     $selected['layers'] = $delivery->sources($c, $selected);
                 }

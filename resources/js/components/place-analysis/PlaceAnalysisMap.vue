@@ -138,6 +138,33 @@ const { addBoundary, addRadii } = useMapAreas(readyMap, props)
 const { restorePendingPoint } = useMapPlaceMarkers(readyMap, props, point => emit('drag-point', point))
 const { rasterError, syncSatelliteRasters, addSatelliteClips, onRasterError } = useMapSatellite(readyMap, props, applyLayerOrder)
 
+// Project the same polygon used by the raster mask and constrain the divider
+// to the part of its horizontal span visible on the map.
+const dateSwipeBounds = ref<readonly [number, number] | null>(null)
+function syncDateSwipeBounds() {
+    if (!map || !props.satellite.dateSwipe || props.satellite.scope !== 'circle') return
+    const ring = props.analysisArea?.coordinates[0]
+    const { clientWidth: width, clientHeight: height } = map.getCanvas()
+    if (!ring?.length || !width || !height) {
+        dateSwipeBounds.value = null
+        return
+    }
+    const projected = ring.map(point => map!.project([point[0]!, point[1]!]))
+    const minX = Math.max(0, Math.min(...projected.map(point => point.x)))
+    const maxX = Math.min(width, Math.max(...projected.map(point => point.x)))
+    const span = maxX - minX
+    if (span < 12 || Math.max(...projected.map(point => point.y)) < 0
+        || Math.min(...projected.map(point => point.y)) > height) {
+        dateSwipeBounds.value = null
+        return
+    }
+    const lower = (minX + span * .06) / width
+    const upper = (maxX - span * .06) / width
+    const previous = dateSwipeBounds.value
+    if (!previous || previous[0] !== lower || previous[1] !== upper) dateSwipeBounds.value = [lower, upper]
+}
+watch([() => !!props.satellite.dateSwipe, () => props.satellite.scope, () => props.analysisArea], syncDateSwipeBounds)
+
 setWorkerUrl(workerUrl)
 
 function applyLayerOrder() {
@@ -192,6 +219,8 @@ function initMap() {
     syncZoom()
     map.on('zoom', syncZoom)
     map.on('move', positionDraftCard)
+    map.on('move', syncDateSwipeBounds)
+    map.on('resize', syncDateSwipeBounds)
     map.addControl(new ScaleControl({ maxWidth: scaleControlWidth, unit: 'metric' }), 'bottom-left')
     imageryAttributionTarget.value = container.value.querySelector('.maplibregl-ctrl-bottom-right')
     map.on('moveend', spaceAddressMarkers)
@@ -288,6 +317,7 @@ function showCity(point: AnalysisPoint) {
 defineExpose({
     focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
     fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
+    dateSwipeBounds,
     closeMenus: () => toolbar.value?.closeMenus(),
 })
 
