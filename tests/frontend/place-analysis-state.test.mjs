@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as vue from 'vue'
 import { loadModule } from './support/vue-component.mjs'
-import { input, responseFor } from './fixtures/place-analysis.mjs'
+import { input, recommendLatest, responseFor } from './fixtures/place-analysis.mjs'
 const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url))
 const api = loadModule(new URL('../../resources/js/api/placeAnalysis.ts', import.meta.url), { './errors': errors, './geocoding': geocodingModule(errors) })
 function setup(timeoutMs = 1000) {
@@ -210,7 +210,38 @@ function setupRequests() {
     return { state, place, pending, requests, stop: () => { scope.stop(); cleanup() } }
 }
 
-test('date selection respects the radius, manual choice and disabling vegetation', async t => {
+test('the first catalog supplies one current observation without another read or a stale selection', async t => {
+    const { state, place, pending, requests, stop } = setupRequests()
+    t.after(stop)
+    requests.start()
+    const catalog = responseFor(pending[1].request, { satellite: 'READY' })
+    recommendLatest(catalog.blocks.satellite.data)
+    pending[1].resolve(catalog)
+    await nextTurn()
+    assert.deepEqual(pending.map(p => p.request.blocks[0]), ['poi', 'satellite', 'air'])
+    assert.equal(catalog.blocks.satellite.data.selected.reason, 'DATE_NOT_SELECTED')
+    assert.equal(requests.realDate.value, '2024-08-15')
+    assert.equal(state.input.value.date, requests.realDate.value)
+    assert.equal(state.blocks.satellite.response.date, requests.realDate.value)
+    assert.equal(state.map.value.date, null)
+    assert.equal(requests.mapData.satelliteData.value.selected.mean_ndvi, 0.44)
+    assert.ok(requests.mapData.satelliteLayers.value.ndvi)
+    requests.loadBlock('air')
+    assert.equal(state.blocks.satellite.phase, 'ready')
+    place.value = { ...place.value, lon: .3 }
+    requests.resetPlace()
+    requests.start()
+    const old = pending.at(-2)
+    const late = responseFor(old.request, { satellite: 'READY' })
+    recommendLatest(late.blocks.satellite.data)
+    requests.setSatelliteEnabled(false)
+    old.resolve(late)
+    await nextTurn()
+    assert.equal(requests.realDate.value, '')
+    assert.equal(requests.mapData.satelliteData.value, null)
+})
+
+test('legacy catalog date selection respects the radius, manual choice and disabling vegetation', async t => {
     const { place, pending, requests, stop } = setupRequests()
     t.after(stop)
     requests.start()

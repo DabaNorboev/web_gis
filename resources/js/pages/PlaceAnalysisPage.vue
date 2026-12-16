@@ -156,16 +156,6 @@ function startComparisonSelection(side: ComparisonSide, mode: 'address' | 'point
     if (mode === 'address') void nextTick(() => secondSearch.value?.focusInput())
     else enterPointMode('pick')
 }
-function selectComparisonMapPoi(id: string) {
-    if (!comparisonBoth.value && !showingSecond.value) return selectPoiFromMap(id)
-    secondPoi.value = id
-    mapRef.value?.centerPoi(id)
-}
-function selectComparisonMapStation(id: string) {
-    if (comparing.value) comparisonStation.value = id
-    else selectStationFromMap(id)
-}
-
 function showAnalysis() {
     radiusOpen.value = false
     if (placeMenuOpen.value) void nextTick(focusPlaceControl)
@@ -184,7 +174,7 @@ const {
     comparisonZones, comparisonZonePhase, retryComparisonZones, comparisonRasters,
 } = geometry
 const {
-    satelliteOverlay: normalSatelliteOverlay, satelliteAvailable, satelliteLabel, activeSatelliteLayers, activeSatelliteLegend,
+    satelliteOverlay: normalSatelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,
     ndviLegendVisible, showSatellite, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
 } = useSatelliteDisplay(requests.mapData, geometry, comparison, comparisonView, activeTab, replacingSelection, vegetationEnabled)
 const {
@@ -289,13 +279,13 @@ function changeSatelliteMode(mode: SatelliteMode) {
     if (satelliteMode.value === mode) return
     if (mode === 'snapshot') swipeEnabled.value = false
     satelliteMode.value = mode
-    if (showSatellite.value && satelliteLayers.value?.[mode === 'snapshot' ? 'true-color' : 'ndvi']) revealMobileMap()
+    if (showSatellite.value && previewAvailable.value) revealMobileMap()
 }
 
 function changeSatelliteScope(scope: 'territory' | 'circle') {
     if (satelliteScope.value === scope) return
     satelliteScope.value = scope
-    if (showSatellite.value && satelliteLayers.value?.[satelliteMode.value === 'snapshot' ? 'true-color' : 'ndvi']) revealMobileMap()
+    if (showSatellite.value && previewAvailable.value) revealMobileMap()
 }
 function toggleSatellitePreview() {
     if (!togglePreview() || !mobile.value) return
@@ -402,6 +392,11 @@ function selectPoi(id: string) {
 }
 
 function selectPoiFromMap(id: string) {
+    if (comparisonBoth.value || showingSecond.value) {
+        secondPoi.value = id
+        mapRef.value?.centerPoi(id)
+        return
+    }
     const poi = mapPois.value.find(item => item.id === id)
     if (!poi) return
     openResults()
@@ -436,6 +431,10 @@ function selectStation(id: string) {
 }
 
 function selectStationFromMap(id: string) {
+    if (comparing.value) {
+        comparisonStation.value = id
+        return
+    }
     openResults()
     selectTab('air')
     selectStation(id)
@@ -594,7 +593,7 @@ onMounted(() => {
                                         :swipe="{ earlier: swipeEarlier, later: swipeLater, pair: swipePair, available: swipeAvailable, active: !!dateSwipe }"
                                         @swipe-date="setSwipeDate" @toggle-swipe="toggleDateSwipe"
                                         :date="realDate" :satellite-mode="satelliteMode" :satellite-scope="satelliteScope" :applied-radius="appliedRadius"
-                                        :preview-available="!!activeSatelliteLayers?.[satelliteMode === 'ndvi' ? 'ndvi' : 'true-color']"
+                                        :preview-available="previewAvailable"
                                         :preview-visible="showSatellite && satelliteOpacity > 0" @preview="toggleSatellitePreview"
                                         @date="closeDateSwipe(); chooseSatelliteDate($event)" @satellite-mode="changeSatelliteMode" @satellite-scope="changeSatelliteScope" />
                                 </template>
@@ -658,9 +657,9 @@ onMounted(() => {
                     @highlight-address="(id, source) => (searchingSecond ? secondSearch : localSearchRef)?.highlightFromMap(id, source)"
                     @select-address="(searchingSecond ? secondSearch : localSearchRef)?.choose($event)"
                     @cancel-pick="cancelPoint"
-                    @select-poi="selectComparisonMapPoi"
+                    @select-poi="selectPoiFromMap"
                     @highlight-poi="(id, source) => comparing ? secondHighlight = id : highlightPoi(id, source)"
-                    @select-station="selectComparisonMapStation"
+                    @select-station="selectStationFromMap"
                     @retry-satellite="showingSecond ? comparison.retry('satellite') : loadBlock('satellite')"
                 >
                     <template #layers>

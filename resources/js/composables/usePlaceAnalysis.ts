@@ -109,6 +109,23 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
             if (current()) delete controllers[key]
         }
     }
+    // Adopt only the current, validated catalog. A normal date change invalidates this block.
+    function adoptSatelliteRecommendation() {
+        const state = blocks.satellite
+        const response = state.response
+        const block = response?.blocks.satellite
+        if (!input.value || input.value.date !== null || !response || response.radius_m !== input.value.radius_m
+            || state.phase !== 'ready' || block?.status !== 'READY' || !block.data.recommended) return
+        const { recommended, ...catalog } = block.data
+        const { date, layers } = recommended
+        const release = catalog.releases.find(row => row.date === date && row.status === 'READY')
+        if (!release) return
+        // Derive a dated view without modifying the server echo shared with the map.
+        const data = { ...catalog, selected: { ...release, layers } }
+        input.value = { ...input.value, date }
+        state.response = { ...response, date, blocks: { ...response.blocks, satellite: { ...block, data } } }
+        return date
+    }
     function loadAll() {
         needsRecovery = false
         return Promise.all(analysisBlockKeys.map(key => loadOne(key)))
@@ -153,5 +170,6 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         map.value = null
     }
     onBeforeUnmount(dispose)
-    return { input, blocks, map, cancelledBlocks: readonly(cancelledBlocks), setInput, load, loadAll, loadRadiusBlocks, setSatelliteEnabled, cancelLoading, dispose, retireSelection }
+    return { input, blocks, map, cancelledBlocks: readonly(cancelledBlocks), setInput, load, loadAll, loadRadiusBlocks,
+        adoptSatelliteRecommendation, setSatelliteEnabled, cancelLoading, dispose, retireSelection }
 }

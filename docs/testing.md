@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-14
+updated: 2026-12-16
 verified: not verified
 ---
 
@@ -137,6 +137,9 @@ docker run --rm --network=none --memory=1g --cpus=2 \
 | Проверить новый API с координатами | `backend-contract` сверяет JSON с клиентом, `security` проверяет синтетические отказы Laravel и Nginx |
 | Ускорить пространственный отбор | `performance` требует исходный замер, `gis-review` сохраняет объекты на границе радиуса |
 | Проверить удаление файла без импортов | `code-review` ищет стенды и динамических потребителей, сам ничего не удаляет |
+| Передать один клик через новый composable | `vue-boundaries` проверяет допустимость прямого вызова и наличие собственной задачи у посредника |
+| Убрать повторное обновление выключенных теней | `performance` считает вызовы после движения карты и проверяет однократную очистку при выключении. Вывод о FPS требует замера |
+| Сократить одинаковые тесты на телефоне и компьютере | `regression` проверяет, ловят ли они разные ошибки фокуса, перекрытия и ввода |
 
 ## PHP и PostGIS
 
@@ -166,7 +169,9 @@ docker compose exec php composer test:postgis -- --testsuite=PostGISWrite
 
 ## Frontend и browser
 
-В CI задача backend передаёт настоящие ответы Laravel на синтетических данных в тесты TypeScript. Новый временный каталог `POI_CONTRACT_DIR` содержит подкаталоги grocery, pharmacy, park и stops для двух радиусов в защищённой `web_gis_test`. Для воздуха и спутника используются `AIR_API_TEST_EXCHANGE` и `SATELLITE_API_FIXTURES_FILE`. Переменные потребителя и команда приведены в [workflow](../.github/workflows/tests.yml). Любой пропуск в этом наборе завершает задачу ошибкой. Проверки полных снимков запускаются отдельно со своими каталогами обмена.
+В CI задача frontend запускает `npm test`. Без файлов обмена тесты ответов Laravel пропускаются здесь и выполняются в backend. В `tests/frontend/*-real-response.test.mjs` помещайте только сценарии с ответами PHP. Обычные проверки на клиентских данных остаются в других файлах, например [проверки API](../tests/frontend/place-analysis-api.test.mjs).
+
+Задача backend запускает `node --test --test-reporter=tap tests/frontend/*-real-response.test.mjs` с ответами Laravel на синтетических данных. Новый временный каталог `POI_CONTRACT_DIR` содержит подкаталоги grocery, pharmacy, park и stops для двух радиусов в защищённой `web_gis_test`. Для воздуха и спутника используются `AIR_API_TEST_EXCHANGE` и `SATELLITE_API_FIXTURES_FILE`. Переменные потребителя и команда приведены в [workflow](../.github/workflows/tests.yml). Любой пропуск в этом наборе завершает задачу ошибкой. Проверки полных снимков запускаются отдельно со своими каталогами обмена.
 
 В PHP `AnalysisBoundariesTest` проверяет сервисы анализа на зависимости от HTTP и прямые вызовы помощников контейнера и HTTP. Проверка токенов не обнаруживает динамические вызовы.
 
@@ -184,7 +189,7 @@ docker compose exec php composer test:postgis -- --testsuite=PostGISWrite
 
 При оптимизации маркеров `place-analysis-object-list.spec.mjs` проверяет повторные события `moveend` без сдвига камеры. При неизменной видимости маркеры не должны перезаписывать `tabindex` и `hidden`. Этот тест измеряет записи атрибутов DOM. Частоту кадров и время работы WebGL измеряют отдельно.
 
-`npm test` проверяет настоящие TS-модули/composables/API/storage через `tests/frontend/support/vue-component.mjs`. После удаления прежних UI сохранены headless-части смешанных тестов; SSR/browser-сценарии удалённых страниц сняты. Loader по-прежнему отклоняет неизвестные модули/экспорты.
+`npm test` проверяет настоящие TS-модули/composables/API/storage через `tests/frontend/support/vue-component.mjs`. После удаления прежних UI сохранены headless-части смешанных тестов; SSR/browser-сценарии удалённых страниц сняты. В пределах одного процесса загрузчик повторно использует скомпилированный JS и список импортов для идентичного исходного текста. При каждом выполнении он заново создаёт модуль, передаёт глобальные значения и проверяет зависимости и экспорты.
 
 `PlaceAnalysisPageTest` проверяет `/` и redirects старых страниц без query/session. `place-analysis.spec.mjs` проверяет единственный экран, отсутствие демо и сохранность browser records. Остальные `place-analysis-*.spec.mjs` проверяют независимость блоков, ошибки/поздние ответы, подтверждение адреса и явный reverse, круг, категории POI, счётчики, связанный выбор, слои, клавиатуру и desktop/mobile.
 
@@ -268,7 +273,7 @@ docker compose exec -T php php vendor/bin/phpunit tests/Feature/SatelliteProvide
 scripts/satellite-python tests/etl/test_prepare_satellite_delivery.py -v
 ```
 
-Для проверки контракта PHP и TS задать `SATELLITE_API_FIXTURES_FILE` с путём к новому файлу в доступном обоим тестовым контейнерам временном каталоге. `SatelliteProviderApiTest` сохраняет тела четырёх синтетических HTTP-ответов. `node --test tests/frontend/place-analysis-api.test.mjs` с тем же путём прогоняет их через клиентский валидатор и проверяет отказ при повреждённом URL тайла. `tests/browser/place-analysis-satellite.spec.mjs` проверяет состояния блока, доступность слоя и сохранение выбранного POI на offline-стенде.
+Для проверки контракта PHP и TS задать `SATELLITE_API_FIXTURES_FILE` с путём к новому файлу в доступном обоим тестовым контейнерам временном каталоге. `SatelliteProviderApiTest` сохраняет тела пяти синтетических HTTP-ответов. `node --test tests/frontend/place-analysis-real-response.test.mjs` с тем же путём прогоняет их через клиентский валидатор и проверяет отказ при повреждённом URL тайла. `tests/browser/place-analysis-satellite.spec.mjs` проверяет состояния блока, доступность слоя и сохранение выбранного POI на offline-стенде.
 
 Реальные PNG отдельно: `scripts/satellite-python tests/Satellite/check_delivery.py --delivery <delivery> --sha256 <delivery-pin> --index data/satellite/krasnoyarsk-2024-2026-city-v1.json --output <новый-файл.json>`. Проверяются все hashes/типы/alpha/палитра, независимые inverse-projected центры z13 и соответствие manifest даты; ETL/радиометрия заново не проверяются.
 
@@ -297,7 +302,7 @@ APP_CONFIG_CACHE="$PWD/$air_exchange/config.php" DB_CONNECTION=sqlite DB_DATABAS
   AIR_API_TEST_EXCHANGE="$PWD/$air_exchange" php vendor/bin/phpunit --do-not-cache-result \
   tests/Feature/AirRefreshScheduleTest.php tests/Feature/AirSnapshotApiTest.php tests/Feature/PlaceAnalysisApiTest.php
 docker compose exec -T --user node -e AIR_API_TEST_EXCHANGE="/var/www/html/$air_exchange" node \
-  node --test tests/frontend/place-analysis-api.test.mjs tests/frontend/place-analysis-state.test.mjs tests/frontend/place-analysis-point-address.test.mjs
+  node --test tests/frontend/place-analysis-api.test.mjs tests/frontend/place-analysis-real-response.test.mjs tests/frontend/place-analysis-state.test.mjs tests/frontend/place-analysis-point-address.test.mjs
 docker compose exec -T --user node node npm run typecheck
 scripts/check-docs
 git diff --check

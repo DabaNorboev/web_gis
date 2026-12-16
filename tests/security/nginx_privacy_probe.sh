@@ -49,6 +49,22 @@ wget -S -O /dev/null --header='Referer: http://synthetic.invalid/?private=SYNTHE
  'http://127.0.0.1:28080/index.html?private=SYNTHETIC_PRIVATE_CANARY' > "$audit_dir/client.txt" 2>&1
 grep -qi 'Referrer-Policy: no-referrer' "$audit_dir/client.txt"
 printf 'STAGE: synthetic GET and header checked\n'
+stage='versioned assets only'
+mkdir -p "$audit_dir/www/build/assets"
+for asset in app-Abcd_12-.js theme-12345678.css app.js; do
+ head -c 8192 /dev/zero | tr '\0' x > "$audit_dir/www/build/assets/$asset"
+done
+for asset in app-Abcd_12-.js theme-12345678.css; do
+ wget -S --header='Accept-Encoding: gzip' -O /dev/null "http://127.0.0.1:28080/build/assets/$asset" > "$audit_dir/gzip.txt" 2>&1
+ grep -qi 'Content-Encoding: gzip' "$audit_dir/gzip.txt"
+ grep -qi 'Vary: Accept-Encoding' "$audit_dir/gzip.txt"
+ grep -qi 'Cache-Control: public, max-age=31536000, immutable' "$audit_dir/gzip.txt"
+ grep -qi 'Referrer-Policy: no-referrer' "$audit_dir/gzip.txt"
+done
+for path in index.html build/assets/app.js build/assets/missing-12345678.js; do
+ wget -S -O /dev/null "http://127.0.0.1:28080/$path" > "$audit_dir/plain.txt" 2>&1 || grep -q '404' "$audit_dir/plain.txt"
+ if grep -qi 'immutable' "$audit_dir/plain.txt"; then exit 1; fi
+done
 stage='point upstream status and privacy headers'
 # Point labels use the same privacy boundary with a smaller in-memory body.
 point_body='{"lon":0,"lat":0,"label":"SYNTHETIC_PRIVATE_CANARY"}'

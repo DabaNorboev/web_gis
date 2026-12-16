@@ -45,7 +45,7 @@ test('place controls are in the header and wrap without moving tabs into it', as
     await searchInput.click()
     await expect(searchInput).toBeFocused()
     const [field, pickButton, bar, results, settingsButton] = await Promise.all(
-        [search, point, header, page.locator('.pa-selection-hint'), preferences].map(item => item.boundingBox()),
+        [search, point, header, page.getByRole('region', { name: 'Анализ территории', exact: true }), preferences].map(item => item.boundingBox()),
     )
     expect(settingsButton.y).toBe(field.y)
     expect(settingsButton.x).toBeGreaterThan(field.x + field.width)

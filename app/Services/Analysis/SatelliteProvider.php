@@ -34,12 +34,20 @@ class SatelliteProvider
             $delivery = new SatelliteDelivery;
             $result['delivery_status'] = 'UNAVAILABLE';
             $result['ndvi_rasters'] = [];
+            // Keep selected and the request echo unchanged for catalog clients.
+            if ($date === null && $result['available_dates']) {
+                $result['recommended'] = ['date' => max(array_column($result['available_dates'], 'date')), 'layers' => null];
+            }
             $result['legend'] = config('satellite.legend');
             try {
                 $c = $delivery->catalog();
                 $result['delivery_status'] = 'READY';
                 foreach ($result['available_dates'] as $dateRef) {
-                    $raster = $delivery->sources($c, $dateRef)['ndvi'] ?? null;
+                    $layers = $delivery->sources($c, $dateRef);
+                    if ($dateRef['date'] === ($result['recommended']['date'] ?? null)) {
+                        $result['recommended']['layers'] = $layers;
+                    }
+                    $raster = $layers['ndvi'] ?? null;
                     if ($raster !== null) {
                         $result['ndvi_rasters'][] = ['date' => $dateRef['date'], 'raster' => $raster];
                     }

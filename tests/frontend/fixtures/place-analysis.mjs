@@ -59,6 +59,11 @@ export function satelliteRaster(date, layer) {
         attribution: 'Synthetic satellite fixture',
     }
 }
+export function recommendLatest(data) {
+    const date = data.available_dates.map(r => r.date).sort().at(-1)
+    if (date) data.recommended = { date, layers: data.delivery_status === 'READY'
+        ? { 'true-color': satelliteRaster(date, 'true-color'), ndvi: satelliteRaster(date, 'ndvi') } : null }
+}
 export function satelliteDataFor(date) {
     const dates = ['2024-05-07', '2024-08-15']
     const releases = dates.map(satelliteRelease)

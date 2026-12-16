@@ -1,18 +1,11 @@
-import { geocodingModule } from './support/geocoding.mjs'
+import { analysisApi } from './support/analysis-api.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { loadModule } from './support/vue-component.mjs'
-import { airSnapshot, input, keys, markSelectedSatelliteUnusable, responseFor } from './fixtures/place-analysis.mjs'
-const errorsUrl = new URL('../../resources/js/api/errors.ts', import.meta.url)
-const apiUrl = new URL('../../resources/js/api/placeAnalysis.ts', import.meta.url)
-function setup(fetch) {
-    const errors = loadModule(errorsUrl, {}, { fetch })
-    return { ...errors, ...loadModule(apiUrl, { './errors': errors, './geocoding': geocodingModule(errors) }) }
-}
+import { airSnapshot, input, keys, markSelectedSatelliteUnusable, responseFor, satelliteCoverage, satelliteRaster } from './fixtures/place-analysis.mjs'
+
 test('POST defaults, exact point echo, separate block selection and privacy options', async () => {
     const calls = []
-    const api = setup(async (url, options) => {
+    const api = analysisApi(async (url, options) => {
         calls.push({ url, options })
         return new Response(JSON.stringify(responseFor(JSON.parse(options.body))))
     })
@@ -26,7 +19,7 @@ test('POST defaults, exact point echo, separate block selection and privacy opti
 })
 test('address echo uses resolver point, station IDs compare as sets, READY payloads validate', async () => {
     const request = { place: { kind: 'address', address_id: 'osm:way:1' }, stations: { selected_ids: ['a', 'b'] } }
-    const api = setup(async () => {
+    const api = analysisApi(async () => {
         const response = responseFor(request, { poi: 'READY', satellite: 'READY', air: 'READY' })
         response.station_selection.selected_ids.reverse()
         return new Response(JSON.stringify(response))
@@ -45,13 +38,13 @@ test('foreign/incomplete echo, contour/bbox, block statuses and payloads are rej
         r => r.blocks.poi.coverage.by_category.park.status = 'PARTIAL', r => delete r.blocks.poi.method_version, r => r.calculated_at = 'unknown', r => r.blocks.poi.calculated_at = null]
     for (const change of changes) {
         const r = responseFor(input, { poi: 'READY' }); change(r)
-        const api = setup(async () => new Response(JSON.stringify(r)))
+        const api = analysisApi(async () => new Response(JSON.stringify(r)))
         await assert.rejects(api.fetchPlaceAnalysis(input), e => e.kind === 'invalid_response')
     }
 })
 test('invalid inputs are rejected before fetch; normalized snapshot never mutates caller', async () => {
     let calls = 0
-    const api = setup(async () => { calls++; return new Response('{}') })
+    const api = analysisApi(async () => { calls++; return new Response('{}') })
     for (const extra of [{ radius_m: 199 }, { radius_m: 1001 }, { radius_m: '500' }, { radius_m: null }, { date: '2026-02-29' }, { date: 'bad' },
         { blocks: [] }, { blocks: ['poi', 'poi'] }, { stations: { selected_ids: ['x', 'x'] } }, { stations: { radius_m: 999 } }, { stations: null }, { stations: { radius_m: null } }, { stations: { selected_ids: null } }]) {
         await assert.rejects(api.fetchPlaceAnalysis({ ...input, ...extra }), e => e.status === 422)
@@ -63,14 +56,14 @@ test('invalid inputs are rejected before fetch; normalized snapshot never mutate
 })
 test('HTTP, network, invalid JSON, timeout and cancel are safe and distinct, without fallback', async () => {
     for (const status of [404, 413, 415, 422, 429, 503]) {
-        const api = setup(async () => new Response(JSON.stringify({ message: 'PRIVATE_CANARY', code: status === 404 ? 'ADDRESS_NOT_FOUND' : 'SERVICE_UNAVAILABLE' }), { status, headers: { 'Retry-After': '60' } }))
+        const api = analysisApi(async () => new Response(JSON.stringify({ message: 'PRIVATE_CANARY', code: status === 404 ? 'ADDRESS_NOT_FOUND' : 'SERVICE_UNAVAILABLE' }), { status, headers: { 'Retry-After': '60' } }))
         await assert.rejects(api.fetchPlaceAnalysis(input), e => e.kind === 'http' && e.status === status && !String(e).includes('PRIVATE_CANARY') && (status !== 429 || e.retryAfter === '60'))
     }
-    await assert.rejects(setup(async () => { throw new Error('PRIVATE_CANARY') }).fetchPlaceAnalysis(input), e => e.kind === 'network' && !String(e).includes('PRIVATE_CANARY'))
-    await assert.rejects(setup(async () => new Response('PRIVATE_CANARY')).fetchPlaceAnalysis(input), e => e.kind === 'invalid_response' && !String(e).includes('PRIVATE_CANARY'))
+    await assert.rejects(analysisApi(async () => { throw new Error('PRIVATE_CANARY') }).fetchPlaceAnalysis(input), e => e.kind === 'network' && !String(e).includes('PRIVATE_CANARY'))
+    await assert.rejects(analysisApi(async () => new Response('PRIVATE_CANARY')).fetchPlaceAnalysis(input), e => e.kind === 'invalid_response' && !String(e).includes('PRIVATE_CANARY'))
     for (const [name, kind] of [['AbortError', 'cancelled'], ['TimeoutError', 'timeout']]) {
         const controller = new AbortController(); controller.abort(new DOMException('PRIVATE_CANARY', name))
-        await assert.rejects(setup(async () => { throw controller.signal.reason }).fetchPlaceAnalysis(input, controller.signal), e => e.kind === kind)
+        await assert.rejects(analysisApi(async () => { throw controller.signal.reason }).fetchPlaceAnalysis(input, controller.signal), e => e.kind === kind)
     }
 })
 
@@ -82,7 +75,7 @@ test('grocery-only READY keeps unknown categories distinct from covered zero and
         b.coverage.by_category.grocery.status = partial ? 'PARTIAL' : 'COVERED'
         for (const key of ['pharmacy', 'official_stop', 'park']) b.coverage.by_category[key].status = 'UNKNOWN'
         b.data = { items: [], count: null, counts_by_category: { grocery: partial ? null : 0, pharmacy: null, official_stop: null, park: null } }
-        const api = setup(async () => new Response(JSON.stringify(r)))
+        const api = analysisApi(async () => new Response(JSON.stringify(r)))
         const response = await api.fetchPlaceAnalysis(input)
         assert.equal(response.blocks.poi.data.counts_by_category.grocery, partial ? null : 0)
         assert.equal(response.blocks.poi.data.counts_by_category.pharmacy, null)
@@ -91,14 +84,14 @@ test('grocery-only READY keeps unknown categories distinct from covered zero and
 
 test('satellite catalog, selected observation, raster descriptors and legend validate without POI or air', async () => {
     const catalogRequest = { ...input, blocks: ['satellite'] }
-    let api = setup(async () => new Response(JSON.stringify(responseFor(catalogRequest, { satellite: 'READY' }))))
+    let api = analysisApi(async () => new Response(JSON.stringify(responseFor(catalogRequest, { satellite: 'READY' }))))
     let result = await api.fetchPlaceAnalysis(catalogRequest)
     assert.equal(result.blocks.satellite.data.selected.reason, 'DATE_NOT_SELECTED')
     assert.equal(result.blocks.satellite.data.available_dates.length, 2)
     assert.equal(result.blocks.satellite.data.available_dates[0].warnings[0].code, 'EARLY_SPRING_SNOW')
 
     const selectedRequest = { ...input, date: '2024-05-07', blocks: ['satellite'] }
-    api = setup(async () => new Response(JSON.stringify(responseFor(selectedRequest, { satellite: 'READY' }))))
+    api = analysisApi(async () => new Response(JSON.stringify(responseFor(selectedRequest, { satellite: 'READY' }))))
     result = await api.fetchPlaceAnalysis(selectedRequest)
     const data = result.blocks.satellite.data
     assert.equal(data.selected.status, 'READY'); assert.equal(data.selected.date, '2024-05-07')
@@ -108,10 +101,49 @@ test('satellite catalog, selected observation, raster descriptors and legend val
     assert.equal(data.legend.version, 'ndvi-fixed-v2'); assert.equal(data.legend.unknown.label, 'Неизвестно / исключено маской')
 
     const missingRequest = { ...input, date: '2024-02-29', blocks: ['satellite'] }
-    api = setup(async () => new Response(JSON.stringify(responseFor(missingRequest, { satellite: 'READY' }))))
+    api = analysisApi(async () => new Response(JSON.stringify(responseFor(missingRequest, { satellite: 'READY' }))))
     result = await api.fetchPlaceAnalysis(missingRequest)
     assert.equal(result.blocks.satellite.data.selected.reason, 'DATE_NOT_IN_CATALOG')
     assert.equal(result.blocks.satellite.data.selected.layers, null)
+})
+
+test('only the latest usable catalog date is eligible for automatic selection', async () => {
+    const request = { ...input, blocks: ['satellite'] }
+    const response = responseFor(request, { satellite: 'READY' })
+    const data = response.blocks.satellite.data
+    data.available_dates.reverse()
+    data.delivery_status = 'UNAVAILABLE'
+    data.recommended = { date: '2024-08-15', layers: null }
+    const api = analysisApi(async () => new Response(JSON.stringify(response)))
+    const read = () => api.fetchPlaceAnalysis(request)
+    assert.equal((await read()).blocks.satellite.data.selected.reason, 'DATE_NOT_SELECTED')
+    data.recommended.date = '2024-05-07'
+    await assert.rejects(read, e => e.kind === 'invalid_response')
+    data.recommended.date = '2024-08-15'
+    data.releases[1].coverage = satelliteCoverage(1600, 0)
+    await assert.rejects(read, e => e.kind === 'invalid_response')
+})
+
+test('NDVI comparison distinguishes no overlap from zero change and binds rasters to dates', async () => {
+    const request = { ...input, blocks: ['satellite'] }
+    const response = responseFor(request, { satellite: 'READY' })
+    const data = response.blocks.satellite.data
+    const [earlier, later] = data.available_dates.map(item => item.date)
+    for (const release of data.releases) release.coverage = satelliteCoverage(1600, 800)
+    const pair = { earlier, later, common_pixels: 0, common_fraction: 0,
+        earlier_mean_ndvi: null, later_mean_ndvi: null, delta_ndvi: null }
+    data.date_comparisons = [pair]
+    data.ndvi_rasters = [{ date: earlier, raster: satelliteRaster(earlier, 'ndvi') }]
+    const api = analysisApi(async () => new Response(JSON.stringify(response)))
+    const read = async () => (await api.fetchPlaceAnalysis(request)).blocks.satellite.data.date_comparisons[0]
+    assert.equal((await read()).delta_ndvi, null)
+    pair.delta_ndvi = 0
+    await assert.rejects(read, e => e.kind === 'invalid_response')
+    Object.assign(pair, { common_pixels: 400, common_fraction: 0.25,
+        earlier_mean_ndvi: 0.3, later_mean_ndvi: 0.3 })
+    assert.equal((await read()).delta_ndvi, 0)
+    data.ndvi_rasters[0].date = later
+    await assert.rejects(read, e => e.kind === 'invalid_response')
 })
 
 test('malformed satellite descriptors, legend, selected release and coverage fractions are rejected', async () => {
@@ -136,7 +168,7 @@ test('malformed satellite descriptors, legend, selected release and coverage fra
     ]
     for (const change of changes) {
         const response = responseFor(request, { satellite: 'READY' }); change(response)
-        const api = setup(async () => new Response(JSON.stringify(response)))
+        const api = analysisApi(async () => new Response(JSON.stringify(response)))
         await assert.rejects(api.fetchPlaceAnalysis(request), e => e.kind === 'invalid_response')
     }
 })
@@ -144,7 +176,7 @@ test('malformed satellite descriptors, legend, selected release and coverage fra
 test('only the satellite block accepts SATELLITE_READ_FAILED and leaves READY POI available', async () => {
     const response = responseFor(input, { satellite: 'ERROR', poi: 'READY' })
     response.blocks.satellite.code = 'SATELLITE_READ_FAILED'
-    const api = setup(async () => new Response(JSON.stringify(response)))
+    const api = analysisApi(async () => new Response(JSON.stringify(response)))
     const result = await api.fetchPlaceAnalysis(input)
     assert.equal(result.blocks.satellite.status, 'ERROR')
     assert.equal(result.blocks.poi.data.count, 1)
@@ -154,7 +186,7 @@ test('only the satellite block accepts SATELLITE_READ_FAILED and leaves READY PO
     for (const key of ['poi', 'air']) {
         const invalid = responseFor(input, { [key]: 'ERROR' })
         invalid.blocks[key].code = 'SATELLITE_READ_FAILED'
-        await assert.rejects(setup(async () => new Response(JSON.stringify(invalid))).fetchPlaceAnalysis(input), e => e.kind === 'invalid_response')
+        await assert.rejects(analysisApi(async () => new Response(JSON.stringify(invalid))).fetchPlaceAnalysis(input), e => e.kind === 'invalid_response')
     }
 })
 
@@ -163,7 +195,7 @@ test('a selected date without usable NDVI can carry valid imagery independently'
     const response = responseFor(request, { satellite: 'READY' })
     const data = response.blocks.satellite.data
     markSelectedSatelliteUnusable(data)
-    const api = setup(async () => new Response(JSON.stringify(response)))
+    const api = analysisApi(async () => new Response(JSON.stringify(response)))
     const selected = (await api.fetchPlaceAnalysis(request)).blocks.satellite.data.selected
     assert.equal(selected.mean_ndvi, null)
     assert.equal(selected.mean_ndvi_reason, 'NO_USABLE_NDVI')
@@ -181,34 +213,11 @@ test('a selected date without usable NDVI can carry valid imagery independently'
     ]) {
         const invalid = structuredClone(response)
         corrupt(invalid.blocks.satellite.data)
-        await assert.rejects(setup(async () => new Response(JSON.stringify(invalid))).fetchPlaceAnalysis(request), e => e.kind === 'invalid_response')
+        await assert.rejects(analysisApi(async () => new Response(JSON.stringify(invalid))).fetchPlaceAnalysis(request), e => e.kind === 'invalid_response')
     }
     data.delivery_status = 'UNAVAILABLE'
     data.selected.layers = null
     assert.equal((await api.fetchPlaceAnalysis(request)).blocks.satellite.data.selected.layers, null)
-})
-
-const satelliteApiFixturesFile = process.env.SATELLITE_API_FIXTURES_FILE
-test('PHP satellite API responses pass through the production TS validator', { skip: !satelliteApiFixturesFile }, async () => {
-    const bodies = JSON.parse(readFileSync(satelliteApiFixturesFile, 'utf8'))
-    const request = { place: { kind: 'point', lon: 92.9, lat: 56 }, radius_m: 1000, date: '2024-05-07' }
-    const fetchResponse = (body, input = request) => setup(async () => new Response(body)).fetchPlaceAnalysis(input)
-    const unusable = (await fetchResponse(bodies.unusable)).blocks.satellite.data.selected
-    assert.equal(unusable.mean_ndvi, null)
-    assert.equal(unusable.mean_ndvi_reason, 'NO_USABLE_NDVI')
-    assert.ok(unusable.layers['true-color'])
-
-    const withoutDelivery = (await fetchResponse(bodies.withoutDelivery)).blocks.satellite.data
-    assert.equal(withoutDelivery.delivery_status, 'UNAVAILABLE')
-    assert.equal(withoutDelivery.selected.layers, null)
-    const ready = (await fetchResponse(bodies.ready, { ...request, date: '2026-06-06' })).blocks.satellite.data.selected
-    assert.equal(ready.mean_ndvi, 0)
-    assert.ok(ready.layers.ndvi)
-    assert.equal((await fetchResponse(bodies.readError)).blocks.satellite.code, 'SATELLITE_READ_FAILED')
-
-    const corrupt = JSON.parse(bodies.unusable)
-    corrupt.blocks.satellite.data.selected.layers.ndvi.tiles[0] += '?unexpected=1'
-    await assert.rejects(fetchResponse(JSON.stringify(corrupt)), e => e.kind === 'invalid_response')
 })
 
 test('air history validates hourly gaps, literal source time, zero and unknown QC', async () => {
@@ -224,7 +233,7 @@ test('air history validates hourly gaps, literal source time, zero and unknown Q
         ],
     }
     let calls = 0
-    const { fetchAirStationHistory, validateAirStationHistory } = setup(async (path, options) => {
+    const { fetchAirStationHistory, validateAirStationHistory } = analysisApi(async (path, options) => {
         calls++
         assert.equal(path, `/api/v1/air/snapshots/${request.snapshot_version}/stations/1001/history`)
         assert.equal(options.cache, 'no-store')
@@ -260,7 +269,7 @@ test('one hour must echo the exact snapshot, hour and set of stations', async ()
         ],
     }
     let calls = 0
-    const { fetchAirSnapshotHour, validateAirSnapshotHour } = setup(async (path, options) => {
+    const { fetchAirSnapshotHour, validateAirSnapshotHour } = analysisApi(async (path, options) => {
         calls++
         const url = new URL(path, 'http://fixture')
         assert.equal(url.pathname, `/api/v1/air/snapshots/${request.snapshot_version}/hour`)
@@ -285,16 +294,6 @@ test('one hour must echo the exact snapshot, hour and set of stations', async ()
     }
 })
 
-test('the client accepts snapshot hours served by PHP', { skip: !process.env.AIR_API_TEST_EXCHANGE }, () => {
-    const directory = process.env.AIR_API_TEST_EXCHANGE
-    const payload = JSON.parse(readFileSync(`${directory}/snapshot-hours.json`, 'utf8'))
-    const { validateAirSnapshotHour } = setup(() => { throw new Error('No network expected') })
-    for (const data of [payload.first, payload.second]) {
-        const { snapshot_version, observed_at_raw } = data
-        assert.deepEqual(validateAirSnapshotHour(data, { snapshot_version, observed_at_raw, station_ids: ['1001', '1002'] }), data)
-    }
-})
-
 test('station distances accept zero with verified coordinates and reject invented distances', () => {
     const request = { ...input, blocks: ['air'] }
     const response = responseFor(request, { air: 'READY' })
@@ -308,7 +307,7 @@ test('station distances accept zero with verified coordinates and reject invente
     }
     data.stations = [located]
     data.counts.unlocated = 1
-    const api = setup(() => assert.fail('No HTTP needed'))
+    const api = analysisApi(() => assert.fail('No HTTP needed'))
     const check = () => api.validateAnalysisResponse(response, api.normalizeAnalysisInput(request)).blocks.air.data.stations[0]
     assert.equal(check().distance_m, 0)
     located.coordinate_reason = 'A12_PILOT_OPERATOR_MAP_INTERPRETATION'
@@ -345,7 +344,7 @@ test('the default hour identifies the latest numeric observation without mistaki
             row_count: 2, null_values: 1, missing_hour_bins: 1 },
     }]
     data.counts.unlocated = 1
-    const api = setup(() => assert.fail('No HTTP needed'))
+    const api = analysisApi(() => assert.fail('No HTTP needed'))
     const validate = () => api.validateAnalysisResponse(response, api.normalizeAnalysisInput(request)).blocks.air.data
     assert.equal(validate().last_numeric_observed_at_raw, undefined)
     data.last_numeric_observed_at_raw = first
@@ -361,46 +360,9 @@ test('the default hour identifies the latest numeric observation without mistaki
     assert.throws(validate, { kind: 'invalid_response' })
 })
 
-const airExchange = process.env.AIR_API_TEST_EXCHANGE
-test('actual PHP summaries and histories pass the TypeScript validators', { skip: !airExchange }, () => {
-    const api = setup(() => assert.fail('The exchange uses captured responses only'))
-    for (const name of ['a11', 'synthetic', 'unavailable']) {
-        const { request, summary, histories } = JSON.parse(readFileSync(`${airExchange}/${name}.json`, 'utf8'))
-        const block = api.validateAnalysisResponse(summary, api.normalizeAnalysisInput(request)).blocks.air
-        if (block.status === 'UNAVAILABLE') {
-            assert.equal(name, 'unavailable')
-            assert.equal(block.code, 'AIR_SOURCE_UNAVAILABLE')
-            continue
-        }
-        assert.equal(block.status, 'READY')
-        for (const history of histories) {
-            const checked = api.validateAirStationHistory(history, {
-                snapshot_version: block.data.snapshot_version, station_id: history.station_id,
-            })
-            assert.equal(checked.freshness, 'UNKNOWN')
-            assert.equal(checked.timezone, null)
-            if (name === 'synthetic') assert.deepEqual(checked.rows.map(row => [row.value, row.row_present]), [
-                [0, true], [null, true], [null, false], [null, true],
-            ])
-        }
-        const legacy = structuredClone(summary)
-        for (const station of legacy.blocks.air.data.stations) {
-            for (const key of ['lon', 'lat', 'crs', 'coordinate_reason', 'coordinate_provenance']) delete station[key]
-        }
-        const normalized = api.normalizeAnalysisInput(request)
-        assert.equal(api.validateAnalysisResponse(legacy, normalized).blocks.air.status, 'READY')
-        for (const [key, value] of [['lon', 181], ['lat', -91], ['distance_m', -1], ['distance_m', '0'], ['crs', 'EPSG:3857'],
-            ['coordinate_reason', null], ['coordinate_provenance', { raw_file: 'raw/air-project9-api.json', source_id: '9999' }]]) {
-            const invalid = structuredClone(summary)
-            invalid.blocks.air.data.stations[0][key] = value
-            assert.throws(() => api.validateAnalysisResponse(invalid, normalized), { kind: 'invalid_response' })
-        }
-    }
-})
-
 test('a failed category cannot publish a zero or an item even with full coverage', async () => {
     for (const failed of ['grocery', 'pharmacy']) {
-        const api = setup(async (_, options) => {
+        const api = analysisApi(async (_, options) => {
             const response = responseFor(JSON.parse(options.body), { poi: 'READY' })
             const poi = response.blocks.poi
             poi.availability_by_category = Object.fromEntries(Object.keys(poi.data.counts_by_category).map(key =>
@@ -410,4 +372,38 @@ test('a failed category cannot publish a zero or an item even with full coverage
         })
         await assert.rejects(api.fetchPlaceAnalysis(input), { kind: 'invalid_response' })
     }
+})
+
+test('found count is independent of list length; malformed or error counts are rejected', async () => {
+    const fixture = responseFor(input, { poi: 'READY' })
+    const poi = fixture.blocks.poi
+    Object.assign(poi.data.items[0], { id: 'official-stop:1', category: 'official_stop', source: 'official-stops' })
+    poi.data.count = null
+    poi.data.counts_by_category = { grocery: 0, pharmacy: 0, official_stop: null, park: 0 }
+    poi.completeness.by_category.official_stop.status = 'PARTIAL'
+    poi.availability_by_category = Object.fromEntries(['grocery', 'pharmacy', 'official_stop', 'park']
+        .map(category => [category, { status: 'READY', code: null, message: 'Fixture' }]))
+    poi.data.official_stop_summary = { found_count: 7, source_without_coordinates: 2 }
+
+    let response = fixture
+    const api = analysisApi(async () => new Response(JSON.stringify(response)))
+    const result = await api.fetchPlaceAnalysis(input)
+    assert.equal(result.blocks.poi.data.official_stop_summary.found_count, 7)
+    assert.equal(result.blocks.poi.data.items.length, 1)
+    for (const summary of [
+        { found_count: -1, source_without_coordinates: 2 },
+        { found_count: 0, source_without_coordinates: 2 },
+        { found_count: 1.5, source_without_coordinates: 2 },
+        { found_count: 7, source_without_coordinates: -2 },
+        { found_count: 7 },
+    ]) {
+        response = structuredClone(fixture)
+        response.blocks.poi.data.official_stop_summary = summary
+        await assert.rejects(api.fetchPlaceAnalysis(input))
+    }
+    response = structuredClone(fixture)
+    response.blocks.poi.availability_by_category.official_stop = {
+        status: 'ERROR', code: 'CATEGORY_CALCULATION_FAILED', message: 'Fixture failure',
+    }
+    await assert.rejects(api.fetchPlaceAnalysis(input))
 })

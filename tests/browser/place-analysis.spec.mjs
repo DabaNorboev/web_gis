@@ -25,6 +25,7 @@ test('root is the only screen; retired URLs redirect, demo is gone and stored re
     await page.addInitScript(() => {
         if (!sessionStorage.getItem('single-ui-test-seeded')) {
             localStorage.setItem('synthetic-existing-record', 'SYNTHETIC_PRESERVE');
+            localStorage.setItem('placelens:interface:v1', 'classic')
             sessionStorage.setItem('single-ui-test-seeded', 'yes');
         }
     })
@@ -39,6 +40,7 @@ test('root is the only screen; retired URLs redirect, demo is gone and stored re
         await expect(page.getByRole('link', { name: /демо/i })).toHaveCount(0)
         await expect(page.getByText('ДЕМО', { exact: false })).toHaveCount(0)
         expect(await page.evaluate(() => localStorage.getItem('synthetic-existing-record'))).toBe('SYNTHETIC_PRESERVE')
+        expect(await page.evaluate(() => localStorage.getItem('placelens:interface:v1'))).toBe('classic')
     }
     await expect.poll(() => page.evaluate(() => !!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).focus()

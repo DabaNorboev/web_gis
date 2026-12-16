@@ -133,6 +133,7 @@ export interface SatelliteData {
     mask_version: string
     legend_version: string
     available_dates: SatelliteReleaseRef[]
+    recommended?: { date: string; layers: SatelliteSelected['layers'] }
     date_comparisons?: SatelliteDateComparison[]
     ndvi_rasters?: { date: string; raster: SatelliteRasterSource }[]
     releases: SatelliteRelease[]

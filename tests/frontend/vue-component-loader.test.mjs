@@ -18,10 +18,11 @@ test('loader rejects unknown modules and missing named or default exports', () =
     assert.throws(() => evaluateModule(`import value from 'dep'; export const result = value`, { dep: { __esModule: true } }), /Missing test export "default" from: dep/)
 })
 test('loader keeps separate evaluations and their mocks isolated', () => {
-    const source = `import { value } from 'dep'; let count = 0; export const next = () => value + ++count`
-    const first = evaluateModule(source, { dep: { value: 10 } })
-    const second = evaluateModule(source, { dep: { value: 20 } })
+    const source = `import { value } from 'dep'; let count = initial; export const next = () => value + ++count`
+    const first = evaluateModule(source, { dep: { value: 10 } }, { initial: 0 })
+    const second = evaluateModule(source, { dep: { value: 20 } }, { initial: 2 })
     assert.equal(first.next(), 11)
-    assert.equal(second.next(), 21)
+    assert.equal(second.next(), 23)
+    assert.throws(() => evaluateModule(source, { dep: {} }, { initial: 0 }), /Missing test export/)
     assert.equal(first.next(), 12)
 })

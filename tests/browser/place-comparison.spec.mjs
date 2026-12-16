@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { markSelectedSatelliteUnusable, normalized, responseFor } from '../frontend/fixtures/place-analysis.mjs'
+import { markSelectedSatelliteUnusable, normalized, recommendLatest, responseFor } from '../frontend/fixtures/place-analysis.mjs'
 import { enablePlaceComparison, enableVegetation, openMapSettings, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { addressObject, places, searchResponse } from './fixtures.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -46,7 +46,7 @@ async function chooseA(page) {
     await expect(page.getByRole('button', { name: 'Сравнить с другим местом' })).toBeVisible()
 }
 
-async function setup(page, { comparisonEnabled = true } = {}) {
+async function setup(page, { comparisonEnabled = true, recommendDate = false } = {}) {
     if (comparisonEnabled) await enablePlaceComparison(page)
     await enableVegetation(page)
     await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
@@ -57,7 +57,9 @@ async function setup(page, { comparisonEnabled = true } = {}) {
     await page.route('**/api/v1/place-analysis', route => {
         const input = normalized(route.request().postDataJSON())
         calls.push(input)
-        return route.fulfill({ json: responseFor(input, { poi: 'READY', satellite: 'READY', air: 'READY' }) })
+        const response = responseFor(input, { poi: 'READY', satellite: 'READY', air: 'READY' })
+        if (recommendDate && !input.date && response.blocks.satellite) recommendLatest(response.blocks.satellite.data)
+        return route.fulfill({ json: response })
     })
     return calls
 }
@@ -356,10 +358,11 @@ test('result sections can be reordered with mobile buttons or desktop drag handl
 
 test('reuses A, inherits its eligible date, switches map side, and edits B independently', async ({ page }, info) => {
     if (info.project.name === 'phone-320') await page.setViewportSize({ width: 320, height: 500 })
-    const calls = await setup(page)
+    const calls = await setup(page, { recommendDate: true })
     await chooseA(page)
     await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
-    await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
+    await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2024-08-15')
+    expect(calls.filter(r => r.blocks.includes('satellite'))).toHaveLength(1)
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
     await firstSummary(page).locator(':scope > summary').press('Enter')
@@ -1037,4 +1040,33 @@ test('disabling vegetation with a shared date stops both analyses before clearin
     await page.keyboard.press('Escape')
     await expect(block(page, 'satellite')).toContainText('Без различий по NDVI')
     expect(await page.evaluate(() => window.satelliteRequests)).toBeGreaterThan(0)
+})
+
+test('editing a place name survives a late result and Escape discards only the draft', async ({ page }) => {
+    await setup(page)
+    await chooseA(page)
+    await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+    const pending = Promise.withResolvers()
+    await page.route('**/api/v1/place-analysis', async route => {
+        const input = normalized(route.request().postDataJSON())
+        if (input.place.lon > 92.91 && input.blocks.includes('poi')) await pending.promise
+        await route.fallback()
+    })
+    try {
+        await chooseBPoint(page, 92.92)
+        await page.getByRole('button', { name: 'Использовать точку для Б' }).press('Enter')
+        await editPlace(page, 'Б').click()
+        const name = compare(page).getByRole('textbox', { name: 'Название места Б' })
+        await name.fill('Дом')
+        pending.resolve()
+        await expect(block(page, 'poi')).toContainText(/Одинаково.*аптеки 1/)
+        await expect(name).toHaveValue('Дом')
+        await compare(page).getByRole('button', { name: 'Сохранить', exact: true }).click()
+        await expect(placeCard(page, 'Б')).toContainText('Дом')
+        await editPlace(page, 'Б').click()
+        await name.fill('Отмена')
+        await name.press('Escape')
+        await editPlace(page, 'Б').click()
+        await expect(name).toHaveValue('Дом')
+    } finally { pending.resolve() }
 })

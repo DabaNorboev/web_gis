@@ -58,21 +58,33 @@ test('shadow updates share a frame, read the latest settings and cancel work on 
         cancelAnimationFrame(id) { if (id === requests) frame = undefined },
     })
     const writes = []
-    const map = { getSource: () => ({ setData: data => writes.push(data) }) }
-    const enabled = vue.ref(true)
+    const map = { getSource: () => ({ setData: data => writes.push(data) }),
+        getCenter: () => ({ lng: 93, lat: 56 }), getZoom: () => 10 }
+    const enabled = vue.ref(false)
     const scope = vue.effectScope()
     const shadows = scope.run(() => useMapBuildingShadows(() => map, vue.shallowRef(null),
         () => ({ enabled: enabled.value, date: '2026-06-21', time: '12:00' })))
     shadows.scheduleBuildingShadows()
+    assert.equal(requests, 0)
+    enabled.value = true
+    await vue.nextTick()
+    shadows.scheduleBuildingShadows()
+    assert.equal(requests, 1)
+    frame()
+    assert.ok(shadows.buildingShadowDaylight.value)
+    writes.length = 0
     shadows.scheduleBuildingShadows()
     enabled.value = false
     await vue.nextTick()
-    assert.equal(requests, 1)
+    assert.equal(requests, 2)
     frame()
     assert.deepEqual(writes, [{ type: 'FeatureCollection', features: [] }])
+    assert.equal(shadows.buildingShadowDaylight.value, null)
+    for (let i = 0; i < 10; i++) shadows.scheduleBuildingShadows()
+    assert.equal(requests, 2)
     enabled.value = true
     await vue.nextTick()
-    assert.equal(requests, 2)
+    assert.equal(requests, 3)
     dispose()
     scope.stop()
     assert.equal(frame, undefined)

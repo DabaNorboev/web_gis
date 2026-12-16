@@ -142,7 +142,13 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         satelliteNeedsRadius.value = false
         const block = response.blocks.satellite
         if (!vegetationEnabled.value || satelliteDateSelectedManually || realDate.value || response.date !== null
-            || block?.status !== 'READY') return
+            || authorizationBlocked.value || block?.status !== 'READY') return
+        if (block.data.recommended) {
+            const date = analysis.adoptSatelliteRecommendation()
+            if (date) realDate.value = date
+            return
+        }
+        // Older servers only return layer descriptors for an explicitly requested date.
         const latest = block.data.available_dates.reduce((date, item) => item.date > date ? item.date : date, '')
         if (latest) chooseSatelliteDate(latest, false)
     })

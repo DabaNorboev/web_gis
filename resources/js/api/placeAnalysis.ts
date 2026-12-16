@@ -107,6 +107,11 @@ function satelliteRaster(v: any, selectedDate: string, layer: 'true-color' | 'nd
         && bounds(v.bounds) && v.tileSize === 256 && v.minzoom === 10 && v.maxzoom === 13
         && v.scheme === 'xyz' && typeof v.attribution === 'string'
 }
+function satelliteLayers(layers: any, day: string, delivery: string): boolean {
+    return layers === null || (delivery === 'READY' && record(layers)
+        && satelliteRaster(layers['true-color'], day, 'true-color')
+        && satelliteRaster(layers.ndvi, day, 'ndvi'))
+}
 function satelliteBlockData(d: any, releaseByDate: Map<string, any>): boolean {
     if (!record(d) || d.status !== 'READY' || d.reason !== null || !sha256(d.catalog_sha256) || !sha256(d.source_index_sha256)
         || typeof d.method_version !== 'string' || !d.method_version || typeof d.mask_version !== 'string' || !d.mask_version
@@ -124,6 +129,12 @@ function satelliteBlockData(d: any, releaseByDate: Map<string, any>): boolean {
         || new Set(d.available_dates.map((r: any) => r.date)).size !== d.available_dates.length) return false
     const readyDates = new Set(d.releases.filter((r: any) => r.status === 'READY').map((r: any) => r.date))
     if (!d.available_dates.every((r: any) => readyDates.has(r.date))) return false
+    if (d.recommended !== undefined) {
+        const latest = d.available_dates.reduce((day: string, r: any) => r.date > day ? r.date : day, '')
+        if (!latest || !record(d.recommended) || d.selected?.date !== null || d.recommended.date !== latest
+            || !releaseByDate.get(latest).coverage.usable_pixels || !releaseByDate.get(latest).coverage.prepared_pixels
+            || !satelliteLayers(d.recommended.layers, latest, d.delivery_status)) return false
+    }
     if (d.ndvi_rasters !== undefined && (!Array.isArray(d.ndvi_rasters) || d.ndvi_rasters.length > readyDates.size
         || !d.ndvi_rasters.every((item: any) => record(item) && readyDates.has(item.date)
             && d.delivery_status === 'READY' && satelliteRaster(item.raster, item.date, 'ndvi'))
@@ -159,10 +170,9 @@ function satelliteBlockData(d: any, releaseByDate: Map<string, any>): boolean {
     if (JSON.stringify(selected.coverage) !== JSON.stringify(release.coverage)
         || selected.mean_ndvi !== release.mean_ndvi || selected.mean_ndvi_reason !== release.mean_ndvi_reason) return false
     if (selected.layers === null) return true
-    return d.delivery_status === 'READY' && selected.coverage?.prepared_pixels > 0
+    return selected.coverage?.prepared_pixels > 0
         && (selected.status === 'READY' || ['NO_USABLE_NDVI', 'NO_GEOGRAPHIC_DATA'].includes(selected.reason))
-        && record(selected.layers) && satelliteRaster(selected.layers['true-color'], selected.date, 'true-color')
-        && satelliteRaster(selected.layers.ndvi, selected.date, 'ndvi')
+        && satelliteLayers(selected.layers, selected.date, d.delivery_status)
 }
 function satelliteData(d: any, requestDate: string | null): boolean {
     const releases = Array.isArray(d?.releases) ? d.releases.filter((r: any) => record(r) && date(r.date)) : []

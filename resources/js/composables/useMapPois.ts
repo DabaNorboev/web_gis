@@ -57,10 +57,12 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         orderPois()
     }
 
+    // The source starts empty. Point markers are DOM elements, not GeoJSON polygons.
+    let hasPoiGeometry = false
     function syncPoiGeometry() {
         const map = readyMap()
         if (!map) return
-        const features: Feature[] = props.objects.pois.filter(p => p.geometry && p.geometry.type !== 'Point'
+        const features: Feature[] = !props.objects.showObjects ? [] : props.objects.pois.filter(p => p.geometry && p.geometry.type !== 'Point'
             && (!poiCategory.value || p.category === poiCategory.value))
             .map(p => ({
                 type: 'Feature',
@@ -68,7 +70,10 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
                     color: p.comparisonSides ? comparisonColor(p.comparisonSides[0]) : categoryMeta[p.category].color },
                 geometry: p.geometry!,
             }))
-        ;(map.getSource('pa-poi') as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features })
+        if (hasPoiGeometry || features.length) {
+            map.getSource<GeoJSONSource>('pa-poi')?.setData({ type: 'FeatureCollection', features })
+            hasPoiGeometry = features.length > 0
+        }
         setVisibility(map, 'pa-poi-fill', props.objects.showObjects)
         setVisibility(map, 'pa-poi-outline', props.objects.showObjects)
     }
@@ -146,7 +151,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
     watch([() => props.coveredBottom, () => props.draft.pickMode, () => props.draft.moveMode,
         () => props.analysisArea, () => props.comparison?.points], syncVisiblePois)
     watch([() => props.objects.selectedPoi, () => props.objects.highlightedPoi], () => {
-        syncPoiGeometry()
+        if (hasPoiGeometry) syncPoiGeometry()
         syncPoiSelection()
     })
     watch(() => props.objects.poiNumbers, syncPoiSelection)

@@ -66,10 +66,18 @@ test('all categories, icons, numbered summaries and linked map selection', async
     await expect(groceryMarker).toHaveAccessibleName(/Продуктовый магазин/)
     await expect(groceryMarker.locator('.pa-map-marker__number')).toHaveText('1')
     await expect(pharmacyMarker.locator('.pa-map-marker__number')).toHaveText('2')
+    // All three results are points. Highlighting their DOM markers needs no polygon upload.
+    await page.evaluate(() => {
+        const source = window.__smokeMapIn('.pa-map').getSource('pa-poi')
+        const write = source.setData.bind(source)
+        window.poiWrites = 0
+        source.setData = data => { window.poiWrites++; return write(data) }
+    })
     await rows.nth(0).getByRole('button').hover()
     await expect(groceryMarker).toHaveClass(/is-highlighted/)
     await pharmacyMarker.dispatchEvent('pointerenter')
     await expect(rows.nth(1).getByRole('button')).toHaveClass(/is-highlighted/)
+    expect(await page.evaluate(() => window.poiWrites)).toBe(0)
     await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.97, 56.05], zoom: 16 }))
     await expect(page.getByText('За пределами видимой карты · 3', { exact: false })).toBeVisible()
     await rows.nth(0).getByRole('button').click()

@@ -15,6 +15,7 @@ const emit = defineEmits<{
     'show-place': []
 }>()
 const editor = useTemplateRef<HTMLDetailsElement>('editor')
+const renameForm = useTemplateRef<HTMLFormElement>('renameForm')
 
 function renamePlace(event: SubmitEvent) {
     const input = new FormData(event.currentTarget as HTMLFormElement).get('name')
@@ -50,6 +51,7 @@ function choose(mode: 'address' | 'point') {
                     <MapPin :size="14" aria-hidden="true" /> На карте
                 </button>
                 <details ref="editor" name="pa-comparison-controls" class="pa-comparison__menu pa-comparison__place-editor"
+                    @toggle="!editor?.open && renameForm?.reset()"
                     :class="{ 'pa-comparison__menu--end': !paired || column.index === 1 }">
                     <summary class="pa-outline" :aria-label="`Редактировать место ${column.letter}`" title="Редактировать место">
                         <Pencil :size="16" aria-hidden="true" />
@@ -61,10 +63,10 @@ function choose(mode: 'address' | 'point') {
                         <button type="button" class="pa-outline" @click="choose('point')">
                             <MapPin :size="16" aria-hidden="true" />Заменить точкой на карте
                         </button>
-                        <form class="pa-comparison__rename" @submit.prevent="renamePlace">
+                        <form ref="renameForm" class="pa-comparison__rename" @submit.prevent="renamePlace">
                             <label :for="`pa-compare-name-${column.side}`">Название места {{ column.letter }}</label>
                             <input :id="`pa-compare-name-${column.side}`" name="name" type="text" maxlength="80"
-                                :value="column.name" :placeholder="column.label">
+                                :defaultValue="column.name" :placeholder="column.label">
                             <button type="submit" class="pa-outline">Сохранить</button>
                         </form>
                     </div>

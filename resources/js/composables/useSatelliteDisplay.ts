@@ -31,6 +31,7 @@ export function useSatelliteDisplay(
     const activeSatelliteData = computed(() => showingSecond.value ? secondSatellite.value : satelliteData.value)
     const activeSatelliteLegend = computed(() => showingSecond.value ? secondSatellite.value?.legend ?? null : satelliteLegend.value)
     const activeSatelliteLayers = computed(() => showingSecond.value ? secondSatelliteLayers.value : satelliteLayers.value)
+    const previewAvailable = computed(() => !!activeSatelliteLayers.value?.[satelliteMode.value === 'ndvi' ? 'ndvi' : 'true-color'])
     const mapSatelliteMode = computed<SatelliteMode>(() => comparing.value ? 'ndvi' : satelliteMode.value)
     const satelliteLabel = computed(() => comparing.value
         ? 'NDVI в зонах анализа' : satelliteLayerLabel(mapSatelliteMode.value, activeSatelliteData.value))
@@ -46,7 +47,7 @@ export function useSatelliteDisplay(
     }))
     const satelliteAvailable = computed(() => vegetationEnabled.value && (comparing.value
         ? availableComparisonRasters.value.length > 0
-        : !!activeSatelliteLayers.value?.[mapSatelliteMode.value === 'ndvi' ? 'ndvi' : 'true-color']))
+        : previewAvailable.value))
 
     function resetSatelliteDisplay() {
         showSatellite.value = false
@@ -64,7 +65,7 @@ export function useSatelliteDisplay(
     }
 
     return {
-        satelliteOverlay, satelliteAvailable, satelliteLabel, activeSatelliteLayers, activeSatelliteLegend,
+        satelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,
         ndviLegendVisible, showSatellite, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
     }
 }

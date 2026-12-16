@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-15
+updated: 2026-12-16
 verified: not verified
 ---
 
@@ -20,4 +20,4 @@ MVP анализа одного места принят 22.11.2026. В теку�
 
 Для подготовленного окружения — `docker compose up -d`. Основной `docker-compose.yml` поддерживает выбранный режим assets: `dev` с Vite или `build` с готовым `public/build`. Нужны Docker и Compose v2. Команды подготовки и [выбор dev/build](docs/runbook-local.md#выбор-frontend-assets) описаны в локальном runbook. Приложение открывается через [localhost](http://localhost).
 
-Чистый клон не содержит аналитических данных. Действующий порядок: [первый запуск](docs/runbook-local.md#первый-запуск-нового-окружения) и [подключение наборов](docs/data/README.md). [Установка готового набора в две команды](docs/plans/clean-clone-bootstrap.md) пока в плане.
+Чистый клон не содержит аналитических данных. Действующий порядок: [первый запуск](docs/runbook-local.md#первый-запуск-нового-окружения) и [подключение наборов](docs/data/README.md). [Автоматическая загрузка данных из источников](docs/plans/clean-clone-bootstrap.md) пока в плане.

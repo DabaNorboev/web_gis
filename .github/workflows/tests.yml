@@ -129,7 +129,7 @@ jobs:
           export A8_PHARMACY_QA_DIR="$POI_CONTRACT_DIR/pharmacy"
           export A8_PARK_QA_DIR="$POI_CONTRACT_DIR/park"
           export A8_OFFICIAL_STOPS_QA_DIR="$POI_CONTRACT_DIR/stops"
-          node --test --test-reporter=tap tests/frontend/*real-response.test.mjs tests/frontend/place-analysis-api.test.mjs | tee "$POI_CONTRACT_DIR/results.tap"
+          node --test --test-reporter=tap tests/frontend/*-real-response.test.mjs | tee "$POI_CONTRACT_DIR/results.tap"
           grep -Fx '# skipped 0' "$POI_CONTRACT_DIR/results.tap"
 
   frontend:

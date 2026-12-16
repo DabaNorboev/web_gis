@@ -14,6 +14,7 @@ export function useMapBuildingShadows(
     const buildingShadowHint = ref('')
     const buildingShadowDaylight = shallowRef<ReturnType<typeof shadowDaylight>>(null)
     let shadowFrame = 0
+    let shadowsActive = false
 
     function addBuildingShadows(instance: MapLibreMap) {
         instance.addSource(buildingShadowLayer, { type: 'geojson', data: emptyBuildings })
@@ -25,7 +26,7 @@ export function useMapBuildingShadows(
     }
 
     function scheduleBuildingShadows() {
-        if (shadowFrame) return
+        if (shadowFrame || (!shadowsActive && !settings().enabled)) return
         shadowFrame = requestAnimationFrame(() => {
             shadowFrame = 0
             updateBuildingShadows()
@@ -41,6 +42,7 @@ export function useMapBuildingShadows(
             buildingShadowHint.value = hint
         }
         const { enabled, date, time } = settings()
+        shadowsActive = enabled
         if (!enabled) {
             buildingShadowDaylight.value = null
             return clear('')

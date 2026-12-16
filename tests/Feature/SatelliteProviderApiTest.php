@@ -84,7 +84,9 @@ class SatelliteProviderApiTest extends TestCase
             ->assertJsonPath('blocks.poi.status', 'UNAVAILABLE')->assertJsonPath('blocks.air.status', 'UNAVAILABLE')
             ->assertDontSee($this->root)->assertDontSee('cells/')->assertDontSee('read_bytes');
         $this->assertLessThan(256 * 1024, strlen($r->getContent()));
-        $this->requestDate()->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_SELECTED');
+        $this->requestDate()->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_SELECTED')
+            ->assertJsonPath('blocks.satellite.data.recommended.date', '2026-06-06')
+            ->assertJsonPath('blocks.satellite.data.recommended.layers', null);
         $this->requestDate('2020-01-01')->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_IN_CATALOG');
         $this->requestDate('2026-02-30')->assertUnprocessable()->assertDontSee('2026-02-30');
     }
@@ -148,6 +150,9 @@ class SatelliteProviderApiTest extends TestCase
         file_put_contents($path.'/catalog.json', json_encode($delivery));
         $pin = hash_file('sha256', $path.'/catalog.json');
         config(['satellite.delivery' => $path, 'satellite.delivery_sha256' => $pin]);
+        $catalog = $this->requestDate()->assertOk()->assertJsonPath('date', null)
+            ->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_SELECTED')
+            ->assertJsonPath('blocks.satellite.data.recommended.date', '2026-06-06');
         $withDelivery = $this->requestDate($date)->assertOk()->assertJsonPath('blocks.satellite.data.delivery_status', 'READY')
             ->assertJsonPath('blocks.satellite.data.selected.reason', 'NO_USABLE_NDVI')
             ->assertJsonPath('blocks.satellite.data.selected.mean_ndvi', null);
@@ -155,8 +160,10 @@ class SatelliteProviderApiTest extends TestCase
             $withDelivery->assertJsonPath("blocks.satellite.data.selected.layers.$layer.tiles.0", "/api/v1/satellite/$pin/$date/$layer/{z}/{x}/{y}.png");
         }
         $ready = $this->requestDate('2026-06-06')->assertOk()
+            ->assertJsonMissingPath('blocks.satellite.data.recommended')
             ->assertJsonPath('blocks.satellite.data.selected.status', 'READY')
             ->assertJsonPath('blocks.satellite.data.selected.mean_ndvi', 0);
+        $catalog->assertJsonPath('blocks.satellite.data.recommended.layers', $ready->json('blocks.satellite.data.selected.layers'));
         config(['satellite.runtime' => $this->root.'/missing']);
         $error = $this->requestDate($date)->assertOk()->assertJsonPath('blocks.satellite.code', 'SATELLITE_READ_FAILED');
 
@@ -164,7 +171,7 @@ class SatelliteProviderApiTest extends TestCase
             $stream = fopen($file, 'x');
             fwrite($stream, json_encode([
                 'unusable' => $withDelivery->getContent(), 'withoutDelivery' => $withoutDelivery->getContent(),
-                'ready' => $ready->getContent(), 'readError' => $error->getContent(),
+                'catalog' => $catalog->getContent(), 'ready' => $ready->getContent(), 'readError' => $error->getContent(),
             ], JSON_THROW_ON_ERROR));
             fclose($stream);
         }

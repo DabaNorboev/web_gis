@@ -17,7 +17,8 @@ test('site settings apply, persist and follow the system theme', async ({ page }
         ?.getPaintProperty('background', 'background-color'))
     await expect(root).toHaveCSS('color-scheme', 'dark')
     await expect(header).toHaveCSS('background-color', 'rgb(23, 41, 35)')
-    await expect(panel).toHaveCSS('background-color', 'rgb(16, 31, 27)')
+    await expect(panel).toHaveCSS('background-color', 'rgb(23, 41, 35)')
+    await expect(page.locator('.pa-page')).toHaveCSS('background-color', 'rgb(16, 31, 27)')
     await expect(map).toHaveAttribute('data-map-theme', 'streets')
     await expect.poll(mapBackground).toBe('#f3efe8')
 

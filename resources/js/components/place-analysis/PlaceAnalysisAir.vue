@@ -77,11 +77,9 @@ function hourButtonLabel(row: AirObservation, comparison?: AirObservation) {
     const hour = observationLabel(row.observed_at_raw)
     return comparison ? `${hour} · PM2,5 ${reading(row)} · PM₁₀ ${reading(comparison)}` : `${hour} · ${reading(row)}`
 }
-const focusedHour = ref<string | null>(null)
-const tabHour = computed(() => rows.value.some(row => row.observed_at_raw === focusedHour.value)
-    ? focusedHour.value
-    : rows.value.find(row => row.observed_at_raw === props.selectedHour)?.observed_at_raw ?? rows.value.at(-1)?.observed_at_raw)
-watch(rows, () => { pointer.value = null; focusedHour.value = null })
+const focusedIndex = ref<number | null>(null)
+const tabIndex = computed(() => focusedIndex.value ?? (rows.value[selectedIndex.value] ? selectedIndex.value : rows.value.length - 1))
+watch(rows, () => { pointer.value = null; focusedIndex.value = null })
 
 const archivePeriod = computed(() => formatPeriod(archiveRows.value, false))
 const selectedPeriod = computed(() => formatPeriod(rows.value, true))
@@ -152,7 +150,7 @@ function readHour(event: PointerEvent) {
     pointer.value = { index: Math.min(rows.value.length - 1, Math.floor(x * rows.value.length)), x, y }
 }
 function moveHourFocus(event: KeyboardEvent) {
-    const index = rows.value.findIndex(row => row.observed_at_raw === tabHour.value)
+    const index = tabIndex.value
     const last = rows.value.length - 1
     const nextByKey: Partial<Record<string, number>> = {
         ArrowLeft: Math.max(0, index - 1), ArrowRight: Math.min(last, index + 1), Home: 0, End: last,
@@ -276,9 +274,9 @@ function retry() {
                                             @pointermove="readHour" @pointerdown="readHour" @pointerleave="clearHour" @pointercancel="pointer = null">
                                             <button v-for="(row, index) in rows" :key="row.observed_at_raw" type="button" class="pa-chart__bin"
                                                 :class="{ 'is-active': pointer?.index === index, 'is-comparing': comparisons }" :data-missing-reason="row.missing_reason"
-                                                :tabindex="tabHour === row.observed_at_raw ? 0 : -1" :aria-pressed="selectedHour === row.observed_at_raw"
+                                                :tabindex="tabIndex === index ? 0 : -1" :aria-pressed="selectedHour === row.observed_at_raw"
                                                 :aria-label="hourButtonLabel(row, comparedRows[index])"
-                                                @focus="focusedHour = row.observed_at_raw" @click="emit('hour', row.observed_at_raw)">
+                                                @focus="focusedIndex = index" @click="emit('hour', row.observed_at_raw)">
                                                 <span v-if="chart.bars[index]" class="pa-bar" :class="{ 'is-zero': row.value === 0, 'pa-bar--pm10': currentMetric === 'pm10' }"
                                                     :style="chart.bars[index]"></span>
                                                 <span v-if="chart.comparisonBars[index]" class="pa-bar pa-bar--pm10"

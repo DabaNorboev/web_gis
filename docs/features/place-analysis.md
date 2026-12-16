@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-15
+updated: 2026-12-16
 verified: code
 ---
 
@@ -154,7 +154,7 @@ API А7 реализован: POST `/api/v1/place-analysis`, адрес/точк
 
 ## 6. Блок `satellite`
 
-NDVI дат без процента растительности и анализа изменений; UI/активация отдельно. Нет runtime/pin — `UNAVAILABLE/SATELLITE_NOT_CONFIGURED`, недоверенный каталог — `UNAVAILABLE/SATELLITE_CATALOG_UNTRUSTED`, отказ чтения — `ERROR/SATELLITE_READ_FAILED` (только `satellite`, с повтором блока). data=null при отказе; coverage/completeness всегда null. POI/air независимы; READY допускает [].
+NDVI и разница между датами не показывают процент растительности и не доказывают её изменение. Нет runtime/pin — `UNAVAILABLE/SATELLITE_NOT_CONFIGURED`, недоверенный каталог — `UNAVAILABLE/SATELLITE_CATALOG_UNTRUSTED`, отказ чтения — `ERROR/SATELLITE_READ_FAILED` (только `satellite`, с повтором блока). data=null при отказе; coverage/completeness всегда null. POI/air независимы; READY допускает [].
 
 `data`: method/mask/legend versions, catalog/source-index hashes, legend, delivery_status и:
 
@@ -163,8 +163,15 @@ NDVI дат без процента растительности и анализ
 | `available_dates` | Пригодные для круга date/release_id/manifest_sha256/scenes/warnings/limitations. |
 | `releases[]` | Все даты с status/reason/coverage/mean_ndvi/mean_ndvi_reason, теми же provenance и ограничениями. |
 | `scenes[]` | Все составляющие: scene_id/product_uri/tile/platform/baseline/datatake, acquired_at_catalog/acquired_at_granule UTC; общей выдуманной сцены нет. |
-| `selected` | Запрошенная строка releases + `layers`. Нет даты — DATE_NOT_SELECTED; нет её в каталоге — DATE_NOT_IN_CATALOG; coverage/mean_ndvi=null с причиной. Автовыбора нет; неверный формат — 422. |
+| `selected` | Запрошенная строка releases + `layers`. Нет даты — DATE_NOT_SELECTED; нет её в каталоге — DATE_NOT_IN_CATALOG; coverage/mean_ndvi=null с причиной. API не выбирает дату. Неверный формат — 422. |
 | `layers` | MapLibre raster descriptors true-color/ndvi выбранной даты/выпуска. Допустимы при `NO_USABLE_NDVI` и `NO_GEOGRAPHIC_DATA` при наличии подготовленных пикселей и доставки. Без пикселей или доставки — null. |
+| `recommended` | Только без даты при непустом `available_dates`. Последняя пригодная `date` и её `layers` либо `layers: null` без доставки. Показатели берутся из `releases` того же ответа. Эхо `date` остаётся null. |
+| `ndvi_rasters[]` | Пары `date` и `raster` для доступных дат с доставкой NDVI. Шторке нужны оба слоя. Отказ доставки не отменяет расчёт. |
+| `date_comparisons[]` | До 15 уникальных пар доступных дат одного круга на общей сетке. `earlier` раньше `later`. При исчерпании бюджета сравнения массив пуст, результаты отдельных дат сохраняются. |
+
+`common_pixels` — число пикселей, пригодных в обе даты. `common_fraction` — их доля от `circle_pixels`. Только по этим пикселям вычисляются `earlier_mean_ndvi`, `later_mean_ndvi` и `delta_ndvi` (позднее среднее минус раннее до округления). Без пересечения обе средние и разница равны `null`. При пересечении нулевая разница допустима. Отсутствие пары означает недоступность расчёта.
+
+Автовыбор использует `recommended` без второго POST. Для старого ответа без рекомендации клиент запрашивает последнюю пригодную дату отдельно. [Выбор дат и шторка](../frontend-structure.md#спутниковые-слои-и-даты).
 
 Знаменатель — круг native-центров 10 м EPSG:32646 через PostGIS, не точный geography-контур. `source_footprint_fraction` — объединение футпринтов, `prepared_fraction` — target, `geographic_fraction` — ненулевые исходные данные, `usable_fraction` — допустимый NDVI. Доли независимы от городских. Coverage: *_pixels, circle_pixels, outside_rectangle_pixels, inside_rectangle_outside_target_pixels, reason_counts/source_pixels. Overlap один раз; краевой пиксель неизвестен.
 
@@ -228,37 +235,29 @@ POST сохраняет no-store/no-referrer и безопасные ошибк�
 {"place":{"kind":"point","lon":92.9,"lat":56.0},"radius_m":500,"blocks":["poi"]}
 ```
 
-Для точки ещё два POST — с `blocks:["satellite"]` и `blocks:["air"]`. Общие поля/состояния — §3–7; независимость ответов и повторов — §8.
+Для точки ещё два POST — с `blocks:["satellite"]` и `blocks:["air"]`. Поля — §3–7, повторы — §8.
 
 ## 11. Файлы реализации и оставшаяся работа
 
-API и клиентский lifecycle А7 реализованы без миграций и изменения данных. Весь А7 не закрыт: хранение/URL и восстановление требуют решения владельца.
-
 ### 11.1. Backend
 
-`PlaceAnalysisRequest`, `LimitPlaceAnalysisRequest`, `PlaceAnalysisController`, `Services/Analysis/PlaceAnalysisService`, `routes/api.php`, `bootstrap/app.php`, `docker/nginx/nginx.conf` реализуют §2–4. Resolver/AnalysisArea переиспользуются; старый профиль не изменён. `GroceryPoiProvider` использует `DatasetCoverage` для отдельного grocery-снимка. Предметные данные А8–А12 — §5–7.
+Вход (§2–4) — `routes/api.php`, `LimitPlaceAnalysisRequest`, `PlaceAnalysisRequest`, `PlaceAnalysisController` и `PlaceAnalysisService`. Ограничения HTTP — `bootstrap/app.php` и `docker/nginx/nginx.conf`. Покрытие grocery проверяет `GroceryPoiProvider` через `DatasetCoverage`.
 
 ### 11.2. Frontend
 
-В `resources/js`: `types/placeAnalysis.ts` — типы; `api/placeAnalysis.ts` — клиенты и проверка эха; `composables/usePlaceAnalysis.ts` — lifecycle §8. `PlaceAnalysisPage` выбирает объект/точку, `PlaceAnalysisResults` показывает состояния/POI/выбор даты и станций, `PlaceAnalysisMap` получает серверный круг/bbox и проверенные списки. При открытии реального экрана метки места нет до выбора. TCI/NDVI подключены через raster-source descriptors API. История станции читается из локального выпуска по §7.
+В `resources/js` формат и эхо проверяет `api/placeAnalysis.ts`, запросами (§8) управляет `composables/usePlaceAnalysis.ts`. До выбора места метки нет. `PlaceAnalysisMap` получает серверный контур, bbox и описания слоёв TCI/NDVI. [Структура экрана](../frontend-structure.md).
 
 ### 11.3. Проверки
 
-| Файл | Проверка |
-|---|---|
-| `tests/Feature/PlaceAnalysisApiTest.php` | SQLite/моки: XOR/строгие типы/defaults/эхо, выбор блоков/независимый отказ, 404/405/413/415/422/429/503 и headers, debug-canary до контроллера/в сервисе, старые 300/500 |
-| `tests/Integration/PlaceAnalysisTest.php` | Защищённый `PostGISReadOnly`: реальный круг/bbox 200/1000 без providers, UNKNOWN/null, SQL timeout и восстановление настроек; без импорта/записи fixtures |
-| `tests/security/test_trip_nginx.py`, `tests/security/trip_nginx_probe.sh` | Изолированный Nginx: граничные тела с Content-Length/chunked, безопасные 413/502/504/headers, нет canary в logs/temp; старые пути |
+[Матрица и команды](../testing.md). В `tests/Feature` проверяются вход, ошибки и независимость блоков. В `tests/Integration/PlaceAnalysisTest.php` — круги 200 и 1000 м, тайм-аут SQL и восстановление настроек в `web_gis_test`. Защита Nginx — `tests/security/test_nginx_privacy.py`.
 
-Клиентские регрессии: `tests/frontend/place-analysis-api.test.mjs` (schema/эхо/контур/ошибки), `place-analysis-state.test.mjs` (зависимости/epochs/abort/timeout), browser `place-analysis-api.spec.mjs` (независимая доставка/UI) и `place-analysis.spec.mjs` (единственный экран, redirect, отсутствие демо и сохранность browser records). Старые API/records сохранены.
-
-Команды и эффекты — [testing](../testing.md). Клиент: целевые Node tests, typecheck и browser-файлы; сборка отдельно от `public/build`. GIS — только `web_gis_test`.
+Клиентские контракты и поздние ответы — `tests/frontend/place-analysis-{api,state}.test.mjs`. Сценарии экрана, повторов и смены дат — `tests/browser/place-analysis*.spec.mjs`.
 
 ## 12. Ограничения и открытые вопросы
 
 - **POI:** А8 принят владельцем. Польза проверяется отдельно.
-- **Спутники:** список дат зависит от активного каталога. `valid_fraction` — покрытие пригодными данными. Композиции и различия отложены.
+- **Спутники.** Даты зависят от активного каталога. Сезон и условия съёмки влияют на разницу NDVI (§6).
 - **А11/А12:** часовой пояс, QC, история оборудования/координат, полный ряд и стабильность ID. `timezone: null`/`qc: UNKNOWN` обязательны, пока это не подтверждено.
-- **Хранение и восстановление:** ввод хранится в памяти страницы. Обмен, URL и восстановление после reload/Back/Forward требуют отдельного решения и проверок совместимости. Сквозная приёмка текущего экрана зафиксирована в [А13](../plans/roadmap.md#а13-приёмка-текущего-экрана).
+- **Хранение и восстановление:** ввод хранится в памяти страницы. Обмен, URL и восстановление после reload/Back/Forward требуют решения владельца. Сквозная приёмка текущего экрана зафиксирована в [А13](../plans/roadmap.md#а13-приёмка-текущего-экрана).
 - **Производительность:** число дат/станций ограничивают А10/А12; тяжёлая raster/GIS-обработка в HTTP запрещена. 5 станций и 5 км — стартовые технические значения, не обещание полной сети.
 - **Пользовательская польза** не подтверждена; контракт не является продуктовым доказательством.

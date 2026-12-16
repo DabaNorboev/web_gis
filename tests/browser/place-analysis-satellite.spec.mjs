@@ -1,6 +1,6 @@
 import { enableVegetation, openMapLayers, showAnalysisSheet, showSatelliteInLayers, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
-import { markSelectedSatelliteUnusable, responseFor, satelliteRaster } from '../frontend/fixtures/place-analysis.mjs'
+import { markSelectedSatelliteUnusable, recommendLatest, responseFor, satelliteRaster } from '../frontend/fixtures/place-analysis.mjs'
 
 test.beforeEach(async ({ page }) => enableVegetation(page))
 
@@ -48,16 +48,19 @@ async function setup(page, options = {}) {
             return
         }
         const response = responseFor(request, { poi: 'READY', satellite: 'READY' })
-        if (options.deliveryDown && request.blocks[0] === 'satellite' && request.date) {
+        if (options.deliveryDown && request.blocks[0] === 'satellite') {
             response.blocks.satellite.data.delivery_status = 'UNAVAILABLE'
             response.blocks.satellite.data.selected.layers = null
         }
-        if (request.blocks[0] === 'satellite' && request.date) options.changeSatellite?.(response.blocks.satellite)
+        if (request.blocks[0] === 'satellite') {
+            if (!request.date && !options.legacy) recommendLatest(response.blocks.satellite.data)
+            if (request.date || !options.legacy) options.changeSatellite?.(response.blocks.satellite)
+        }
         return route.fulfill({ json: response })
     })
     await page.goto('/analysis')
     await pickPoint(page)
-    await expect.poll(() => calls.filter(call => call.blocks[0] === 'satellite').map(call => call.date)).toEqual([undefined, '2024-08-15'])
+    await expect.poll(() => calls.filter(call => call.blocks[0] === 'satellite').map(call => call.date)).toEqual(options.legacy ? [undefined, '2024-08-15'] : [undefined])
     return { calls, tiles, held: () => held, release: () => { held = null } }
 }
 function sourceTiles(page, layer) {
@@ -161,9 +164,9 @@ test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and per
     await page.getByText('Сравнить даты', { exact: true }).click()
     await expect(page.locator('.pa-sat-comparison caption')).toHaveText('Растительность в круге 500 м')
     await expect(page.getByRole('columnheader', { name: 'Доля пригодных пикселей' })).toBeVisible()
-    await expect.poll(() => state.calls.length).toBe(5)
-    expect(state.calls[4].blocks).toEqual(['satellite'])
-    expect(state.calls[4].date).toBe('2024-05-07')
+    await expect.poll(() => state.calls.length).toBe(4)
+    expect(state.calls[3].blocks).toEqual(['satellite'])
+    expect(state.calls[3].date).toBe('2024-05-07')
     await expect(card(page)).toHaveCount(0)
     await expect(page.locator('[data-satellite-coverage]')).toContainText('87,5')
     await expect(page.locator('[data-satellite-coverage] dt')).toHaveText('Пригодные данные NDVI')
@@ -183,7 +186,7 @@ test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and per
     await expect.poll(() => sourceTiles(page, ndviLayer)).toBeUndefined()
     await preview.click()
     await showAnalysisSheet(page)
-    expect(state.calls).toHaveLength(5)
+    expect(state.calls).toHaveLength(4)
     const inlineLegend = page.getByRole('region', { name: 'Цвета NDVI на карте' })
     await expect(inlineLegend.getByText('Неизвестно / исключено маской')).toBeVisible()
     await expect(inlineLegend.getByText('NDVI 0.8 … 1')).toBeVisible()
@@ -257,6 +260,7 @@ test('default NDVI skips the newest release when the circle has no usable pixels
         if (request.blocks[0] === 'satellite') {
             markSelectedSatelliteUnusable(response.blocks.satellite.data, '2024-08-15')
             if (request.date) datedRequests.push(request.date)
+            else recommendLatest(response.blocks.satellite.data)
         }
         return route.fulfill({ json: response })
     })
@@ -265,7 +269,7 @@ test('default NDVI skips the newest release when the circle has no usable pixels
     await openSatellite(page)
     await expect(page.getByLabel('Дата снимка')).toHaveValue('2024-05-07')
     await expectReady(page)
-    expect(datedRequests).toEqual(['2024-05-07'])
+    expect(datedRequests).toEqual([])
 })
 
 test('comparing two dates switches the satellite layer without changing the circle or map', async ({ page }) => {
@@ -287,7 +291,7 @@ test('comparing two dates switches the satellite layer without changing the circ
     await expect(springRow.getByText('С ограничением')).toBeVisible()
     await expect(summerRow.getByRole('cell', { name: '0,44', exact: true })).toBeVisible()
     await expect(summerRow.getByRole('cell', { name: /^100\s%$/u })).toBeVisible()
-    expect(state.calls).toHaveLength(4)
+    expect(state.calls).toHaveLength(3)
 
     await spring.press('Space')
     await expectReady(page)
@@ -312,7 +316,7 @@ test('comparing two dates switches the satellite layer without changing the circ
     await expect.poll(() => !!state.held()).toBe(true)
     const second = state.calls.at(-1)
     const first = state.calls.at(-2)
-    expect(state.calls).toHaveLength(6)
+    expect(state.calls).toHaveLength(5)
     expect(second).toEqual({ ...first, date: '2024-08-15' })
     expect(second.blocks).toEqual(['satellite'])
 
@@ -374,7 +378,7 @@ test('a late reply for an old date cannot replace the current observation and hi
     await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map')?.getStyle().layers.some(layer => layer.id.startsWith('pa-satellite-')))).toBe(false)
     await chooseDate(page, '2024-08-15')
     await expectReady(page)
-    await expect.poll(() => state.calls.length).toBe(6)
+    await expect.poll(() => state.calls.length).toBe(5)
     expect(state.calls.at(-1).date).toBe('2024-08-15')
     const old = state.held()
     try { await old.fulfill({ json: responseFor(old.request().postDataJSON(), { poi: 'READY', satellite: 'READY' }) }) } catch { /* Obsolete transport may already be aborted. */ }
@@ -403,6 +407,7 @@ test('image delivery failure is explicit and retries only the satellite block', 
 
 test('satellite read errors, absent NDVI and corrupt replies preserve the selected POI', async ({ page }) => {
     const options = {
+        legacy: true,
         changeSatellite(block) {
             Object.assign(block, { status: 'ERROR', code: 'SATELLITE_READ_FAILED', message: 'Не удалось прочитать спутниковые данные.', data: null })
         },
@@ -469,6 +474,7 @@ test('satellite read errors, absent NDVI and corrupt replies preserve the select
 
 test('keyboard controls, short screens and narrow layout keep the satellite UI usable', async ({ page }) => {
     await setup(page, { changeSatellite(block) {
+        if (!block.data.selected.date) return
         const reasons = block.data.selected.coverage.reason_counts
         reasons.nodata -= 50
         reasons.SCL2_dark_or_shadow = 50
@@ -614,7 +620,7 @@ test('circle display masks raster pixels only, follows camera, and survives mode
 
 
 test('satellite controls have one owner and NDVI legend preserves manual state across the page lifecycle', async ({ page }, testInfo) => {
-    const state = await setup(page, { holdDate: '2024-08-15' })
+    const state = await setup(page, { legacy: true, holdDate: '2024-08-15' })
     await openMapLayers(page)
     const layers = page.locator('.pa-layers')
     const legend = layers.getByRole('button', { name: 'Легенда NDVI', exact: true })
