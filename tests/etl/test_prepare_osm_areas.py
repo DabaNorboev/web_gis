@@ -43,6 +43,19 @@ class AreaPreparationTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 module.prepare(source, boundary, out)
 
+    def test_buildings_keep_entire_contour_and_only_use_building_tags(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            source, boundary = self.fixture(root)
+            source.write_text(source.read_text().replace('k="natural" v="water"', 'k="building" v="yes"'))
+            module.prepare(source, boundary, root / 'out', buildings=True)
+            data = json.loads((root / 'out/buildings.json').read_text())
+            self.assertEqual([20], [row['id'] for row in data['elements']])
+            outer, hole = data['elements'][0]['members']
+            self.assertEqual((91, 5), (outer['geometry'][0]['lon'], len(hole['geometry'])))
+            self.assertTrue(module.building({'building': 'no', 'building:part': 'yes'}))
+            self.assertFalse(module.building({'building': 'no'}))
+
     def test_missing_member_refuses_preparation_without_partial_success(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)

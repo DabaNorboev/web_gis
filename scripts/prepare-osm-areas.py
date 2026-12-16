@@ -1,4 +1,4 @@
-"""Offline PBF to complete source ways/relations for green areas and water.
+"""Offline PBF to complete source ways/relations for green areas, water and buildings.
 
 Disk-backed relation/member staging, no polygon repair or clipping. Laravel
 performs strict ring assembly and the exact boundary test.
@@ -37,12 +37,13 @@ def metadata(obj, kind):
 
 
 class Relations(osmium.SimpleHandler):
-    def __init__(self, db):
+    def __init__(self, db, matches=selected):
         super().__init__()
         self.db = db
+        self.matches = matches
 
     def relation(self, rel):
-        if not selected(dict(rel.tags)):
+        if not self.matches(dict(rel.tags)):
             return
         row = metadata(rel, 'relation')
         row['members'] = [{'type': {'w': 'way', 'n': 'node', 'r': 'relation'}[m.type], 'ref': m.ref, 'role': m.role} for m in rel.members]
@@ -51,13 +52,14 @@ class Relations(osmium.SimpleHandler):
 
 
 class Ways(osmium.SimpleHandler):
-    def __init__(self, db):
+    def __init__(self, db, matches=selected):
         super().__init__()
         self.db = db
+        self.matches = matches
 
     def way(self, way):
         tags = dict(way.tags)
-        chosen = selected(tags)
+        chosen = self.matches(tags)
         if not chosen and not self.db.execute('SELECT 1 FROM members WHERE way=? LIMIT 1', (way.id,)).fetchone():
             return
         if any(not n.location.valid() for n in way.nodes):
@@ -73,7 +75,13 @@ class Ways(osmium.SimpleHandler):
                          max(p[0] for p in points), max(p[1] for p in points), json.dumps(row, ensure_ascii=False, separators=(',', ':'))))
 
 
-def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
+def building(tags):
+    return any(tags.get(key, '') not in ('', 'no') for key in ('building', 'building:part'))
+
+
+def prepare(pbf, boundary, output, expected_checksum=None, source_url=None, *, buildings=False):
+    matches = building if buildings else selected
+    filename = 'buildings.json' if buildings else 'areas.json'
     started = time.monotonic()
     digest = sha256(pbf)
     if expected_checksum and expected_checksum != digest:
@@ -87,7 +95,7 @@ def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
                    'pbf_sha256': digest, 'boundary_sha256': sha256(boundary), 'bbox': bbox,
                    'osmium_version': importlib.metadata.version('osmium'), 'node_index': 'sparse_file_array',
                    'script_sha256': sha256(pathlib.Path(__file__)), 'common_script_sha256': sha256(pathlib.Path(_common.__file__)),
-                   'rules': RULES}
+                   'rules': {'building_or_part': 'present except no'} if buildings else RULES}
     counts = {'way': 0, 'relation': 0}
     db = sqlite3.connect(dbfile)
     try:
@@ -96,10 +104,10 @@ def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
                          'CREATE TABLE members(relation INTEGER,way INTEGER); CREATE INDEX member_way ON members(way); '
                          'CREATE INDEX member_relation ON members(relation); '
                          'CREATE TABLE ways(id INTEGER PRIMARY KEY,chosen INTEGER,west REAL,south REAL,east REAL,north REAL,doc TEXT);')
-        Relations(db).apply_file(str(pbf))
+        Relations(db, matches).apply_file(str(pbf))
         db.commit()
         print('Selected relation metadata staged; reading ways and coordinates.', flush=True)
-        Ways(db).apply_file(str(pbf), locations=True, idx=f'sparse_file_array,{index}')
+        Ways(db, matches).apply_file(str(pbf), locations=True, idx=f'sparse_file_array,{index}')
         db.commit()
         missing = db.execute('SELECT count(*) FROM members m LEFT JOIN ways w ON m.way=w.id WHERE w.id IS NULL').fetchone()[0]
         if missing:
@@ -109,7 +117,7 @@ def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
         predicate = 'NOT(east<? OR west>? OR north<? OR south>?)'
         west, south, east, north = bbox
         bindings = (west, east, south, north)
-        partial = output / 'areas.json.partial'
+        partial = output / (filename + '.partial')
         with partial.open('x') as stream:
             prefix = {'generator': 'PlaceLens offline polygon member preparation', 'osm3s': {'timestamp_osm_base': timestamp}, 'preparation': preparation}
             stream.write(json.dumps(prefix, ensure_ascii=False)[:-1] + ',"elements":[\n')
@@ -131,13 +139,13 @@ def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
             if not sum(counts.values()):
                 raise ValueError('No candidates; preparation refused')
             stream.write('\n]}\n')
-        partial.rename(output / 'areas.json')
+        partial.rename(output / filename)
     finally:
         db.close()
         index.unlink(missing_ok=True)
         dbfile.unlink(missing_ok=True)
-    manifest = {'status': 'prepared_not_imported', 'source_url': source_url, 'file': 'areas.json',
-                'sha256': sha256(output / 'areas.json'), 'bytes': (output / 'areas.json').stat().st_size,
+    manifest = {'status': 'prepared_not_imported', 'source_url': source_url, 'file': filename,
+                'sha256': sha256(output / filename), 'bytes': (output / filename).stat().st_size,
                 'osm_base_timestamp': timestamp, 'observed_at': None, 'counts': counts, 'preparation': preparation,
                 'prepared_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'duration_seconds': round(time.monotonic() - started, 2),
@@ -153,5 +161,6 @@ if __name__ == '__main__':
     parser.add_argument('output', type=pathlib.Path)
     parser.add_argument('--expected-pbf-sha256')
     parser.add_argument('--source-url')
+    parser.add_argument('--buildings', action='store_true')
     args = parser.parse_args()
-    print(json.dumps(prepare(args.pbf, args.boundary, args.output, args.expected_pbf_sha256, args.source_url), ensure_ascii=False, indent=2))
+    print(json.dumps(prepare(args.pbf, args.boundary, args.output, args.expected_pbf_sha256, args.source_url, buildings=args.buildings), ensure_ascii=False, indent=2))
