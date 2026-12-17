@@ -13,7 +13,7 @@ class AirStationHistoryController
     {
         $result = match ($request->query('period')) {
             null => $air->history($snapshot, $station),
-            '30d' => $air->dailyHistory($snapshot, $station, $daily),
+            '30d', '30d-hourly' => $air->archiveHistory($snapshot, $station, $daily, $request->query('period') === '30d-hourly'),
             default => ['code' => 'AIR_INVALID_PERIOD'],
         };
         $status = match ($result['code'] ?? null) {

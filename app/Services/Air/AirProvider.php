@@ -133,7 +133,7 @@ class AirProvider
         return $pm10 === null ? $data : $data + ['pm10_rows' => $pm10];
     }
 
-    public function dailyHistory(string $version, string $id, AirDailyHistory $archive): array
+    public function archiveHistory(string $version, string $id, AirDailyHistory $archive, bool $hourly): array
     {
         $release = $this->read($version);
         if ($release === null) {
@@ -145,12 +145,38 @@ class AirProvider
         if (! isset($release['coverage'][$id])) {
             return ['code' => 'AIR_STATION_NOT_FOUND'];
         }
-        $days = $archive->read($version, $id, self::SOURCE, $release['window_raw']['end_exclusive']);
+        $data = $archive->read($version, $id, self::SOURCE, $release['window_raw']['end_exclusive'], $hourly);
+        if ($data === null) {
+            return ['code' => 'AIR_ARCHIVE_UNAVAILABLE'];
+        }
+        if ($hourly) {
+            $result = $this->metadata($release) + ['station_id' => $id, 'source' => self::SOURCE];
+            $result['window_raw'] = ['begin_inclusive' => $data['begin']->format('Y-m-d H:i:s'),
+                'end_exclusive' => $data['end']->format('Y-m-d H:i:s')];
+            $result['last_observed_at_raw'] = null;
+            for ($hour = $data['begin']; $hour < $data['end']; $hour = $hour->modify('+1 hour')) {
+                $time = $hour->format('Y-m-d H:i:s');
+                foreach (['pm2_5' => 'rows', 'pm10' => 'pm10_rows'] as $indicator => $key) {
+                    $row = $data['series'][$indicator][$time] ?? null;
+                    $value = $row['value'] ?? null;
+                    $item = $this->observation($time, $value === null ? null : (float) $value, $row !== null);
+                    if ($row !== null && $value === null) {
+                        $item['missing_reason'] = $row['field_present'] ? 'SOURCE_VALUE_NULL' : 'SOURCE_FIELD_MISSING';
+                    }
+                    if ($indicator === 'pm2_5' && $row !== null) {
+                        $result['last_observed_at_raw'] = $time;
+                    }
+                    $result[$key][] = $item;
+                }
+            }
 
-        return $days === null ? ['code' => 'AIR_ARCHIVE_UNAVAILABLE'] : [
+            return $result;
+        }
+
+        return [
             'snapshot_version' => $version, 'station_id' => $id, 'source' => self::SOURCE,
             'aggregation' => 'daily', 'unit' => 'µg/m³', 'minimum_hours' => AirDailyHistory::MINIMUM_HOURS,
-            'days' => $days,
+            'days' => $data,
         ];
     }
 
