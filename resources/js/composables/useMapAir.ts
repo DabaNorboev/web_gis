@@ -4,10 +4,11 @@ import { Marker, type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl
 import type { StationLink } from '@/api/weather'
 import type { AnalysisLayer, AnalysisPoint } from '@/place-analysis'
 import type { AirObservation } from '@/types/placeAnalysis'
-import { airReadingLabel } from '@/utils/airObservation'
+import { linkMarkerHighlight } from './useMarkerHighlight'
+import { airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
 import { markerRank, useMapMarkerSet } from './useMapMarkerSet'
 
-export type MapStation = AnalysisPoint & { id: string; name: string }
+export type MapStation = AnalysisPoint & { id: string; name: string; distance_m?: number | null }
 
 export interface AirOverlay {
     stations: MapStation[]
@@ -21,6 +22,7 @@ export interface AirOverlay {
 }
 
 interface AirLayer {
+    highlightedStation: string | null
     air: AirOverlay
     coveredBottom?: number
     layerOrder: readonly AnalysisLayer[]
@@ -28,6 +30,7 @@ interface AirLayer {
 
 export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, actions: {
     select: (id: string) => void
+    highlight: (id: string | null, origin: 'pointer' | 'focus') => void
     openWind: () => void
 }) {
     const { markers: stationMarkers, visibleIds: visibleStationIds, clear, project } = useMapMarkerSet('stationId')
@@ -40,7 +43,9 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
         const rank = markerRank(props.layerOrder, 'stations')
         for (const marker of stationMarkers) {
             const element = marker.getElement()
-            element.style.zIndex = String(element.classList.contains('is-selected') ? 78 : rank)
+            const highlighted = element.dataset.stationId === props.highlightedStation
+            element.classList.toggle('is-highlighted', highlighted)
+            element.style.zIndex = String(element.classList.contains('is-selected') ? 78 : highlighted ? 77 : rank)
         }
     }
 
@@ -146,6 +151,11 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
                     const name = document.createElement('span')
                     name.className = 'pa-map-station__name'
                     name.textContent = station.name
+                    if (!comparedStationIds.value.size && station.distance_m !== undefined) {
+                        const distance = airStationDistanceLabel(station.distance_m)
+                        name.append(' · ', distance)
+                        element.setAttribute('aria-description', distance)
+                    }
                     name.setAttribute('aria-hidden', 'true')
                     element.append(name)
                 }
@@ -154,6 +164,7 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
                     event.stopPropagation()
                     actions.select(station.id)
                 })
+                linkMarkerHighlight(element, station.id, actions.highlight)
                 element.dataset.stationId = station.id
                 element.dataset.stationName = station.name
                 stationMarkers.push(new Marker({ element, anchor: 'center' }).setLngLat([station.lon, station.lat]).addTo(instance))
@@ -165,6 +176,7 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
         orderStations()
     }
 
+    watch(() => props.highlightedStation, orderStations)
     watch(() => props.coveredBottom, syncVisibleStations)
     watch([() => props.air.windArrow, () => props.air.windStationLine], syncWind)
     watch(() => props.air.airHourRows, syncStationHourLabels)

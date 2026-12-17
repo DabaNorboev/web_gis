@@ -4,7 +4,7 @@ import { openMapLayers, showAnalysisSheet, showSatelliteInLayers } from './suppo
 
 const card = (page, key) => page.locator(`[data-analysis-block="${key}"]`)
 const status = (page, key) => card(page, key).getByRole('status')
-const vegetationTab = page => page.getByRole('tab', { name: 'Растительность', exact: true })
+const vegetationTab = page => page.getByRole('tab', { name: 'NDVI — Растительность', exact: true })
 const vegetationSwitch = page => page.getByRole('checkbox', { name: 'Показывать растительность (NDVI)' })
 const tilesPresent = page => page.evaluate(() =>
     Object.keys(window.__smokeMapIn('.pa-map').getStyle().sources).some(id => id.startsWith('pa-satellite-')))
@@ -72,14 +72,14 @@ test('vegetation defaults off, radius updates POI only, and preference survives 
     expect(calls[4]).toMatchObject({ radius_m: 800, date: '2024-08-15', blocks: ['satellite'] })
     expect(calls[3]).toMatchObject({ radius_m: 800, blocks: ['satellite'] })
     await expect(vegetationTab(page)).toBeVisible()
-    await expect(vegetationTab(page).locator('.pa-tab-vegetation')).toHaveText('Растительность')
+    await expect(vegetationTab(page).locator('.pa-tab-vegetation')).toHaveText('NDVI')
     await expect(vegetationTab(page).locator('.pa-tab-vegetation')).toBeVisible()
     expect(await vegetationTab(page).evaluate(tab => {
         const label = tab.querySelector('.pa-tab-vegetation')
         const range = document.createRange()
         range.selectNodeContents(label)
         const bounds = tab.getBoundingClientRect()
-        return [...range.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right)
+        return range.getClientRects().length === 1 && [...range.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right)
     })).toBe(true)
     await expect(card(page, 'satellite')).toBeVisible()
     await expect.poll(() => tilesPresent(page)).toBe(false)
@@ -102,7 +102,7 @@ test('vegetation defaults off, radius updates POI only, and preference survives 
     await expect(vegetationTab(page)).toBeVisible()
 })
 
-test('radius keeps air and old NDVI separately until an explicit satellite request', async ({ page }, testInfo) => {
+test('radius keeps air and labels previous NDVI while automatically recalculating', async ({ page }, testInfo) => {
     const calls = [], tileRequests = []
     let pendingRecalculation
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
@@ -134,8 +134,8 @@ test('radius keeps air and old NDVI separately until an explicit satellite reque
     await expect.poll(() => tileRequests.length).toBeGreaterThan(0)
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await enterRadius(page, 500, 1000, () => expect(calls).toHaveLength(5))
-    await expect.poll(() => calls.length).toBe(6)
-    expect(calls[5]).toMatchObject({ radius_m: 1000, blocks: ['poi'] })
+    await expect.poll(() => calls.length).toBe(7)
+    expect(calls.slice(5)).toContainEqual(expect.objectContaining({ radius_m: 1000, blocks: ['poi'] }))
     await expect(status(page, 'air')).toHaveText('Готово')
     await expect(card(page, 'satellite')).toContainText('NDVI 0,31 для 500 м · Sentinel-2 · 07.05.2024')
     await expect.poll(() => tilesPresent(page)).toBe(false)
@@ -143,9 +143,8 @@ test('radius keeps air and old NDVI separately until an explicit satellite reque
     await page.screenshot({ path: testInfo.outputPath('radius-with-stale-ndvi.png') })
     await vegetationTab(page).click()
     await expect(page.getByLabel('Дата снимка')).toBeHidden()
-    await page.getByRole('button', { name: 'Пересчитать для 1000 м', exact: true }).click()
     await expect.poll(() => !!pendingRecalculation).toBe(true)
-    expect(calls[6]).toMatchObject({ radius_m: 1000, date: '2024-05-07', blocks: ['satellite'] })
+    expect(pendingRecalculation.request().postDataJSON()).toMatchObject({ radius_m: 1000, date: '2024-05-07', blocks: ['satellite'] })
     await page.getByRole('button', { name: 'Настройки' }).click()
     await vegetationSwitch(page).uncheck()
     await expect(page.getByRole('tab', { name: 'Обзор', exact: true })).toHaveAttribute('aria-selected', 'true')

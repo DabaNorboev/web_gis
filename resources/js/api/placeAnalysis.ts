@@ -1,11 +1,19 @@
 import { validGeocodedPlace, sameSnapshot } from './geocoding'
 import { ApiRequestError, requestJson } from './errors'
 import type { MultiPolygon, Polygon } from 'geojson'
-import type { AirDailyHistory, AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
+import type { AirObservation, AirHourlyRequest, AirDailyHistory, AirSnapshotHour, AirSnapshotHourRequest, AirStationHistory, AirStationHistoryRequest, AnalysisBlockKey, AnalysisPoint, AnalysisRequest, AnalysisStation, PlaceAnalysisInput, PlaceAnalysisResponse } from '../types/placeAnalysis'
 
 export const analysisBlockKeys: AnalysisBlockKey[] = ['poi', 'satellite', 'air']
 const coreCategories = ['grocery', 'pharmacy', 'official_stop', 'park'] as const
 const educationCategories = [...coreCategories, 'school', 'kindergarten'] as const
+const infrastructureTypes = {
+    post_office: ['post_office'], library: ['library'], playground: ['playground'],
+    food: ['restaurant', 'cafe', 'fast_food'], finance: ['bank', 'atm'],
+    medical: ['hospital', 'clinic', 'doctors', 'dentist', 'conflict'],
+    sport: ['sports_centre', 'stadium', 'swimming_pool', 'fitness_centre', 'sports_hall', 'pitch'],
+    culture: ['arts_centre', 'cultural_centre', 'conflict'],
+}
+const extendedCategories = [...educationCategories, ...Object.keys(infrastructureTypes)]
 type Value = Record<string, any>
 const record = (v: unknown): v is Value => !!v && typeof v === 'object' && !Array.isArray(v)
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -33,6 +41,10 @@ function address(v: any, id: string): boolean {
         && nullableText(v.observed_at) && nullableText(v.source_updated_at) && typeof v.reason === 'string'
 }
 export function normalizeAnalysisInput(input: PlaceAnalysisInput): AnalysisRequest {
+    const pair = input.ndvi_pair
+    if (pair !== undefined && (!record(pair) || !date(input.date) || !date(pair.date_b) || pair.date_b === input.date
+        || input.blocks?.length !== 1 || input.blocks[0] !== 'satellite' || !sha256(pair.catalog_sha256) || !finite(pair.epsilon) || pair.epsilon < 0
+        || !finite(pair.threshold) || Math.abs(pair.threshold) > 1)) throw new ApiRequestError('http', 422, 'INVALID_REQUEST')
     const p = input.place
     if (!record(p)) throw new ApiRequestError('http', 422, 'INVALID_REQUEST')
     const external = input.analysis_version === 2
@@ -52,7 +64,7 @@ export function normalizeAnalysisInput(input: PlaceAnalysisInput): AnalysisReque
         throw new ApiRequestError('http', 422, 'INVALID_REQUEST', null, 'Проверьте место, радиус, дату и выбор станций.')
     }
     return { ...(external ? { analysis_version: 2 as const, expected_place: structuredClone(input.expected_place) } : {}), place: external ? { kind: 'address', selection_token: (p as { selection_token: string }).selection_token } : p.kind === 'point' ? { kind: 'point', lon: p.lon, lat: p.lat } : { kind: 'address', address_id: (p as { address_id: string }).address_id },
-        radius_m: radius, date: input.date ?? null, stations: { selected_ids: [...selection.selected_ids], radius_m: selection.radius_m }, blocks: [...blocks] }
+        ...(pair ? { ndvi_pair: { ...pair } } : {}), radius_m: radius, date: input.date ?? null, stations: { selected_ids: [...selection.selected_ids], radius_m: selection.radius_m }, blocks: [...blocks] }
 }
 function coverage(v: any): boolean {
     return record(v) && ['COVERED', 'PARTIAL', 'OUTSIDE_SERVICE_AREA', 'UNKNOWN'].includes(v.status) && typeof v.reason === 'string'
@@ -84,6 +96,9 @@ function satelliteCoverage(v: any): boolean {
         'inside_rectangle_outside_target_pixels', 'geographic_pixels', 'usable_pixels']
     return record(v) && counts.every(k => nonNegative(v[k]))
         && ['source_footprint_fraction', 'prepared_fraction', 'geographic_fraction', 'usable_fraction'].every(k => fraction(v[k]))
+        && (v.ndvi_band_pixels === undefined || Array.isArray(v.ndvi_band_pixels)
+            && v.ndvi_band_pixels.length === 5 && v.ndvi_band_pixels.every((n: unknown) => integer(n, 0))
+            && v.ndvi_band_pixels.reduce((total: number, n: number) => total + n, 0) === v.usable_pixels)
         && record(v.reason_counts) && Object.values(v.reason_counts).every(nonNegative)
         && record(v.source_pixels) && Object.values(v.source_pixels).every(nonNegative)
         && typeof v.scope === 'string' && v.scope.length > 0
@@ -195,18 +210,22 @@ function inAirWindow(time: unknown, window: Value): boolean {
     const hour = sourceHour(time)
     return hour >= sourceHour(window.begin_inclusive) && hour < sourceHour(window.end_exclusive)
 }
-function airSnapshot(v: any): boolean {
-    return record(v) && sha256(v.snapshot_version) && integer(airWindow(v.window_raw), 1, 168)
+function airSnapshot(v: any, archiveEnd?: string): boolean {
+    return record(v) && sha256(v.snapshot_version) && (archiveEnd === undefined
+        ? integer(airWindow(v.window_raw), 1, 168)
+        : airWindow(v.window_raw) === 720 && v.window_raw.end_exclusive === archiveEnd)
         && utc(v.last_success_at) && (v.last_observed_at_raw === null || inAirWindow(v.last_observed_at_raw, v.window_raw))
         && v.timezone === null && v.utc_offset === null && v.time_reason === 'SOURCE_TIMEZONE_UNCONFIRMED'
         && v.freshness === 'UNKNOWN' && v.scope === 'STATION_OBSERVATIONS'
         && v.indicator === 'pm2_5' && v.unit === 'µg/m³' && v.aggregation === 'hourly'
 }
-function airRow(v: any): boolean {
+function airRow(v: any, monthly = false): boolean {
     if (!record(v) || !Number.isFinite(sourceHour(v.observed_at_raw)) || v.observed_at_utc !== null || v.qc !== 'UNKNOWN') return false
     if (v.row_present === false) return v.value === null && v.missing_reason === 'SOURCE_ROW_MISSING' && v.qc_reason === 'SOURCE_ROW_MISSING'
     return v.row_present === true && v.qc_reason === 'SOURCE_QC_NOT_PROVIDED'
-        && (v.value === null ? v.missing_reason === 'SOURCE_VALUE_NULL_OR_ABSENT' : finite(v.value) && v.missing_reason === null)
+        && (v.value !== null ? finite(v.value) && v.missing_reason === null
+            : monthly ? ['SOURCE_FIELD_MISSING', 'SOURCE_VALUE_NULL'].includes(v.missing_reason)
+                : v.missing_reason === 'SOURCE_VALUE_NULL_OR_ABSENT')
 }
 function airPosition(station: Value): boolean {
     if (station.crs === 'EPSG:4326') {
@@ -245,26 +264,31 @@ function airData(d: any, selectedIds: string[]): boolean {
     return stationIds.size === d.stations.length && sameSet(d.missing_selected_ids, missing)
         && d.last_observed_at_raw === observed && d.counts.selected === selected && d.counts.unlocated === d.stations.length - selected
 }
-export function validateAirStationHistory(v: unknown, request: AirStationHistoryRequest): AirStationHistory {
-    if (!record(v) || !airSnapshot(v) || v.snapshot_version !== request.snapshot_version || v.station_id !== request.station_id
+export function validateAirStationHistory(v: unknown, request: AirHourlyRequest): AirStationHistory {
+    const monthly = request.archiveEnd !== undefined
+    if (!record(v) || !airSnapshot(v, request.archiveEnd) || v.snapshot_version !== request.snapshot_version || v.station_id !== request.station_id
         || !stationId(v.station_id) || v.source !== airSource || !Array.isArray(v.rows) || v.rows.length !== airWindow(v.window_raw)
-        || !v.rows.every((row, i) => airRow(row) && sourceHour(row.observed_at_raw) === sourceHour(v.window_raw.begin_inclusive) + i * hourMs)) {
+        || !v.rows.every((row, i) => airRow(row, monthly) && sourceHour(row.observed_at_raw) === sourceHour(v.window_raw.begin_inclusive) + i * hourMs)) {
+        throw new ApiRequestError('invalid_response')
+    }
+    if (monthly && (!request.archiveEnd?.endsWith(' 00:00:00') || !Array.isArray(v.pm10_rows)
+        || v.last_observed_at_raw !== (v.rows.filter((row: AirObservation) => row.row_present).at(-1)?.observed_at_raw ?? null))) {
         throw new ApiRequestError('invalid_response')
     }
     if (v.pm10_rows !== undefined && (!Array.isArray(v.pm10_rows) || v.pm10_rows.length !== v.rows.length
-        || !v.pm10_rows.every((row, index) => airRow(row) && (row.value === null || row.value >= 0)
-            && row.observed_at_raw === v.rows[index].observed_at_raw && row.row_present === v.rows[index].row_present)
-        || !v.pm10_rows.some(row => row.value !== null))) {
+        || !v.pm10_rows.every((row, index) => airRow(row, monthly) && (row.value === null || row.value >= 0)
+            && row.observed_at_raw === v.rows[index].observed_at_raw && (monthly || row.row_present === v.rows[index].row_present))
+        || !monthly && !v.pm10_rows.some(row => row.value !== null))) {
         throw new ApiRequestError('invalid_response')
     }
     return v as unknown as AirStationHistory
 }
-export async function fetchAirStationHistory(request: AirStationHistoryRequest, signal?: AbortSignal): Promise<AirStationHistory> {
+export async function fetchAirStationHistory(request: AirHourlyRequest, signal?: AbortSignal): Promise<AirStationHistory> {
     const { snapshot_version, station_id } = request
     if (!sha256(snapshot_version) || !stationId(station_id)) throw new ApiRequestError('http', 422, 'INVALID_REQUEST')
-    const path = `/api/v1/air/snapshots/${snapshot_version}/stations/${station_id}/history`
+    const path = `/api/v1/air/snapshots/${snapshot_version}/stations/${station_id}/history${request.archiveEnd === undefined ? '' : '?period=30d-hourly'}`
     const data = await requestJson(path, { signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
-    return validateAirStationHistory(data, { snapshot_version, station_id })
+    return validateAirStationHistory(data, request)
 }
 export async function fetchAirDailyHistory(request: AirStationHistoryRequest, signal: AbortSignal): Promise<AirDailyHistory> {
     const { snapshot_version, station_id } = request
@@ -309,7 +333,8 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
     if (key === 'satellite' ? v.coverage !== null || v.completeness !== null
         : key === 'air' ? v.coverage !== null || !completeness(v.completeness)
             : (v.coverage !== null && !coverage(v.coverage)) || !completeness(v.completeness)) return false
-    const categories = v.method_version === 'poi-v4-geography-source-geometry-education' ? educationCategories : coreCategories
+    const extended = v.method_version === 'poi-v5-infrastructure'
+    const categories: readonly string[] = extended ? extendedCategories : v.method_version === 'poi-v4-geography-source-geometry-education' ? educationCategories : coreCategories
     if (key === 'poi' && v.availability_by_category !== undefined && (!record(v.availability_by_category)
         || !categories.every(c => { const s = v.availability_by_category[c]; return record(s)
             && ['READY', 'UNAVAILABLE', 'ERROR'].includes(s.status) && typeof s.message === 'string'
@@ -320,11 +345,18 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
             : /^[A-Z][A-Z0-9_]+$/.test(v.code))
     if (v.status !== 'READY' || v.code !== null || !record(v.data)) return false
     const d = v.data
+    if (key === 'poi' && extended && ![v.availability_by_category, v.coverage?.by_category, v.completeness?.by_category,
+        d.counts_by_category, d.dataset_by_category].every(group => record(group) && sameSet(Object.keys(group), extendedCategories))) return false
     if (key === 'poi') return coverage(v.coverage) && categories.every(c => coverage(v.coverage.by_category?.[c]) && completeness(v.completeness.by_category?.[c]))
         && (d.dataset_by_category === undefined || record(d.dataset_by_category)
             && categories.every(c => d.dataset_by_category[c] === null || integer(d.dataset_by_category[c], 1)))
-        && Array.isArray(d.items) && new Set(d.items.map((p: any) => p?.id)).size === d.items.length && d.items.every((p: any) => record(p)
+        && Array.isArray(d.items) && new Set(d.items.map((p: any) => extended ? JSON.stringify([p?.id, p?.category]) : p?.id)).size === d.items.length && d.items.every((p: any) => record(p)
             && typeof p.id === 'string' && /^(osm:(node|way|relation):[1-9][0-9]*|official-stop:.+)$/.test(p.id) && categories.includes(p.category)
+            && (!extended || p.dataset_import_id === d.dataset_by_category[p.category]
+                && (!(p.category in infrastructureTypes) || p.source === 'OpenStreetMap' && p.id.startsWith('osm:')
+                    && integer(p.dataset_import_id, 1)
+                    && infrastructureTypes[p.category as keyof typeof infrastructureTypes].includes(p.subtype)
+                    && (p.container_id === null || typeof p.container_id === 'string' && /^osm:(way|relation):[1-9][0-9]*$/.test(p.container_id))))
             && (p.source_version === undefined || nullableText(p.source_version))
             && (p.source_url === undefined || p.source_url === null || typeof p.source_url === 'string' && p.source_url.startsWith('https://'))
             && (p.limitations === undefined || nullableText(p.limitations))
@@ -341,21 +373,52 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
             && (v.availability_by_category?.official_stop?.status !== 'READY' ? d.official_stop_summary.found_count === null : true))
         && typeof v.method_version === 'string' && v.method_version.length > 0 && record(d.counts_by_category)
         && categories.every(c => {
+            if (extended && (v.availability_by_category[c].status === 'READY') !== (d.dataset_by_category[c] !== null)) return false
             if (v.availability_by_category && v.availability_by_category[c].status !== 'READY'
                 && (d.counts_by_category[c] !== null || d.items.some((p: any) => p.category === c))) return false
             const completeCircle = v.coverage.by_category[c].status === 'COVERED' && v.completeness.by_category[c].status !== 'PARTIAL'
             return completeCircle ? d.counts_by_category[c] === d.items.filter((p: any) => p.category === c).length : d.counts_by_category[c] === null
         }) && (categories.every(c => v.coverage.by_category[c].status === 'COVERED' && v.completeness.by_category[c].status !== 'PARTIAL')
-            ? d.count === d.items.length : d.count === null)
+            ? d.count === new Set(d.items.map((p: any) => p.id)).size : d.count === null)
     if (key === 'satellite') return satelliteData(d, requestDate)
     return airData(d, selectedIds)
 }
+function validNdviPair(data: any, request: AnalysisRequest): boolean {
+    const expected = request.ndvi_pair
+    const p = data?.ndvi_pair
+    if (p === undefined) return true // Optional if a date, budget or pinned catalog is unavailable.
+    if (!expected || !record(p) || p.date_a !== request.date || p.date_b !== expected.date_b
+        || p.catalog_sha256 !== expected.catalog_sha256 || p.catalog_sha256 !== data.catalog_sha256
+        || p.epsilon !== expected.epsilon || p.threshold !== expected.threshold
+        || !integer(p.width, 1, 201) || !integer(p.height, 1, 201)
+        || !Array.isArray(p.coordinates) || p.coordinates.length !== 4
+        || !p.coordinates.every(position)) return false
+    const [early, late] = [p.date_a, p.date_b].sort()
+    const pair = data.date_comparisons?.find((item: any) => item.earlier === early && item.later === late)
+    if (!pair || pair.common_pixels !== p.common_pixels) return false
+    for (const [layer, size] of [[p.changes, 3], [p.zones, 4]] as const) {
+        if (!record(layer) || typeof layer.cells !== 'string' || layer.cells.length !== p.width * p.height
+            || !Array.isArray(layer.groups) || layer.groups.length !== size) return false
+        const counts = Array<number>(size + 1).fill(0)
+        for (let i = 0; i < layer.cells.length; i++) {
+            const code = layer.cells.charCodeAt(i) - 48
+            if (code < 0 || code > size || (code === 0) !== (p.changes.cells[i] === '0')) return false
+            counts[code] = counts[code]! + 1
+        }
+        if (layer.cells.length - counts[0]! !== p.common_pixels || !layer.groups.every((g: any, i: number) =>
+            record(g) && (p.common_pixels ? g.area_m2 === counts[i + 1]! * 100 && g.fraction === counts[i + 1]! / p.common_pixels
+                : g.area_m2 === null && g.fraction === null))) return false
+    }
+    return true
+}
+
 export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): PlaceAnalysisResponse {
     if (!record(v) || v.analysis_version !== (request.analysis_version ?? 1) || v.radius_m !== request.radius_m || v.date !== request.date || !utc(v.calculated_at)
         || !record(v.place) || v.place.kind !== request.place.kind || !point(v.place.point)
         || !record(v.station_selection) || v.station_selection.radius_m !== request.stations.radius_m || !ids(v.station_selection.selected_ids)
         || !sameSet(v.station_selection.selected_ids, request.stations.selected_ids)
         || !record(v.blocks) || !sameSet(Object.keys(v.blocks), request.blocks) || !request.blocks.every(k => block(v.blocks[k], k, request.date, request.stations.selected_ids))
+        || !validNdviPair(v.blocks.satellite?.data, request)
         || !geometry(v.analysis_area) || v.analysis_area.type !== 'Polygon' || !bounds(v.analysis_bounds)) return invalid()
     if (request.analysis_version === 2) {
         if (!validGeocodedPlace(v.place) || !sameSnapshot(v.place, request.expected_place)) return invalid()
@@ -403,7 +466,7 @@ export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal:
 
 export async function fetchPlaceAnalysis(input: PlaceAnalysisInput, signal?: AbortSignal): Promise<PlaceAnalysisResponse> {
     const request = normalizeAnalysisInput(input)
-    const body = { ...(request.analysis_version === 2 ? { analysis_version: 2 } : {}), place: request.place, radius_m: request.radius_m, ...(request.date === null ? {} : { date: request.date }), stations: request.stations, blocks: request.blocks }
+    const body = { ...(request.analysis_version === 2 ? { analysis_version: 2 } : {}), place: request.place, radius_m: request.radius_m, ...(request.date === null ? {} : { date: request.date }), ndvi_pair: request.ndvi_pair, stations: request.stations, blocks: request.blocks }
     try {
         const value = await requestJson('/api/v1/place-analysis', { method: 'POST', body: JSON.stringify(body), signal,
             cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json', 'Content-Type': 'application/json' } })

@@ -162,7 +162,7 @@ test('overview shows real counts and independent states; refresh and details are
  await expect(pharmacy).toBeVisible()
  await retry.fulfill({ json: responseFor(calls.at(-1), { poi: 'READY' }) })
  await expect(objectsTab.locator('.pa-problem-tag')).toHaveCount(0)
- await page.getByRole('tab',{name:'Обзор',exact:true}).click();await sat.getByRole('button',{name:'Открыть растительность',exact:true}).click();await expect(page.getByRole('tab',{name:'Растительность',exact:true})).toHaveAttribute('aria-selected','true')
+ await page.getByRole('tab',{name:'Обзор',exact:true}).click();await sat.getByRole('button',{name:'Открыть растительность',exact:true}).click();await expect(page.getByRole('tab',{name:'NDVI — Растительность',exact:true})).toHaveAttribute('aria-selected','true')
  await page.getByRole('tab',{name:'Обзор',exact:true}).click();await air.getByRole('button',{name:'Открыть воздух',exact:true}).press('Enter');await expect(page.getByRole('tab',{name:'Воздух',exact:true})).toHaveAttribute('aria-selected','true')
  expect(calls.length).toBe(old+1)
 })

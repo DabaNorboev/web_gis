@@ -27,6 +27,7 @@ const poiNotes = computed(() => {
 <template>
     <p v-if="poiNotes" class="pa-comparison__note">{{ poiNotes }}</p>
     <div v-for="column in columns" :key="column.side" :data-side="column.side">
+        <p v-if="column.summary?.poi.finance" class="pa-comparison__note">{{ column.letter }} · {{ column.summary.poi.finance }}</p>
         <p v-if="column.summary?.poi.condition" class="pa-comparison__note">{{ column.letter }} · {{ column.summary.poi.condition }}</p>
         <p v-if="column.summary?.poi.loading || column.retryable.includes('poi')" class="pa-comparison__status" role="status">
             {{ column.letter }} · {{ column.summary?.poi.text }}

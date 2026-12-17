@@ -5,7 +5,7 @@ export function comparePoiCounts(columns: readonly (PlaceComparisonSummary['poi'
     const rows = categoryOrder.map(key => ({
         key, label: categoryMeta[key].label,
         counts: columns.map(poi => poi?.counts[key]),
-    })).filter(row => row.counts.some(count => count !== undefined) || !['school', 'kindergarten'].includes(row.key))
+    })).filter(row => row.counts.some(count => count !== undefined) || ['official_stop', 'grocery', 'pharmacy', 'park'].includes(row.key))
     const equal = rows.filter(({ counts: [a, b] }) => a != null && a === b)
     const different = rows.filter(row => !equal.includes(row))
     const maximum = Math.max(1, ...different.flatMap(row => row.counts.map(count => count ?? 0)))

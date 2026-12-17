@@ -1,5 +1,6 @@
+import { useMarkerHighlight } from './useMarkerHighlight'
 import { computed, ref, watch, type Ref } from 'vue'
-import { categoryOrder, defaultPoiCategories, poiName, type AnalysisTab, type PoiCategory } from '@/place-analysis'
+import { categoryOrder, defaultPoiCategories, poiName, uniquePois, type PoiPreset, type AnalysisTab, type PoiCategory } from '@/place-analysis'
 import type { AnalysisPoi, PlaceAnalysisResponse } from '@/types/placeAnalysis'
 
 export function mapPoiItem(poi: AnalysisPoi) {
@@ -24,7 +25,7 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
     })
     function poiCategories(block: PlaceAnalysisResponse['blocks']['poi']) {
         return categoryOrder.filter(category =>
-            !['school', 'kindergarten'].includes(category) || block?.coverage?.by_category?.[category] !== undefined)
+            ['grocery', 'pharmacy', 'park', 'official_stop'].includes(category) || block?.coverage?.by_category?.[category] !== undefined)
     }
     const availablePoiCategories = computed(() => poiCategories(realPoi.value))
     const failedPoiCategories = computed(() => realPoi.value?.status === 'READY'
@@ -33,12 +34,10 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
 
     const shownPoiCategories = computed(() => availablePoiCategories.value.filter(category => enabledPoiCategories.value.includes(category)))
     const selectedPoiId = ref<string | null>(null)
-    const pointerPoi = ref<string | null>(null)
-    const focusedPoi = ref<string | null>(null)
-    const highlightedPoi = computed(() => pointerPoi.value ?? focusedPoi.value)
-    const listedPois = computed(() => realPoi.value?.status === 'READY'
+    const observations = computed(() => realPoi.value?.status === 'READY'
         ? realPoi.value.data.items.filter(poi => shownPoiCategories.value.includes(poi.category)
             && (activeCategory.value === 'all' || poi.category === activeCategory.value)) : [])
+    const listedPois = computed(() => uniquePois(observations.value))
     const poiNumbers = computed(() => new Map(activeTab.value === 'objects'
         ? listedPois.value.map((poi, index) => [poi.id, index + 1]) : []))
 
@@ -54,17 +53,31 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
     const eligibleMapPois = computed(() => comparing.value
         ? realMapPois.value
         : realMapPois.value.filter(poi => enabledPoiCategories.value.includes(poi.category)))
-    const mapPois = computed(() => eligibleMapPois.value.filter(poi => !hiddenMapCategories.value.includes(poi.category)))
-
-    watch(realMapPois, () => { selectedPoiId.value = null })
-    watch([activeTab, listedPois, mapPois], () => {
-        pointerPoi.value = null
-        focusedPoi.value = null
+    const mapPois = computed(() => {
+        const visible = eligibleMapPois.value.filter(poi => !hiddenMapCategories.value.includes(poi.category))
+        if (comparing.value) return visible
+        return uniquePois(activeTab.value === 'objects' && activeCategory.value !== 'all'
+            ? visible.filter(poi => poi.category === activeCategory.value) : visible)
     })
+
+    watch(realMapPois, () => {
+        selectedPoiId.value = null
+        if (realPoi.value?.status === 'READY' && activeCategory.value !== 'all'
+            && !shownPoiCategories.value.includes(activeCategory.value)) activeCategory.value = 'all'
+    })
+    const { highlighted: highlightedPoi, highlight: highlightPoi } = useMarkerHighlight([activeTab, listedPois, mapPois])
 
     function selectCategory(category: PoiCategory | 'all') {
         activeCategory.value = category
         selectedPoiId.value = null
+    }
+
+    function applyPreset(preset: PoiPreset) {
+        const ready = availablePoiCategories.value.filter(key =>
+            (realPoi.value?.availability_by_category?.[key]?.status ?? 'READY') === 'READY')
+        enabledPoiCategories.value = preset === 'none' ? [] : preset === 'defaults' ? [...defaultPoiCategories]
+            : categoryOrder.filter(key => ready.includes(key) || enabledPoiCategories.value.includes(key))
+        selectCategory('all')
     }
 
     function togglePoiCategory(category: PoiCategory) {
@@ -76,13 +89,8 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
         if (!mapPois.value.some(poi => poi.id === selectedPoiId.value)) selectedPoiId.value = null
     }
 
-    function highlightPoi(id: string | null, origin: 'pointer' | 'focus') {
-        if (origin === 'pointer') pointerPoi.value = id
-        else focusedPoi.value = id
-    }
-
     return {
         activeCategory, availablePoiCategories, failedPoiCategories, shownPoiCategories, selectedPoiId, highlightedPoi,
-        listedPois, poiNumbers, hiddenMapCategories, eligibleMapPois, mapPois, selectCategory, togglePoiCategory, highlightPoi,
+        observations, applyPreset, listedPois, poiNumbers, hiddenMapCategories, eligibleMapPois, mapPois, selectCategory, togglePoiCategory, highlightPoi,
     }
 }

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { categoryIcons } from './categoryIcons'
-import { formatPoiDistance, poiName } from '@/place-analysis'
+import { formatPoiDistance, poiName, poiSubtype, categoryMeta } from '@/place-analysis'
 import type { AnalysisPoi } from '@/types/placeAnalysis'
 
 export interface PoiListState {
     selectedPoi: string | null
     highlightedPoi: string | null
     items: readonly AnalysisPoi[]
+    observations: readonly AnalysisPoi[]
     mappedPois: ReadonlyArray<{ id: string }>
     inViewPoiIds: readonly string[] | null
 }
@@ -15,6 +16,19 @@ export interface PoiListState {
 const props = defineProps<PoiListState & { empty: boolean; allCategories: boolean }>()
 const emit = defineEmits<{ poi: [id: string]; 'highlight-poi': [id: string | null, origin: 'pointer' | 'focus'] }>()
 
+const accessLabels: Record<string, string> = {
+    private: 'Частный доступ', customers: 'Для клиентов', no: 'Доступ запрещён', permit: 'По разрешению',
+    yes: 'Доступ разрешён по данным OSM', permissive: 'С разрешения владельца',
+}
+const purposes = computed(() => {
+    const byId = new Map<string, AnalysisPoi[]>()
+    for (const item of props.observations) {
+        const entries = byId.get(item.id) ?? []
+        entries.push(item)
+        byId.set(item.id, entries)
+    }
+    return byId
+})
 const mappedIds = computed(() => new Set(props.mappedPois.map(item => item.id)))
 const hiddenOnMap = computed(() => props.items.filter(item => !mappedIds.value.has(item.id)).length)
 const offscreenOnMap = computed(() => {
@@ -40,7 +54,16 @@ const offscreenOnMap = computed(() => {
                 <span class="pa-object__body">
                     <strong><component :is="categoryIcons[item.category]" :class="`pa-summary-icon--${item.category}`" :size="14" aria-hidden="true" />{{ poiName(item) }}</strong>
                     <small>{{ formatPoiDistance(item.distance_m) }}<span v-if="item.address"> · {{ item.address }}</span></small>
-                    <small v-if="item.identity_note">{{ item.identity_note }}</small>
+                    <template v-for="purpose in purposes.get(item.id)" :key="purpose.category">
+                        <small v-if="(purposes.get(item.id)?.length ?? 0) > 1 || (poiSubtype(purpose.subtype) && purpose.name)">
+                            {{ poiSubtype(purpose.subtype) ?? categoryMeta[purpose.category].label }}
+                        </small>
+                        <small v-if="purpose.category === 'playground' || purpose.access && purpose.subtype">
+                            {{ purpose.access ? accessLabels[purpose.access] ?? ('Доступ по OSM · ' + purpose.access) : 'Доступ не указан' }}
+                        </small>
+                        <small v-if="purpose.container_id">Внутри другого объекта этой категории</small>
+                        <small v-if="purpose.identity_note">{{ purpose.identity_note }}</small>
+                    </template>
                     <small v-if="item.category === 'park' && item.geometry.type === 'Point'">Отметка: границы неизвестны</small>
                 </span>
             </button>

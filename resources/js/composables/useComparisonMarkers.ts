@@ -38,9 +38,12 @@ export function useComparisonMarkers(
         for (const { side, visible, items } of sides) {
             if (!visible) continue
             for (const poi of items) {
+                if (view.comparisonCategory?.value && view.comparisonCategory.value !== poi.category) continue
                 const letter = comparisonLetter(side)
                 const existing = markers.get(poi.id)
-                if (existing) existing.comparisonSides.push(letter)
+                if (existing) {
+                    if (!existing.comparisonSides.includes(letter)) existing.comparisonSides.push(letter)
+                }
                 else markers.set(poi.id, { ...poi, comparisonSides: [letter] })
             }
         }

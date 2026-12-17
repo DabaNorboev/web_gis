@@ -34,7 +34,7 @@ test('the POI list separates hidden markers from offscreen ones and waits for a 
     const poi = responseFor(input, { poi: 'READY' }).blocks.poi.data.items[0]
     const items = ['hidden', 'outside', 'visible'].map(id => ({ ...poi, id }))
     const render = inViewPoiIds => renderToString(h(list, {
-        items, mappedPois: items.slice(1), inViewPoiIds,
+        items, observations: items, mappedPois: items.slice(1), inViewPoiIds,
         selectedPoi: 'visible', highlightedPoi: 'outside', empty: false, allCategories: true,
     }))
     assert.doesNotMatch(await render(null), /За пределами/)

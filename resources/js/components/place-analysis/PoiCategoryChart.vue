@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { categoryIcons } from './categoryIcons'
 import { categoryRingBackground } from '@/utils/categoryRing'
-import { categoryMeta, poiCategoryCount } from '@/place-analysis'
+import { categoryMeta, poiCategoryCount, poiTotal, financeSummary } from '@/place-analysis'
 import type { AnalysisBlock, PoiCategory } from '@/types/placeAnalysis'
 
 const props = defineProps<{ poi: AnalysisBlock<'poi'>; enabledCategories: readonly PoiCategory[] }>()
@@ -20,7 +20,9 @@ function countLabel(category: PoiCategory): number | string {
 const poiOverview = computed(() => props.enabledCategories.map(key => ({ key, count: countLabel(key) })))
 const knownPoiCounts = computed(() => poiOverview.value.flatMap(row =>
     typeof row.count === 'number' ? [{ key: row.key, count: row.count }] : []))
-const knownPoiTotal = computed(() => knownPoiCounts.value.reduce((sum, row) => sum + row.count, 0))
+const knownPoiTotal = computed(() => props.poi.data ? poiTotal(props.poi.data, knownPoiCounts.value.map(row => row.key)) : null)
+const finance = computed(() => props.enabledCategories.includes('finance') ? financeSummary(props.poi.data) : null)
+const overlap = computed(() => knownPoiCounts.value.reduce((sum, row) => sum + row.count, 0) !== knownPoiTotal.value)
 const poiRingBackground = computed(() => categoryRingBackground(knownPoiCounts.value.map(row => ({
     color: categoryMeta[row.key].color, count: row.count,
 }))))
@@ -36,5 +38,7 @@ const poiRingBackground = computed(() => categoryRingBackground(knownPoiCounts.v
                 <dd :class="{ 'pa-count-value': typeof row.count === 'number' }">{{ row.count }}</dd></div>
         </dl>
     </div>
+    <p v-if="finance" class="pa-note">{{ finance }}</p>
+    <p v-if="overlap" class="pa-note">Секторы показывают назначения. В центре каждый объект учтён один раз.</p>
     <p v-if="knownPoiCounts.length && knownPoiCounts.length < poiOverview.length" class="pa-note">На диаграмме — категории с известным количеством.</p>
 </template>

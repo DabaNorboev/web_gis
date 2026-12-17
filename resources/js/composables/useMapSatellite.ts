@@ -2,7 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import type { Polygon } from 'geojson'
 import type { SatelliteMode } from '@/place-analysis'
-import type { SatelliteLayerKey, SatelliteRasterSource } from '@/types/placeAnalysis'
+import type { NdviCorners, SatelliteLayerKey, SatelliteRasterSource } from '@/types/placeAnalysis'
 import { setVisibility } from '@/utils/analysisLayerOrder'
 import { satelliteClipLayers } from '@/utils/satelliteClip'
 
@@ -12,7 +12,33 @@ export interface DateSwipeOverlay {
     fraction: number
 }
 
+interface ClassRaster {
+    width: number
+    height: number
+    coordinates: NdviCorners
+    cells: string
+    colors: string[]
+}
+
+function classCanvas(raster: ClassRaster) {
+    const canvas = document.createElement('canvas')
+    canvas.width = raster.width
+    canvas.height = raster.height
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    const pixels = context.createImageData(canvas.width, canvas.height)
+    const palette = raster.colors.map(color => color ? [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16)).concat(255) : null)
+    for (let i = 0; i < raster.cells.length; i++) {
+        const color = palette[raster.cells.charCodeAt(i) - 49]
+        if (color) pixels.data.set(color, i * 4)
+    }
+    context.putImageData(pixels, 0, 0)
+    return canvas
+}
+
 export interface SatelliteOverlay {
+    classes?: ClassRaster | null
+    ndviColors?: string
     dateSwipe?: DateSwipeOverlay | null
     comparisonRasters: readonly { letter: string; area: Polygon; raster: SatelliteRasterSource }[]
     visible: boolean
@@ -46,6 +72,32 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
     const rasterKeys = Object.keys(rasterLayers) as RasterLayerKey[]
     const descriptors = new Map<RasterLayerKey, SatelliteRasterSource>()
     let rasterGeneration = 0
+    let lastColors = ''
+    let lastClasses: ClassRaster | null = null
+    const classLayer = 'pa-ndvi-classes-raster'
+
+    function syncClasses(map: MapLibreMap) {
+        const raster = props.satellite.classes ?? null
+        const changed = raster !== lastClasses || !!raster && !map.getLayer(classLayer)
+        if (changed) {
+            lastClasses = raster
+            failedSources.delete(classLayer)
+            if (map.getLayer(classLayer)) map.removeLayer(classLayer)
+            if (map.getSource(classLayer)) map.removeSource(classLayer)
+            if (raster) {
+                const canvas = classCanvas(raster)
+                if (!canvas) {
+                    failedSources.add(classLayer)
+                    return true
+                }
+                map.addSource(classLayer, { type: 'canvas', canvas, coordinates: raster.coordinates, animate: false })
+                map.addLayer({ id: classLayer, type: 'raster', source: classLayer,
+                    paint: { 'raster-fade-duration': 0, 'raster-resampling': 'nearest' } })
+            }
+        }
+        if (raster) map.setPaintProperty(classLayer, 'raster-opacity', props.satellite.opacity)
+        return changed
+    }
 
     function removeSatelliteRaster(map: MapLibreMap, key: RasterLayerKey) {
         const { source, layer } = rasterLayers[key]
@@ -61,10 +113,12 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
         const swipe = props.satellite.dateSwipe
         const next = { ...props.satellite.layers, 'comparison-a': comparedRasters.value.a?.raster, 'comparison-b': comparedRasters.value.b?.raster,
             'date-left': swipe?.left, 'date-right': swipe?.right }
-        let changed = false
+        const colors = props.satellite.ndviColors ?? ''
+        let changed = syncClasses(map)
         for (const key of rasterKeys) {
             const descriptor = next[key]
-            if (descriptors.get(key) === descriptor) continue
+            const filterable = key === 'ndvi' || key === 'date-left' || key === 'date-right'
+            if (descriptors.get(key) === descriptor && (!descriptor || !filterable || colors === lastColors)) continue
             changed = true
             removeSatelliteRaster(map, key)
             descriptors.delete(key)
@@ -75,7 +129,9 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
             const source = `pa-satellite-${key}-${rasterGeneration}`
             rasterLayers[key].source = source
             map.addSource(source, {
-                type: 'raster', tiles: descriptor.tiles, bounds: descriptor.bounds, tileSize: descriptor.tileSize,
+                type: 'raster', tiles: filterable && colors
+                    ? descriptor.tiles.map(path => 'placelens-ndvi://filter/' + colors + path) : descriptor.tiles,
+                bounds: descriptor.bounds, tileSize: descriptor.tileSize,
                 minzoom: descriptor.minzoom, maxzoom: descriptor.maxzoom, scheme: descriptor.scheme,
                 attribution: descriptor.attribution,
             })
@@ -88,6 +144,7 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
                 },
             })
         }
+        lastColors = colors
         const active = props.satellite.mode === 'ndvi' ? 'ndvi' : 'true-color'
         for (const key of rasterKeys) {
             const { layer } = rasterLayers[key]
@@ -102,7 +159,7 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
     }
 
     function addSatelliteClips(map: MapLibreMap) {
-        for (const layer of satelliteClipLayers(() => ({ enabled: props.satellite.scope === 'circle' && props.satellite.visible && !!props.satellite.layers, area: props.analysisArea }))) map.addLayer(layer)
+        for (const layer of satelliteClipLayers(() => ({ enabled: props.satellite.scope === 'circle' && props.satellite.visible && !!(props.satellite.layers || props.satellite.classes), area: props.analysisArea }))) map.addLayer(layer)
         for (const side of ['left', 'right'] as const) {
             for (const layer of satelliteClipLayers(() => {
                 const swipe = props.satellite.dateSwipe
@@ -121,12 +178,12 @@ export function useMapSatellite(readyMap: () => MapLibreMap | null, props: Satel
     }
 
     function onRasterError(sourceId?: string) {
-        if (props.satellite.visible && sourceId && Object.values(rasterLayers).some(layer => layer.source === sourceId)) failedSources.add(sourceId)
+        if (props.satellite.visible && sourceId && (sourceId === classLayer || Object.values(rasterLayers).some(layer => layer.source === sourceId))) failedSources.add(sourceId)
     }
 
     watch([
-        () => props.satellite.visible, () => props.satellite.mode, () => props.satellite.scope,
-        () => props.satellite.opacity, () => props.satellite.layers, () => props.satellite.comparisonRasters,
+        () => props.satellite.classes, () => props.satellite.visible, () => props.satellite.mode, () => props.satellite.scope,
+        () => props.satellite.ndviColors, () => props.satellite.opacity, () => props.satellite.layers, () => props.satellite.comparisonRasters,
         () => props.satellite.dateSwipe?.left, () => props.satellite.dateSwipe?.right,
     ], () => syncSatelliteRasters())
 

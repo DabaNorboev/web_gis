@@ -3,6 +3,8 @@ import { Marker, type Map as MapLibreMap } from 'maplibre-gl'
 import type { MultiPolygon, Point, Polygon, Position } from 'geojson'
 import { categoryMeta, type PoiCategory } from '@/place-analysis'
 
+export const poiSpacing = 44
+
 export type MapPoi = { id: string; category: PoiCategory; name: string; lon: number; lat: number; distance_m: number; geometry?: Point | Polygon | MultiPolygon; comparisonSides?: string[] }
 
 export function useMapPoiGroups(pois: () => MapPoi[], focusMap: () => void) {
@@ -30,13 +32,19 @@ export function useMapPoiGroups(pois: () => MapPoi[], focusMap: () => void) {
         }
     }
 
-    function syncPoiGroups(instance: MapLibreMap, poiMarkers: Marker[], visiblePois: { marker: Marker; x: number; y: number }[], areas: Position[][]) {
+    function syncPoiGroups(instance: MapLibreMap, poiMarkers: Marker[], visiblePois: { marker: Marker; x: number; y: number }[], areas: Position[][], selectedId: string | null) {
         const groups: { anchor: Marker; category: PoiCategory; x: number; y: number; members: Marker[] }[] = []
         // Work in screen pixels so this only controls marker presentation.
-        const spacing = 44
+        const spacing = poiSpacing
+        const occupied: { x: number; y: number; category?: PoiCategory }[] = []
         for (const { marker, x, y } of visiblePois) {
             const poi = mapPoisById.value.get(marker.getElement().dataset.poiId!)
             if (!poi) continue
+            // Keep the selected marker at its exact anchor, even for coincident points.
+            if (poi.id === selectedId) {
+                occupied.push({ x, y })
+                continue
+            }
             const group = groups.find(group => group.category === poi.category
                 && Math.abs(group.x - x) < spacing && Math.abs(group.y - y) < spacing)
             if (group) group.members.push(marker)
@@ -44,7 +52,6 @@ export function useMapPoiGroups(pois: () => MapPoi[], focusMap: () => void) {
         }
         const grouped = new Set<Marker>()
         const keys = new Set<string>()
-        const occupied: { x: number; y: number; category: PoiCategory }[] = []
         const offsets = new Map<Marker, number>()
         // Most views need no collision offset. Project the rings once, only on demand.
         let rings: { x: number; y: number }[][] | undefined

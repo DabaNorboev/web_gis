@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { usePlaceComparisonView } from '@/composables/usePlaceComparisonView'
 import type { ComparisonPlace } from './comparisonColumn'
+import AnalysisHelp from './AnalysisHelp.vue'
 import ComparisonPoi from './ComparisonPoi.vue'
 import ComparisonAir from './ComparisonAir.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, useTemplateRef } from 'vue'
-import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, CircleHelp, Leaf, MapPin, Wind, X } from '@lucide/vue'
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, Leaf, MapPin, Wind, X } from '@lucide/vue'
 import { DragDropProvider, type DragEndEvent } from '@dnd-kit/vue'
 import { isSortable } from '@dnd-kit/vue/sortable'
 import PlaceComparisonSortable from './PlaceComparisonSortable.vue'
@@ -120,14 +121,13 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeMenuOutside))
             <div class="pa-comparison__heading">
                 <div class="pa-comparison__title">
                     <h2 id="pa-comparison-title" tabindex="-1">Сравнение мест</h2>
-                    <details name="pa-comparison-controls" class="pa-comparison__menu pa-comparison__help">
-                        <summary aria-label="Как это работает" title="Как это работает"><CircleHelp :size="18" aria-hidden="true" /></summary>
+                    <AnalysisHelp name="pa-comparison-controls" class="pa-comparison__menu pa-comparison__help">
                         <div class="pa-comparison__options" role="region" aria-label="Как читать сравнение">
                             <strong>Как читать сравнение</strong>
                             <p>А отмечено кругом, Б квадратом. Зоны строятся вокруг выбранных мест. «Показать на карте» включает слой раздела.</p>
                             <p>В «Что рядом» слева показано число объектов в зоне А, справа — в зоне Б. Столбики показывают величину этих чисел.</p>
                         </div>
-                    </details>
+                    </AnalysisHelp>
                 </div>
                 <div class="pa-comparison__actions">
                     <details name="pa-comparison-controls" class="pa-comparison__menu pa-comparison__menu--end pa-comparison__zone-menu" @toggle="resetRadiusPreview">
@@ -212,12 +212,9 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeMenuOutside))
                         <ChevronDown :size="16" class="pa-comparison__chevron" aria-hidden="true" />
                     </button>
                 </h3>
-                <details name="pa-comparison-controls" class="pa-comparison__menu pa-comparison__menu--end pa-comparison__help pa-comparison__block-help">
-                    <summary :aria-label="`Как это работает · ${block.label}`" title="Как это работает">
-                        <CircleHelp :size="18" aria-hidden="true" />
-                    </summary>
+                <AnalysisHelp name="pa-comparison-controls" class="pa-comparison__menu pa-comparison__menu--end pa-comparison__help pa-comparison__block-help" :topic="block.label">
                     <div class="pa-comparison__options" role="region" :aria-label="`Справка · ${block.label}`">{{ block.help }}</div>
-                </details>
+                </AnalysisHelp>
                 <div v-show="openBlocks.has(block.key)" :id="`pa-compare-${block.key}`" class="pa-comparison__block-body"
                     role="region" :aria-labelledby="`pa-compare-${block.key}-toggle`">
                     <div class="pa-comparison__map-action">

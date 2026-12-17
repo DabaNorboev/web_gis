@@ -23,7 +23,7 @@ for(const mode of ['ready','zero','partial','error','unavailable'])test(`park ${
     await page.goto('/analysis');await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');await page.getByRole('button',{name:'Использовать точку',exact:true}).click()
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово');await page.getByRole('tab',{name:'Что рядом',exact:true}).click()
-    await page.getByRole('button',{name:`Досуг (${mode==='ready'?'2':mode==='zero'?'0':'—'})`,exact:true}).click()
+    await page.getByRole('button',{name:`Парки и скверы (${mode==='ready'?'2':mode==='zero'?'0':'—'})`,exact:true}).click()
     if(mode==='ready'||mode==='partial'){
         await expect(page.locator('.pa-objects > li')).toHaveCount(2)
         await expect(page.getByText('Отметка: границы неизвестны',{exact:true})).toBeVisible()
@@ -33,7 +33,8 @@ for(const mode of ['ready','zero','partial','error','unavailable'])test(`park ${
         const hit=await page.evaluate(p=>{const q=window.__smokeMapIn('.pa-map').project([p.lon+.002,p.lat]);return{x:q.x,y:q.y}},fixture.place.point)
         await page.locator('.pa-map').scrollIntoViewIfNeeded();await page.locator('.pa-map .maplibregl-canvas').click({position:hit})
         await expect(page.locator('.pa-objects [data-poi-id="osm:way:200"] > button')).toHaveAttribute('aria-pressed','true')
-        await expect(page.locator('.pa-objects [data-poi-id="osm:way:200"] > button')).toHaveAttribute('aria-pressed','true')
+        await expect(page.locator('.pa-map-marker.is-selected .pa-map-marker__caption')).toHaveText('Territory park fixture · 31 м по прямой')
+        await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map').getSource('pa-poi').serialize().data.features[0].properties.selected)).toBe(true)
     }else{
         await expect(page.locator('.pa-map-marker')).toHaveCount(0)
         if(mode==='zero')await expect(page.locator('.pa-found-summary')).toHaveText('В используемых источниках объекты в круге не найдены.')

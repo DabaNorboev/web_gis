@@ -1,7 +1,7 @@
 import { analysisApi } from './support/analysis-api.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { airSnapshot, input, keys, markSelectedSatelliteUnusable, responseFor, satelliteCoverage, satelliteRaster } from './fixtures/place-analysis.mjs'
+import { airSnapshot, infrastructureResponse, input, keys, markSelectedSatelliteUnusable, responseFor, satelliteCoverage, satelliteRaster } from './fixtures/place-analysis.mjs'
 
 test('POST defaults, exact point echo, separate block selection and privacy options', async () => {
     const calls = []
@@ -146,9 +146,35 @@ test('NDVI comparison distinguishes no overlap from zero change and binds raster
     await assert.rejects(read, e => e.kind === 'invalid_response')
 })
 
+test('NDVI grids must match the request, common mask and group areas', async () => {
+    const options = { date_b: '2024-08-15', epsilon: 0.1, threshold: 0.4, catalog_sha256: 'b'.repeat(64) }
+    const request = { ...input, date: '2024-05-07', blocks: ['satellite'], ndvi_pair: options }
+    const response = responseFor(request, { satellite: 'READY' })
+    const data = response.blocks.satellite.data
+    data.date_comparisons = [{ earlier: request.date, later: options.date_b, common_pixels: 1400,
+        common_fraction: 0.875, earlier_mean_ndvi: 0.31, later_mean_ndvi: 0.44, delta_ndvi: 0.13 }]
+    const empty = { area_m2: 0, fraction: 0 }, full = { area_m2: 140000, fraction: 1 }
+    const grid = data.ndvi_pair = { ...options, date_a: request.date, width: 40, height: 40, common_pixels: 1400,
+        coordinates: [[92.89, 56.01], [92.91, 56.01], [92.91, 55.99], [92.89, 55.99]],
+        changes: { cells: '2'.repeat(1400) + '0'.repeat(200), groups: [empty, full, empty] },
+        zones: { cells: '3'.repeat(1400) + '0'.repeat(200), groups: [empty, empty, full, empty] } }
+    const api = analysisApi(async () => new Response(JSON.stringify(response)))
+    const read = () => api.fetchPlaceAnalysis(request)
+    await read()
+    for (const change of [p => p.threshold++, p => p.changes.groups[1].area_m2--,
+        p => p.zones.cells = '0'.repeat(200) + '3'.repeat(1400), p => p.date_a = p.date_b]) {
+        data.ndvi_pair = structuredClone(grid)
+        change(data.ndvi_pair)
+        await assert.rejects(read, e => e.kind === 'invalid_response')
+    }
+})
+
 test('malformed satellite descriptors, legend, selected release and coverage fractions are rejected', async () => {
     const request = { ...input, date: '2024-05-07', blocks: ['satellite'] }
     const changes = [
+        r => r.blocks.satellite.data.selected.coverage.ndvi_band_pixels = [1, 2, 3, 4, 5],
+        r => r.blocks.satellite.data.selected.coverage.ndvi_band_pixels = [-1, 1401, 0, 0, 0],
+        r => r.blocks.satellite.data.selected.coverage.ndvi_band_pixels = [1400],
         r => delete r.blocks.satellite.data.legend,
         r => r.blocks.satellite.data.legend.classes[0].min = -2,
         r => r.blocks.satellite.data.legend.classes[1].min = 0.1,
@@ -253,6 +279,32 @@ test('air history validates hourly gaps, literal source time, zero and unknown Q
         const invalid = structuredClone(data)
         change(invalid)
         assert.throws(() => validateAirStationHistory(invalid, request), { kind: 'invalid_response' })
+    }
+})
+
+test('monthly hourly history pins midnight and accepts independent fields and missing rows', async () => {
+    const request = { snapshot_version: airSnapshot.snapshot_version, station_id: '1001', archiveEnd: '2026-08-09 00:00:00' }
+    const rows = Array.from({ length: 720 }, (_, i) => ({
+        observed_at_raw: new Date(Date.UTC(2026, 6, 10, i)).toISOString().slice(0, 19).replace('T', ' '),
+        observed_at_utc: null, qc: 'UNKNOWN', qc_reason: 'SOURCE_ROW_MISSING', row_present: false,
+        value: null, missing_reason: 'SOURCE_ROW_MISSING',
+    }))
+    const data = { ...airSnapshot, station_id: '1001', source: 'air.krasn.ru/project/9',
+        window_raw: { begin_inclusive: rows[0].observed_at_raw, end_exclusive: request.archiveEnd },
+        last_observed_at_raw: rows[2].observed_at_raw, rows, pm10_rows: structuredClone(rows) }
+    for (const [i, reason] of [null, 'SOURCE_VALUE_NULL', 'SOURCE_FIELD_MISSING'].entries()) {
+        Object.assign(rows[i], { row_present: true, qc_reason: 'SOURCE_QC_NOT_PROVIDED', missing_reason: reason, value: reason ? null : 0 })
+    }
+    const api = analysisApi(async path => {
+        assert.ok(path.endsWith('/stations/1001/history?period=30d-hourly'))
+        return Response.json(data)
+    })
+    assert.deepEqual(await api.fetchAirStationHistory(request), data)
+    for (const change of [v => v.pm10_rows.pop(), v => delete v.pm10_rows, v => v.rows[2].missing_reason = 'SOURCE_VALUE_NULL_OR_ABSENT',
+        v => v.window_raw.end_exclusive = '2026-08-09 01:00:00', v => v.rows[719].observed_at_raw = request.archiveEnd]) {
+        const invalid = structuredClone(data)
+        change(invalid)
+        assert.throws(() => api.validateAirStationHistory(invalid, request), { kind: 'invalid_response' })
     }
 })
 
@@ -406,4 +458,23 @@ test('found count is independent of list length; malformed or error counts are r
         status: 'ERROR', code: 'CATEGORY_CALCULATION_FAILED', message: 'Fixture failure',
     }
     await assert.rejects(api.fetchPlaceAnalysis(input))
+})
+
+test('infrastructure counts identities across categories, rejects duplicate purposes and invalid snapshots', async () => {
+    const response = infrastructureResponse()
+    const fetch = data => analysisApi(async () => new Response(JSON.stringify(data))).fetchPlaceAnalysis(input)
+    assert.equal((await fetch(response)).blocks.poi.data.count, 4)
+    for (const breakContract of [
+        b => b.data.count++,
+        b => b.data.items.push(b.data.items[0]),
+        b => b.data.items[0].dataset_import_id++,
+        b => b.data.items[0].subtype = 'bank',
+        b => delete b.coverage.by_category.sport,
+        b => b.coverage.by_category.food.status = 'PARTIAL',
+        b => b.availability_by_category.finance = { status: 'ERROR', code: 'FAILED', message: 'Unavailable' },
+    ]) {
+        const broken = structuredClone(response)
+        breakContract(broken.blocks.poi)
+        await assert.rejects(fetch(broken), error => error.kind === 'invalid_response')
+    }
 })

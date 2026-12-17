@@ -4,9 +4,10 @@ import PointConfirmationCard from '@/components/place-analysis/PointConfirmation
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import {
     ArrowLeftRight, ChevronDown, ChevronUp,
-    Wind, PanelLeftClose, PanelLeftOpen,
+    Wind, PanelLeftClose, PanelLeftOpen, LocateFixed,
 } from '@lucide/vue'
 import { useSiteTheme } from '@/composables/useSiteTheme'
+import UiIconButton from '@/components/ui/UiIconButton.vue'
 import MapAlert from '@/components/place-analysis/MapAlert.vue'
 import AnalysisTabs from '@/components/place-analysis/AnalysisTabs.vue'
 import AnalysisStart from '@/components/place-analysis/AnalysisStart.vue'
@@ -20,10 +21,12 @@ import PointAddressReference from '@/components/place-analysis/PointAddressRefer
 import { useAnalysisSearch } from '@/composables/useAnalysisSearch'
 import { useMapPointSelection } from '@/composables/useMapPointSelection'
 import { usePrimarySelection } from '@/composables/usePrimarySelection'
+import { ndviBands } from '@/utils/satellite'
 import PlaceNdviLegend from '@/components/place-analysis/PlaceNdviLegend.vue'
 import { useAnalysisAirHistory } from '@/composables/useAnalysisAirHistory'
 import { useWindOverlay } from '@/composables/useWindOverlay'
 import { useMapControls, useTabLayers } from '@/composables/useMapControls'
+import { useMarkerHighlight } from '@/composables/useMarkerHighlight'
 import { useAnalysisPois } from '@/composables/useAnalysisPois'
 import { useAirChartDock } from '@/composables/useAirChartDock'
 import { useAirDockHeight } from '@/composables/useAirDockHeight'
@@ -41,6 +44,8 @@ import { useSheetLayout } from '@/composables/useSheetLayout'
 import { useAnalysisSheet } from '@/composables/useAnalysisSheet'
 import type { AnalysisBlockKey } from '@/types/placeAnalysis'
 import { useSatelliteDisplay } from '@/composables/useSatelliteDisplay'
+import { useNdviComparison } from '@/composables/useNdviComparison'
+import NdviPairControls from '@/components/place-analysis/NdviPairControls.vue'
 import { useSatelliteDateSwipe } from '@/composables/useSatelliteDateSwipe'
 import SatelliteDateDivider from '@/components/place-analysis/SatelliteDateDivider.vue'
 import { useObjectOverlay, useAirOverlay } from '@/composables/useMarkerOverlays'
@@ -77,6 +82,10 @@ function setVegetationEnabled(enabled: boolean) {
     session.setSatelliteEnabled(enabled)
     if (!enabled) {
         resetSatelliteDisplay()
+        closeDateSwipe()
+        satelliteMode.value = 'ndvi'
+        selectedBands.value = []
+        delete manual.satellite
         if (activeTab.value === 'satellite') activeTab.value = 'overview'
         if (comparisonNdviLayer.value) comparisonMapLayer.value = null
     }
@@ -103,12 +112,12 @@ const {
     retireGeocodingSelection, loadBlock, resumeAnalysis, chooseSatelliteDate,
 } = requests
 const {
-    displayedGeometry, geometryStale, satelliteCatalog, satelliteStaleRadius,
+    displayedGeometry, geometryStale, satelliteCatalog, satelliteStaleRadius, satelliteData,
     satelliteLayers, comparisonSatelliteCatalog,
 } = requests.mapData
 const search = useAnalysisSearch(primary.draft, () => mapRef.value?.restorePendingPoint())
 const {
-    searchMode, localSearchRef, geocodingPreview, focusAddressSearch,
+    searchMode, localSearchRef, geocodingPreview,
 } = search
 const realPoi = computed(() => analysis.blocks.poi.response?.blocks.poi)
 const secondInput = comparison.state.input
@@ -177,35 +186,52 @@ const {
     satelliteOverlay: normalSatelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,
     ndviLegendVisible, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
 } = useSatelliteDisplay(requests.mapData, geometry, comparison, comparisonView, activeTab, replacingSelection, vegetationEnabled, showSatellite)
+const dateContext = computed(() => vegetationEnabled.value && activeTab.value === 'satellite' && !comparing.value && !replacingSelection.value
+    && !drafting.value && !mapFrame.value.stale && !!mapFrame.value.area && !satelliteNeedsRadius.value
+    && satelliteStaleRadius.value === null && satelliteMode.value === 'ndvi')
 const {
-    earlier: swipeEarlier, later: swipeLater, pair: swipePair, available: swipeAvailable,
-    overlay: dateSwipe, enabled: swipeEnabled, position: swipePosition, setDate: setSwipeDate, reset: resetDateSwipe,
+    dateB, pair: swipePair, available: swipeAvailable,
+    overlay: swipeOverlay, position: swipePosition, setDateB, swap: swapDates,
 } = useSatelliteDateSwipe(
-    () => requests.mapData.satelliteData.value,
-    () => vegetationEnabled.value && activeTab.value === 'satellite' && !comparing.value && !replacingSelection.value
-        && !drafting.value && !mapFrame.value.stale && !!mapFrame.value.area && !satelliteNeedsRadius.value
-        && satelliteStaleRadius.value === null,
+    requests.mapData,
+    () => dateContext.value && showSatellite.value,
+    realDate, chooseSatelliteDate,
 )
+const comparisonDates = useNdviComparison(analysis.input, () => analysis.blocks.satellite.response,
+    () => dateContext.value && !geocodingAuthorizationExpired.value, realDate, dateB)
+const classMode = computed(() => comparisonDates.active && activeTab.value === 'satellite' && !comparing.value && satelliteMode.value === 'ndvi')
+const dateSwipe = computed(() => classMode.value ? null : swipeOverlay.value)
 const fullSwipeBounds = [0, 1] as const
 const swipeBounds = computed(() => satelliteScope.value === 'territory' ? fullSwipeBounds : mapRef.value?.dateSwipeBounds ?? null)
 const swipeFraction = computed(() => {
     const [left, right] = swipeBounds.value ?? fullSwipeBounds
     return left + (right - left) * swipePosition.value / 100
 })
-const satelliteOverlay = computed(() => dateSwipe.value
-    ? { ...normalSatelliteOverlay.value, dateSwipe: { ...dateSwipe.value, fraction: swipeFraction.value },
-        layers: null, mode: 'ndvi' as const, visible: true, opacity: normalSatelliteOverlay.value.opacity || 0.7 }
-    : normalSatelliteOverlay.value)
+const selectedBands = ref<number[]>([])
+const currentObservation = computed(() => satelliteNeedsRadius.value || satelliteStaleRadius.value !== null
+    ? undefined : satelliteData.value?.selected)
+const satelliteOverlay = computed(() => {
+    const base = normalSatelliteOverlay.value
+    if (classMode.value) return { ...base, layers: null, scope: 'circle' as const,
+        classes: base.visible && dateContext.value ? comparisonDates.raster : null }
+    const bands = activeSatelliteLegend.value && selectedBands.value.length && !comparing.value
+        && activeTab.value === 'satellite' && base.mode === 'ndvi' ? ndviBands(activeSatelliteLegend.value) : []
+    const ndviColors = selectedBands.value.length === bands.length ? '' : selectedBands.value
+        .flatMap(index => bands[index]?.colors ?? []).map(color => color.slice(1).toLowerCase()).join('-')
+    return dateSwipe.value
+        ? { ...base, ndviColors, dateSwipe: { ...dateSwipe.value, fraction: swipeFraction.value }, layers: null }
+        : { ...base, ndviColors }
+})
 const draftAnalysisRadius = computed(() => pickingSecond.value && !comparingFirstSelection.value ? secondInput.value?.radius_m ?? appliedRadius.value : nextRadius.value)
 const pois = useAnalysisPois(realPoi, activeTab, comparing, showObjects)
 const {
     activeCategory, availablePoiCategories, failedPoiCategories, shownPoiCategories, selectedPoiId, highlightedPoi,
-    listedPois, hiddenMapCategories, mapPois, selectCategory, togglePoiCategory, highlightPoi,
+    observations, applyPreset, listedPois, hiddenMapCategories, mapPois, selectCategory, togglePoiCategory, highlightPoi,
 } = pois
 const history = useAnalysisAirHistory(airData, () => analysis.blocks.air.phase === 'loading', () => loadBlock('air'))
 const {
     selectedStationId, stationContext, nearestMappedStation, mapStations, historyStation, historyState, loadHistory,
-    pickedHour, explicitHour, defaultHour, selectedHour, hourState, loadHour, hourRows, airRange, dailyAirState, loadDailyAir,
+    pickedHour, chartOnly, explicitHour, defaultHour, selectedHour, hourState, loadHour, hourRows, airRange, dailyAirState, loadDailyAir,
 } = history
 const markers = useComparisonMarkers({ mapPois, hiddenMapCategories, mapStations, airData, firstSummary, secondSummary }, comparison, comparisonView)
 const {
@@ -235,6 +261,7 @@ const {
     windStationLine, windArrow, mobileWindLabel, roseOpen, stationSide,
     currentWind, retryCurrentWind, windRose, retryWindRose,
 } = wind
+const { highlighted: highlightedStation, highlight: highlightStation } = useMarkerHighlight([activeTab, mapStations, showStations, comparing, selectedStationId])
 const airOverlay = useAirOverlay(history, markers, comparisonView, wind, showStations, comparing)
 
 function focusWindSummary() {
@@ -244,12 +271,14 @@ function focusWindSummary() {
 const stationToShow = computed(() => {
     const view = mapRef.value
     if (!showStations.value || !view?.mapReady || drafting.value || geocodingPreview.value) return null
-    if (stationContext.value && selectedStationId.value && !view.visibleStationIds.includes(selectedStationId.value)) {
-        return { point: stationContext.value, label: 'Показать станцию' }
+    const selected = historyStation.value
+    if (selected?.crs === 'EPSG:4326' && (stationContext.value || activeTab.value === 'air')
+        && !view.visibleStationIds.includes(selected.id)) {
+        return { point: selected, selected: true, label: 'Показать станцию' }
     }
     const nearest = nearestMappedStation.value
     if (activeTab.value === 'air' && displayedGeometry.value && !view.visibleStationIds.length && nearest?.crs === 'EPSG:4326') {
-        return { point: { lon: nearest.lon, lat: nearest.lat }, label: 'Показать ближайшую станцию' }
+        return { point: nearest, selected: false, label: 'Показать ближайшую станцию' }
     }
     return null
 })
@@ -268,7 +297,7 @@ const {
 
 function changeSatelliteMode(mode: SatelliteMode) {
     if (satelliteMode.value === mode) return
-    if (mode === 'snapshot') swipeEnabled.value = false
+    if (mode === 'snapshot') closeDateSwipe()
     satelliteMode.value = mode
     if (showSatellite.value && previewAvailable.value) revealMobileMap()
 }
@@ -283,15 +312,12 @@ function toggleSatellitePreview() {
     showMapAndFocus()
     void nextTick(() => mapRef.value?.fitContext())
 }
-function toggleDateSwipe() {
-    if (swipeEnabled.value) {
-        closeDateSwipe()
-        return
-    }
-    if (!swipeAvailable.value) return
+function changeDateB(date: string) {
+    setDateB(date)
+    if (!dateB.value) return
     satelliteMode.value = 'ndvi'
-    swipePosition.value = 50
-    swipeEnabled.value = true
+    if (!showSatellite.value || satelliteOpacity.value === 0) togglePreview()
+    if (!swipeAvailable.value) return
     if (mobile.value) showMapAndFocus()
     void nextTick(() => {
         mapRef.value?.fitContext()
@@ -299,10 +325,10 @@ function toggleDateSwipe() {
     })
 }
 function closeDateSwipe(fromMap = false) {
-    swipeEnabled.value = false
+    setDateB('')
     if (fromMap) {
         if (mobile.value) mapRef.value?.focusMap()
-        else void nextTick(() => document.getElementById('pa-toggle-ndvi-swipe')?.focus())
+        else void nextTick(() => document.getElementById('pa-sat-date-b')?.focus())
     }
 }
 const header = useAnalysisHeader(
@@ -325,7 +351,7 @@ const {
     objects: availableMapCategories.value.length > 0,
     stations: airOverlay.value.stations.length > 0,
     radius: !comparing.value && !!displayedGeometry.value?.analysis_area,
-    satellite: satelliteAvailable.value || !!dateSwipe.value,
+    satellite: classMode.value ? !!comparisonDates.raster : satelliteAvailable.value || !!dateSwipe.value,
 }))
 
 const checkedLayers = computed<Record<AnalysisLayer, boolean>>(() => ({
@@ -344,7 +370,6 @@ function changeMapLayer(key: AnalysisLayer, visible: boolean | null) {
     else if (key === 'stations') showStations.value = visible
     else if (key === 'radius') showRadius.value = visible
     else {
-        if (!visible) swipeEnabled.value = false
         showSatellite.value = visible
         if (visible && satelliteLayers.value) revealMobileMap()
     }
@@ -352,9 +377,10 @@ function changeMapLayer(key: AnalysisLayer, visible: boolean | null) {
 watch(place, (current, previous) => {
     if (current.id === null && previous.id !== null) search.searchQuery.value = ''
     requests.resetPlace()
+    selectedBands.value = []
     selectedStationId.value = null
     resetSatelliteDisplay()
-    resetDateSwipe()
+    swipePosition.value = 50
     stationContext.value = null
     pickedHour.value = null
 }, { flush: 'sync' })
@@ -380,6 +406,7 @@ function scrollToPoi(id: string) {
 }
 
 function selectPoi(id: string) {
+    stationContext.value = null
     selectedPoiId.value = id
     if (mobile.value && sheetPosition.value === 'full') sheetPosition.value = 'half'
     void nextTick(() => mapRef.value?.centerPoi(id))
@@ -396,7 +423,7 @@ function selectPoiFromMap(id: string) {
     openResults()
     selectTab('objects')
     if (activeCategory.value !== 'all') activeCategory.value = poi.category
-    selectedPoiId.value = id
+    selectPoi(id)
     scrollToPoi(id)
 }
 
@@ -419,6 +446,7 @@ function selectStation(id: string) {
     if (station.crs === 'EPSG:4326') {
         search.clearSearchDraft()
     }
+    selectedPoiId.value = null
     selectedStationId.value = id
     stationContext.value = station.crs === 'EPSG:4326' ? { lon: station.lon, lat: station.lat } : null
     void nextTick(() => document.getElementById('pa-air-station')?.focus())
@@ -434,14 +462,26 @@ function selectStationFromMap(id: string) {
     selectStation(id)
 }
 
+const canReturnToArea = computed(() => !comparing.value && !drafting.value && !geocodingPreview.value
+    && mapRef.value?.mapReady && mapFrame.value.bounds && (stationContext.value || selectedPoiId.value))
+
+function returnToArea() {
+    selectedPoiId.value = null
+    stationContext.value = null
+    if (mobile.value && sheetPosition.value === 'full') sheetPosition.value = 'half'
+    void nextTick(() => {
+        mapRef.value?.fitPlace()
+        mapRef.value?.focusMap()
+    })
+}
+
 function showStationOnMap() {
     const target = stationToShow.value
     if (!target) return
     if (mobile.value) sheetPosition.value = 'collapsed'
-    void nextTick(() => {
-        mapRef.value?.fitStation(target.point)
-        mapRef.value?.focusMap()
-    })
+    if (target.selected && !stationContext.value) stationContext.value = { lon: target.point.lon, lat: target.point.lat }
+    else void nextTick(() => mapRef.value?.fitStation(target.point))
+    void nextTick(() => mapRef.value?.focusMap())
 }
 
 onMounted(() => {
@@ -531,9 +571,7 @@ onMounted(() => {
                             </section>
                         </div>
                     </div>
-                    <AnalysisStart v-else-if="!hasSelection" :drafting="pickMode || !!pendingPoint"
-                        :vegetation="vegetationEnabled" :comparison="placeComparisonEnabled"
-                        @search="focusAddressSearch" @pick="enterPointMode('pick')">
+                    <AnalysisStart v-else-if="!hasSelection" :drafting="pickMode || !!pendingPoint">
                         <PlaceBuildingStats v-if="mapRef?.viewportBuildingStats" class="pa-card pa-card--analysis is-ready"
                             v-bind="mapRef.viewportBuildingStats" @retry="mapRef?.retryBuildings()" />
                     </AnalysisStart>
@@ -562,39 +600,43 @@ onMounted(() => {
                                 <button v-if="placeComparisonEnabled && activeTab === 'overview'" ref="compareButton" type="button"
                                     class="pa-outline pa-overview-compare" @click="openComparison"><ArrowLeftRight :size="16" aria-hidden="true" />Сравнить с другим местом</button>
                             </div>
-                            <PlaceAnalysisGuide v-if="activeTab === 'air' || activeTab === 'satellite'" :key="activeTab" :topic="activeTab" />
+                            <PlaceAnalysisGuide v-if="activeTab !== 'overview'" :key="activeTab" :topic="activeTab" :coverage="currentObservation?.coverage" />
                             <PlaceAnalysisResults :tab="activeTab" :blocks="analysis.blocks" :cancelled-blocks="cancelledBlocks"
                                 :failed-categories="failedPoiCategories"
                                 :category="activeCategory" :enabled-categories="shownPoiCategories"
-                                :poi-list="{ items: listedPois, selectedPoi: selectedPoiId, highlightedPoi, mappedPois: mapPois,
+                                :poi-list="{ items: listedPois, observations, selectedPoi: selectedPoiId, highlightedPoi, mappedPois: mapPois,
                                     inViewPoiIds: mapRef?.mapReady ? mapRef.visiblePoiIds : null }"
                                 :available-categories="availablePoiCategories"
                                 :applied-radius="appliedRadius" :can-load="!!analysis.input.value"
                                 :vegetation-enabled="vegetationEnabled" :satellite-stale-radius="satelliteStaleRadius"
                                 :satellite-needs-radius="satelliteNeedsRadius" :can-load-satellite="!geocodingAuthorizationExpired" :satellite-catalog="satelliteCatalog"
-                                @load="loadBlock" @open="openAnalysisTab" @poi="selectPoi" @highlight-poi="highlightPoi" @category="selectCategory" @toggle-category="togglePoiCategory"
+                                @load="loadBlock" @open="openAnalysisTab" @poi="selectPoi" @highlight-poi="highlightPoi" @category="selectCategory" @toggle-category="togglePoiCategory" @preset="applyPreset"
                                 @vegetation-settings="preferences?.openVegetationSettings()">
                                 <template #air-history="{ stations, nearestStation, expanded, setExpanded }">
                                     <AirStationList :stations="stations" :nearest-station="nearestStation"
                                         :expanded="expanded" @update:expanded="setExpanded"
+                                        :highlighted-station="highlightedStation" @highlight="highlightStation"
                                         :selected-station="selectedStationId" :air-hour-rows="hourRows" :air-hour="selectedHour"
-                                        :explicit-hour="explicitHour" :default-air-hour="defaultHour" :hour-phase="hourState.phase"
+                                        :chart-only="chartOnly" :explicit-hour="explicitHour" :default-air-hour="defaultHour" :hour-phase="hourState.phase"
                                         @station="selectStation" @clear-air-hour="pickedHour = null" @retry-hour="loadHour" />
                                     <div ref="inlineAirHistory"></div>
                                 </template>
                                 <template #satellite-controls="{ catalog, failed, disabled }">
                                     <SatelliteControls :catalog="catalog" :failed="failed" :disabled="disabled"
-                                        :swipe="{ earlier: swipeEarlier, later: swipeLater, pair: swipePair, available: swipeAvailable, active: !!dateSwipe }"
-                                        @swipe-date="setSwipeDate" @toggle-swipe="toggleDateSwipe"
+                                        :swipe="{ dateB, pair: swipePair, available: swipeAvailable }" v-model:opacity="satelliteOpacity"
+                                        @date-b="changeDateB" @swap="swapDates"
                                         :date="realDate" :satellite-mode="satelliteMode" :satellite-scope="satelliteScope" :applied-radius="appliedRadius"
-                                        :preview-available="previewAvailable"
+                                        :class-mode="classMode" :preview-available="classMode ? !!comparisonDates.raster : previewAvailable"
                                         :preview-visible="showSatellite && satelliteOpacity > 0" @preview="toggleSatellitePreview"
-                                        @date="closeDateSwipe(); chooseSatelliteDate($event)" @satellite-mode="changeSatelliteMode" @satellite-scope="changeSatelliteScope" />
+                                        @date="chooseSatelliteDate" @satellite-mode="changeSatelliteMode" @satellite-scope="changeSatelliteScope">
+                                        <NdviPairControls v-if="satelliteMode === 'ndvi' && !disabled && (swipePair?.common_pixels || classMode)"
+                                            :comparison="comparisonDates" />
+                                    </SatelliteControls>
                                 </template>
                                 <template #satellite-legend>
-                                    <section v-if="(ndviLegendVisible || dateSwipe) && activeSatelliteLegend" class="pa-legend" aria-label="Цвета NDVI на карте">
+                                    <section v-if="!classMode && (ndviLegendVisible || dateSwipe && satelliteOpacity > 0) && activeSatelliteLegend" class="pa-legend" aria-label="Цвета NDVI на карте">
                                         <h3 class="pa-legend__title">Цвета NDVI на карте</h3>
-                                        <PlaceNdviLegend :legend="activeSatelliteLegend" class="pa-ndvi-legend--compact" />
+                                        <PlaceNdviLegend v-model:bands="selectedBands" :observation="currentObservation" :legend="activeSatelliteLegend" class="pa-ndvi-legend--compact" />
                                     </section>
                                 </template>
                             </PlaceAnalysisResults>
@@ -624,7 +666,7 @@ onMounted(() => {
                         @click="setComparisonSide(side)">{{ comparisonLetter(side) }}</button>
                     <button type="button" :aria-pressed="comparisonBoth" @click="setComparisonSide('both')">Оба</button>
                 </div>
-                <SatelliteDateDivider v-if="dateSwipe && swipeBounds" :earlier="swipeEarlier" :later="swipeLater"
+                <SatelliteDateDivider v-if="dateSwipe && satelliteOpacity > 0 && swipeBounds" :date-a="realDate" :date-b="dateB"
                     :position="swipePosition" :fraction="swipeFraction" :bounds="swipeBounds"
                     @slide="swipePosition = $event" @close="closeDateSwipe(true)" />
                 <PlaceAnalysisMap
@@ -653,6 +695,7 @@ onMounted(() => {
                     @cancel-pick="cancelPoint"
                     @select-poi="selectPoiFromMap"
                     @highlight-poi="(id, source) => comparing ? secondHighlight = id : highlightPoi(id, source)"
+                    :highlighted-station="comparing ? null : highlightedStation" @highlight-station="highlightStation"
                     @select-station="selectStationFromMap"
                     @retry-satellite="showingSecond ? comparison.retry('satellite') : loadBlock('satellite')"
                 >
@@ -660,8 +703,8 @@ onMounted(() => {
                         <MapLayersPanel :order="availableLayerOrder" :checked="checkedLayers" :manual="manual"
                             :comparing="comparing" :radius="mapFrame.radius"
                             :categories="{ available: availableMapCategories, hidden: hiddenMapCategories, partial: someMapCategoriesVisible && !allMapCategoriesVisible }"
-                            :satellite="{ label: satelliteLabel, needsRadius: satelliteNeedsRadius, hasRasters: !!comparisonRasters.length,
-                                legendVisible: ndviLegendVisible, legend: activeSatelliteLegend }"
+                            :satellite="{ label: classMode ? (comparisonDates.mode === 'zones' ? 'Зоны NDVI' : 'Изменения NDVI') : satelliteLabel, needsRadius: satelliteNeedsRadius, hasRasters: !!comparisonRasters.length,
+                                legendVisible: !classMode && ndviLegendVisible, legend: activeSatelliteLegend }"
                             :air="{ active: !comparing && activeTab === 'air', mapped: !!mapStations.length, hasStations: !!airData?.stations.length,
                                 arrow: !!windArrow, line: !!windStationLine, area: !!displayedGeometry?.analysis_area }"
                             v-model:comparison-layer="comparisonMapLayer" v-model:opacity="satelliteOpacity"
@@ -678,6 +721,10 @@ onMounted(() => {
                         </MapAlert>
                         <MapAlert v-else-if="selectionIssue === 'timeout'">Сервер не ответил вовремя. Выберите это место ещё раз.</MapAlert>
                         <MapAlert v-else-if="selectionIssue">Не удалось проверить границу Красноярска. Выберите это место ещё раз.</MapAlert>
+                    </template>
+                    <template #return-area>
+                        <UiIconButton v-if="canReturnToArea" :icon="LocateFixed" :size="17"
+                            label="К области анализа" title="К области анализа" @click="returnToArea" />
                     </template>
                     <template v-if="!comparing && stationToShow" #station-action>
                         <button v-if="stationToShow" class="pa-outline" type="button" @click="showStationOnMap">{{ stationToShow.label }}</button>

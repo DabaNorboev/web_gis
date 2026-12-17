@@ -15,7 +15,7 @@ const emit = defineEmits<{ select: [tab: AnalysisTab] }>()
 
 const tabOrder = computed<AnalysisTab[]>(() => props.vegetationEnabled ? ['overview', 'objects', 'satellite', 'air'] : ['overview', 'objects', 'air'])
 const tabLabels: Record<AnalysisTab, string> = {
-    overview: 'Обзор', objects: 'Что рядом', satellite: 'Растительность', air: 'Воздух',
+    overview: 'Обзор', objects: 'Что рядом', satellite: 'NDVI', air: 'Воздух',
 }
 const tabIcons: Record<AnalysisTab, Component> = {
     overview: LayoutDashboard, objects: MapPin, satellite: Leaf, air: Wind,
@@ -56,7 +56,7 @@ function tabKey(event: KeyboardEvent) {
             role="tab"
             :aria-describedby="analysisTabProblems[tab] ? `pa-tab-problem-${tab}` : undefined"
             :aria-selected="activeTab === tab"
-            :aria-label="tabLabels[tab]"
+            :aria-label="tab === 'satellite' ? 'NDVI — Растительность' : tabLabels[tab]"
             :aria-controls="`pa-panel-${tab}`"
             :tabindex="activeTab === tab ? 0 : -1"
             @click="emit('select', tab)"

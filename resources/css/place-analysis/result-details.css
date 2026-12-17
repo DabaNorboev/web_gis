@@ -111,3 +111,11 @@
 .pa-summary-icon--park { color: light-dark(#4d7c0f, #b8df79); }
 .pa-summary-icon--school { color: light-dark(#78592c, #e4bc85); }
 .pa-summary-icon--kindergarten { color: light-dark(#a63b78, #efa9d0); }
+.pa-summary-icon--post_office { color: light-dark(#1e40af, #93c5fd); }
+.pa-summary-icon--library { color: light-dark(#6b21a8, #d8b4fe); }
+.pa-summary-icon--playground { color: light-dark(#b45309, #fcd34d); }
+.pa-summary-icon--food { color: light-dark(#9a3412, #fdba74); }
+.pa-summary-icon--finance { color: light-dark(#0f766e, #5eead4); }
+.pa-summary-icon--medical { color: light-dark(#be123c, #fda4af); }
+.pa-summary-icon--sport { color: light-dark(#0369a1, #7dd3fc); }
+.pa-summary-icon--culture { color: light-dark(#7e22ce, #e9d5ff); }

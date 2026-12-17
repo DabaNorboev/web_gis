@@ -19,6 +19,7 @@ import {
 } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import '@/maps/ndviFilter'
 import { baseStyle, useVectorBasemap } from '@/composables/useVectorBasemap'
 import googleMapsLogo from '@/maps/google-maps-attribution.png'
 import { useImageryBasemap } from '@/composables/useImageryBasemap'
@@ -47,6 +48,7 @@ import { addPoiLayers, useMapPois, type PoiOverlay } from '@/composables/useMapP
 const props = withDefaults(defineProps<{
     comparison: ComparisonOverlay | null
     objects: PoiOverlay
+    highlightedStation: string | null
     air: AirOverlay
     satellite: SatelliteOverlay
     hasSelection: boolean
@@ -65,7 +67,7 @@ const props = withDefaults(defineProps<{
     draft: MapDraft
 }>(), { showPlacePin: true, geometryStale: false, analysisArea: null, analysisBounds: null, addressPreview: null })
 
-const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
+const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'highlight-station': [id: string | null, source: 'pointer' | 'focus']; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
 const PlaceBuildingStats = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceBuildingStats.vue') })
 const toolbar = useTemplateRef<InstanceType<typeof MapToolbar>>('toolbar')
 const { theme, setTheme: setMapTheme } = useMapTheme()
@@ -97,7 +99,10 @@ const imageryBasemap = useImageryBasemap({
 const { mode: basemapMode, imagery, error: basemapError, select: selectBasemap } = imageryBasemap
 const readyMap = () => mapReady.value ? map : null
 const { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations } =
-    useMapAir(readyMap, props, { select: id => emit('select-station', id), openWind: () => emit('open-wind') })
+    useMapAir(readyMap, props, {
+        select: id => emit('select-station', id), openWind: () => emit('open-wind'),
+        highlight: (id, source) => emit('highlight-station', id, source),
+    })
 const { visiblePoiIds, activePoiGroup, poiGroupListId, setPoiGroup, poiPosition,
     syncVisiblePois, syncPoiGeometry, syncPoiMarkers, orderPois } = useMapPois(readyMap, props, {
     select: id => emit('select-poi', id),
@@ -286,7 +291,10 @@ function initMap() {
         resizeObserver = new ResizeObserver(() => {
             map?.resize()
             positionDraftCard()
-            fitContext()
+            if (!props.comparison && props.objects.showObjects && props.objects.selectedPoi
+                && !props.draft.draftMode && !props.draft.moveMode && !props.addressPreview) {
+                centerPoi(props.objects.selectedPoi)
+            } else fitContext()
             syncVisibleMarkers()
         })
         resizeObserver.observe(container.value)
@@ -315,7 +323,7 @@ function showCity(point: AnalysisPoint) {
 }
 
 defineExpose({
-    focusMap, showCity, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
+    focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
     fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
     dateSwipeBounds,
     closeMenus: () => toolbar.value?.closeMenus(),
@@ -334,6 +342,7 @@ onBeforeUnmount(() => {
 
 <template>
     <MapToolbar ref="toolbar" :basemap-mode="basemapMode" :can-zoom-in="canZoomIn" :can-zoom-out="canZoomOut" @zoom="zoomMap">
+        <template #return-area><slot name="return-area" /></template>
         <template #layers>
             <slot name="layers" />
             <div v-if="!comparison" class="pa-building-layer">
@@ -349,7 +358,7 @@ onBeforeUnmount(() => {
                         @click="buildingStatsOpen = !buildingStatsOpen" />
                 </div>
                 <div v-if="canExpandBuildingStats" v-show="buildingStatsOpen" id="pa-building-details">
-                    <PlaceBuildingStats v-if="buildingStatsOpen" :retryable="buildingRetryable" @retry="retryBuildings()"
+                    <PlaceBuildingStats v-if="buildingStatsOpen" :radius="radius" :retryable="buildingRetryable" @retry="retryBuildings()"
                         :result="buildingResult?.scope === 'circle' ? buildingResult : null" :status="buildingStatus" />
                     <small v-if="terrainEnabled && buildingResult?.scope === 'circle' && buildingResult.geometry.features.length" class="pa-layer-sub">
                         Объём показан для зданий с высотой или этажностью в OpenStreetMap.
@@ -381,6 +390,7 @@ onBeforeUnmount(() => {
         ></div>
         <MapPoiGroupList v-if="activePoiGroup" ref="poiGroupList" :id="poiGroupListId"
             :items="activePoiGroup.items" :selected-poi="objects.selectedPoi" :covered-bottom="coveredBottom"
+            @highlight="(id, origin) => emit('highlight-poi', id, origin)"
             @close="setPoiGroup(null, true)" @select="emit('select-poi', $event)" />
         <Teleport v-if="basemapMode === 'satellite' && imagery && imageryAttributionTarget" :to="imageryAttributionTarget">
             <div class="maplibregl-ctrl pa-imagery-credit" aria-label="Источник спутниковой подложки">

@@ -16,6 +16,7 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
     })
     const realDate = ref('')
     let satelliteDateSelectedManually = false
+    let recheckDate = false
     let satelliteAwaitingConfirmation = false
     const satelliteNeedsRadius = ref(false)
     const geocodingSelection = shallowRef<GeocodingSelection | null>(null)
@@ -73,6 +74,10 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         syncInput()
         satelliteNeedsRadius.value = vegetationEnabled.value && analysis.blocks.satellite.response?.radius_m !== appliedRadius.value
         void analysis.load('poi')
+        if (satelliteNeedsRadius.value) {
+            recheckDate = true
+            loadBlock('satellite')
+        }
         return true
     }
 
@@ -98,6 +103,7 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
 
     function resetPlace() {
         satelliteAwaitingConfirmation = false
+        recheckDate = true
         mapData.clearPlace()
         if (!satelliteDateSelectedManually) realDate.value = ''
     }
@@ -130,7 +136,10 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         if (value !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return
         if (satelliteNeedsRadius.value || mapData.satelliteStaleRadius.value !== null) return
         if (!vegetationEnabled.value || authorizationBlocked.value) return
-        if (manual) satelliteDateSelectedManually = true
+        if (manual) {
+            satelliteDateSelectedManually = true
+            recheckDate = false
+        }
         if (realDate.value === value) return
         realDate.value = value
         syncInput()
@@ -141,15 +150,22 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         if (response?.radius_m !== appliedRadius.value) return
         satelliteNeedsRadius.value = false
         const block = response.blocks.satellite
-        if (!vegetationEnabled.value || satelliteDateSelectedManually || realDate.value || response.date !== null
-            || authorizationBlocked.value || block?.status !== 'READY') return
+        if (!vegetationEnabled.value || authorizationBlocked.value || block?.status !== 'READY') return
+        const check = recheckDate
+        recheckDate = false
+        const latest = block.data.available_dates.reduce((date, item) => item.date > date ? item.date : date, '')
+        if (check && realDate.value && latest && !block.data.available_dates.some(item => item.date === realDate.value)) {
+            satelliteDateSelectedManually = false
+            chooseSatelliteDate(latest, false)
+            return
+        }
+        if (satelliteDateSelectedManually || realDate.value || response.date !== null) return
         if (block.data.recommended) {
             const date = analysis.adoptSatelliteRecommendation()
             if (date) realDate.value = date
             return
         }
         // Older servers only return layer descriptors for an explicitly requested date.
-        const latest = block.data.available_dates.reduce((date, item) => item.date > date ? item.date : date, '')
         if (latest) chooseSatelliteDate(latest, false)
     })
 

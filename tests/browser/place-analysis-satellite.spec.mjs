@@ -23,7 +23,7 @@ async function closeLayers(page) {
 }
 
 async function openSatellite(page) {
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Растительность', exact: true })).toBeVisible()
 }
 function visibility(page, layer) {
@@ -43,7 +43,7 @@ async function setup(page, options = {}) {
         const match = path.match(/\/(\d+)\/(\d+)\/(\d+)\.png$/)
         if (!match) return route.fulfill({ status: 404, body: '' })
         tiles.push({ z: Number(match[1]), x: Number(match[2]), y: Number(match[3]), path, fail: !!options.tileFail })
-        return route.fulfill({ status: options.tileFail ? 503 : 200, contentType: options.tileFail ? 'text/plain' : 'image/png', body: options.tileFail ? '' : tilePng })
+        return route.fulfill({ status: options.tileFail ? 503 : 200, contentType: options.tileFail ? 'text/plain' : 'image/png', body: options.tileFail ? '' : options.tile ?? tilePng })
     })
     await page.route('**/api/v1/place-analysis', async route => {
         const request = route.request().postDataJSON()
@@ -59,7 +59,7 @@ async function setup(page, options = {}) {
         }
         if (request.blocks[0] === 'satellite') {
             if (!request.date && !options.legacy) recommendLatest(response.blocks.satellite.data)
-            if (request.date || !options.legacy) options.changeSatellite?.(response.blocks.satellite)
+            if (request.date || !options.legacy) options.changeSatellite?.(response.blocks.satellite, request)
         }
         return route.fulfill({ json: response })
     })
@@ -95,6 +95,51 @@ async function setOpacity(page, slider, value) {
     }, value)
 }
 
+test('NDVI class layers share the circle counts and switch without another request', async ({ page }) => {
+    const earlier = '2024-05-07', later = '2024-08-15'
+    const options = { changeSatellite: ({ data }, request) => {
+        data.date_comparisons = [{ earlier, later, common_pixels: 1200, common_fraction: 0.75,
+            earlier_mean_ndvi: 0.3, later_mean_ndvi: 0.45, delta_ndvi: 0.15 }]
+        if (!request.ndvi_pair) return
+        const empty = { area_m2: 0, fraction: 0 }, full = { area_m2: 120000, fraction: 1 }
+        data.ndvi_pair = { ...request.ndvi_pair, date_a: later, width: 40, height: 40, common_pixels: 1200,
+            coordinates: [[92.89, 56.01], [92.91, 56.01], [92.91, 55.99], [92.89, 55.99]],
+            changes: { cells: '3'.repeat(1200) + '0'.repeat(400), groups: [empty, empty, full] },
+            zones: { cells: '2'.repeat(1200) + '0'.repeat(400), groups: [empty, full, empty, empty] } }
+    } }
+    const state = await setup(page, options)
+    await openSatellite(page)
+    await page.getByLabel('Дата Б', { exact: true }).selectOption(earlier)
+    await showAnalysisSheet(page)
+    const mode = page.getByLabel('Режим сравнения')
+    await mode.selectOption('changes')
+    await expect(page.getByRole('button', { name: /Снижение ниже/ })).toContainText('100')
+    await expect.poll(() => layerIndex(page, 'pa-ndvi-classes-raster')).toBeGreaterThan(-1)
+    await mode.selectOption('zones')
+    const onlyA = page.getByRole('button', { name: /Только А ·/ })
+    await onlyA.click()
+    await expect(onlyA).toHaveAttribute('aria-pressed', 'false')
+    expect(state.calls.filter(call => call.ndvi_pair)).toHaveLength(1)
+    options.holdDate = later
+    const threshold = page.getByLabel('Порог T для NDVI ≥ T')
+    await threshold.fill('0.42')
+    await threshold.press('Tab')
+    await expect.poll(() => state.held()?.request().postDataJSON().ndvi_pair.threshold).toBe(0.42)
+    await expect.poll(() => layerIndex(page, 'pa-ndvi-classes-raster')).toBe(-1)
+    await threshold.fill('0.41')
+    await threshold.press('Tab')
+    await expect(onlyA).toBeVisible()
+    await state.held().abort().catch(() => {}) // The browser may already have cancelled the old request.
+    await mode.selectOption('changes')
+    const epsilon = page.getByLabel('Порог чувствительности ε')
+    await epsilon.fill('0.12')
+    await epsilon.press('Tab')
+    await expect(page.getByRole('button', { name: /Снижение ниже/ })).toBeVisible()
+    expect(state.calls.at(-1).ndvi_pair).toMatchObject({ epsilon: 0.12, threshold: 0.41 })
+    await mode.selectOption('swipe')
+    await expect.poll(() => layerIndex(page, 'pa-ndvi-classes-raster')).toBe(-1)
+})
+
 test('one place compares two NDVI dates through a keyboard-operated map swipe', async ({ page }) => {
     const earlier = '2024-05-07', later = '2024-08-15'
     const state = await setup(page, { changeSatellite: block => {
@@ -104,13 +149,19 @@ test('one place compares two NDVI dates through a keyboard-operated map swipe', 
     } })
     await openSatellite(page)
     await expectReady(page)
-    await expect(page.locator('.pa-ndvi-pair__result')).toBeVisible()
-    await expect(page.locator('.pa-ndvi-pair__result')).toContainText('Разница NDVI между снимками: +0,15')
+    const second = page.getByLabel('Дата Б', { exact: true })
+    await expect(second).toHaveValue('')
+    await expect(second.locator('option[value="' + later + '"]')).toHaveCount(0)
+    await expect(page.locator('.pa-ndvi-pair__result')).toHaveCount(0)
+    await second.selectOption(earlier)
+    await showAnalysisSheet(page)
+    await expect(page.locator('.pa-ndvi-pair__result')).toContainText('− А) · -0,15')
+    await page.getByRole('button', { name: 'Поменять А и Б' }).click()
+    await expect(page.locator('.pa-ndvi-pair__result')).toContainText('+0,15')
     await expect(page.locator('.pa-ndvi-pair__result')).toContainText(/75\s*% круга/)
+    await expect(second).toHaveValue(later)
+    await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue(earlier)
     const count = state.calls.length
-    const actions = page.locator('.pa-sat-actions')
-    await expect(actions).toHaveCSS('column-gap', '8px')
-    await actions.getByRole('button', { name: 'Открыть шторку NDVI на карте' }).click()
     const slider = page.getByRole('slider', { name: 'Шторка сравнения NDVI' })
     await expect(slider).toBeVisible()
     await expect(slider).toHaveValue('50')
@@ -138,6 +189,7 @@ test('one place compares two NDVI dates through a keyboard-operated map swipe', 
     expect(state.calls).toHaveLength(count)
     await slider.press('Escape')
     await expect(slider).toHaveCount(0)
+    await expect(second).toHaveValue('')
     await expect.poll(() => sourceTiles(page, 'pa-ndvi-date-right-raster')).toBeUndefined()
 })
 
@@ -146,18 +198,18 @@ test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and per
     expect(state.tiles).toHaveLength(0)
     await openSatellite(page)
     const dateField = page.getByRole('combobox', { name: 'Дата снимка', exact: true })
-    const scopeField = page.getByRole('combobox', { name: 'Область на карте', exact: true })
+    const secondField = page.getByRole('combobox', { name: 'Дата Б', exact: true })
     await expect(dateField).toBeVisible()
-    await expect(scopeField).toBeVisible()
-    const [dateBox, scopeBox, controls] = await Promise.all([
-        dateField.boundingBox(), scopeField.boundingBox(), page.locator('.pa-sat-controls').boundingBox(),
+    await expect(secondField).toBeVisible()
+    const [dateBox, secondBox, controls] = await Promise.all([
+        dateField.boundingBox(), secondField.boundingBox(), page.locator('.pa-sat-controls').boundingBox(),
     ])
     if (controls.width >= 440) {
-        expect(scopeBox.y).toBeCloseTo(dateBox.y, 0)
-        expect(scopeBox.x).toBeGreaterThan(dateBox.x + dateBox.width)
+        expect(secondBox.y).toBeCloseTo(dateBox.y, 0)
+        expect(secondBox.x).toBeGreaterThan(dateBox.x + dateBox.width)
     } else {
-        expect(scopeBox.x).toBeCloseTo(dateBox.x, 0)
-        expect(scopeBox.y).toBeGreaterThan(dateBox.y + dateBox.height)
+        expect(secondBox.x).toBeCloseTo(dateBox.x, 0)
+        expect(secondBox.y).toBeGreaterThan(dateBox.y + dateBox.height)
     }
     await expect(dateField).toHaveValue('2024-08-15')
     await expect(card(page)).toHaveCount(0)
@@ -177,7 +229,7 @@ test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and per
     await expect(page.locator('[data-satellite-coverage]')).toContainText('87,5')
     await expect(page.locator('[data-satellite-coverage] dt')).toHaveText('Пригодные данные NDVI')
     await expect(page.locator('.pa-sat-meta > div').first()).toContainText('Средний NDVI в круге')
-    await expect(scopeField).toHaveValue('circle')
+    await expect(page.getByLabel('Область на карте')).toHaveValue('circle')
     await expect(page.getByText('Версии', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Synthetic early-spring snow and phenology note; not a summer state.')).toBeVisible()
     await expect(page.locator('.pa-sat-meta > div').filter({ hasText: 'Средний NDVI' }).locator('dd')).toContainText('0,31')
@@ -190,7 +242,7 @@ test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and per
     expect(state.calls).toHaveLength(4)
     const inlineLegend = page.getByRole('region', { name: 'Цвета NDVI на карте' })
     await expect(inlineLegend.getByText('Неизвестно / исключено маской')).toBeVisible()
-    await expect(inlineLegend.getByText('NDVI 0.8 … 1')).toBeVisible()
+    await expect(inlineLegend.getByText('Высокий · 0,6 … 1')).toBeVisible()
     await openMapLayers(page)
     const mapLegend = page.locator('#pa-ndvi-legend-body')
     await expect(mapLegend.locator('.pa-legend__row')).toHaveText(await inlineLegend.locator('.pa-legend__row').allTextContents())
@@ -242,7 +294,7 @@ test('two dates, TCI/NDVI, legend, coverage scope, opacity 0/100%, order and per
     await expect(page.locator('[data-layer-key="satellite"]')).toContainText('Спутниковый снимок · 07.05.2024')
     await expect(inlineLegend).toHaveCount(0)
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Снимок', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await openMapLayers(page)
     await expect(slider).toHaveValue('0.55')
@@ -339,6 +391,40 @@ test('comparing two dates switches the satellite layer without changing the circ
     })).toBe(true)
 })
 
+test('NDVI selection masks several bands without recalculating the circle', async ({ page }) => {
+    const tile = Buffer.from(await page.evaluate(() => {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 256
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#d7dc8c'
+        ctx.fillRect(0, 0, 256, 256)
+        return canvas.toDataURL().split(',')[1]
+    }), 'base64')
+    const state = await setup(page, { tile, changeSatellite(block) {
+        const release = block.data.releases.find(item => item.date === '2024-08-15')
+        release.coverage.ndvi_band_pixels = [0, 0, 400, 800, 400]
+    } })
+    await openSatellite(page)
+    await expectReady(page)
+    const group = page.getByRole('group', { name: 'Выделить диапазоны NDVI на карте' })
+    const buttons = group.getByRole('button')
+    await expect(buttons).toHaveCount(5)
+    const before = state.calls.length
+    const mean = page.locator('.pa-sat-mean dd')
+    await expect(mean).toHaveText('0,44')
+    await buttons.nth(3).focus()
+    await expect(page.locator('.pa-band-scale [role=status]')).toHaveText(/Повышенный NDVI · А · 50\s*%/)
+    await buttons.nth(3).press('Space')
+    await buttons.last().click()
+    await expect(group.locator('[aria-pressed=true]')).toHaveCount(2)
+    await expect.poll(() => sourceTiles(page, ndviLayer)).toContain('placelens-ndvi://filter/d7dc8c-73af5a-237337/')
+    await expect(mean).toHaveText('0,44')
+    await page.getByRole('button', { name: 'Сбросить выделение' }).click()
+    await expect.poll(() => sourceTiles(page, ndviLayer)).toMatch(/^\/api\/v1\/satellite\//)
+    await expect(group.locator('[aria-pressed=true]')).toHaveCount(0)
+    expect(state.calls).toHaveLength(before)
+})
+
 test('an open date comparison refreshes for the new analysis radius', async ({ page }) => {
     const options = {}
     const state = await setup(page, options)
@@ -355,8 +441,6 @@ test('an open date comparison refreshes for the new analysis radius', async ({ p
     await radius.fill('1000')
     await radius.press('Tab')
     await expect(table).toBeHidden()
-    expect(state.held()).toBeFalsy()
-    await page.getByRole('button', { name: 'Пересчитать для 1000 м', exact: true }).click()
     await expect.poll(() => !!state.held()).toBe(true)
     await expect(table).toBeHidden()
     const request = state.held().request().postDataJSON()
@@ -369,6 +453,25 @@ test('an open date comparison refreshes for the new analysis radius', async ({ p
     await expect(table.getByRole('cell', { name: '0,19', exact: true })).toBeVisible()
     await expect(table.getByRole('cell', { name: '0,31', exact: true })).toHaveCount(0)
     await expect(table.getByRole('button', { name: '15.08.2024', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('date B chosen while A loads survives the response without showing stale comparisons', async ({ page }) => {
+    const earlier = '2024-05-07', later = '2024-08-15'
+    const state = await setup(page, { holdDate: earlier })
+    await openSatellite(page)
+    await expectReady(page)
+    await chooseDate(page, earlier)
+    await expect.poll(() => !!state.held()).toBe(true)
+    const second = page.getByLabel('Дата Б', { exact: true })
+    await second.selectOption(later)
+    await expect(second).toHaveValue(later)
+    await expect(page.locator('.pa-ndvi-pair__result')).toHaveCount(0)
+    const response = responseFor(state.held().request().postDataJSON(), { satellite: 'READY' })
+    response.blocks.satellite.data.date_comparisons = [{ earlier, later, common_pixels: 1200, common_fraction: 0.75,
+        earlier_mean_ndvi: 0.3, later_mean_ndvi: 0.45, delta_ndvi: 0.15 }]
+    await state.held().fulfill({ json: response })
+    await expect(page.locator('.pa-ndvi-pair__result')).toContainText('+0,15')
+    await expect(second).toHaveValue(later)
 })
 
 test('a late reply for an old date cannot replace the current observation and hides old tiles while loading', async ({ page }) => {
@@ -489,7 +592,7 @@ test('keyboard controls, short screens and narrow layout keep the satellite UI u
     await chooseDate(page, '2024-05-07')
     await expectReady(page)
     await showSatelliteInLayers(page)
-    const coverage = page.getByText('Покрытие круга и причины исключений', { exact: true })
+    const coverage = page.locator('.pa-guide summary')
     await coverage.focus(); await page.keyboard.press('Enter')
     const darkReason = page.locator('.pa-sat-reasons li').filter({ hasText: 'Тёмная поверхность или тень' })
     await expect(darkReason).toBeVisible()
@@ -500,7 +603,6 @@ test('keyboard controls, short screens and narrow layout keep the satellite UI u
     })
     expect(await aligned(darkReason)).toBe(true)
     expect(await aligned(page.locator('.pa-sat-meta > div').filter({ hasText: 'Средний NDVI' }))).toBe(true)
-    await page.getByText('Ограничения набора', { exact: true }).click()
     await expect(page.getByText('Точность маски облаков и теней отдельно не проверялась.')).toBeVisible()
     await expect(page.getByText('Synthetic fixture limitation, not a real dataset.')).toHaveCount(0)
     const mode = page.getByRole('button', { name: 'NDVI', exact: true })
@@ -654,7 +756,7 @@ test('satellite controls have one owner and NDVI legend preserves manual state a
     await expect(legend).toHaveAttribute('aria-expanded', 'true')
     await expect(legend).toHaveAttribute('aria-controls', 'pa-ndvi-legend-body')
     await expect(body).toBeVisible()
-    await expect(body.locator('.pa-legend__swatch')).toHaveCount(8)
+    await expect(body.locator('.pa-legend__swatch:not(.pa-legend__swatch--unknown)')).toHaveCount(5)
     await expect(body.getByText('Неизвестно / исключено маской', { exact: true })).toBeVisible()
     const satellite = layers.locator('[data-layer-key="satellite"]')
     await expect(satellite).toContainText('NDVI (Sentinel-2) · 07.05.2024')
@@ -668,13 +770,13 @@ test('satellite controls have one owner and NDVI legend preserves manual state a
     await legend.focus(); await page.keyboard.press('Enter')
     await expect(legend).toHaveAttribute('aria-expanded', 'false')
     await expect(body).toBeHidden()
-    for (const tab of ['Обзор', 'Что рядом', 'Воздух', 'Растительность']) {
+    for (const tab of ['Обзор', 'Что рядом', 'Воздух', 'NDVI — Растительность']) {
         await closeLayers(page)
         await page.getByRole('tab', { name: tab, exact: true }).click()
         await openMapLayers(page)
         await expect(legend).toHaveAttribute('aria-expanded', 'false')
         await expect(body).toBeHidden()
-        if (tab !== 'Растительность') await expect(page.getByLabel('Область на карте')).toHaveCount(0)
+        if (tab !== 'NDVI — Растительность') await expect(page.getByLabel('Область на карте')).toHaveCount(0)
     }
     await expect(page.getByLabel('Область на карте')).toHaveValue('circle')
     await chooseDate(page, '2024-08-15')

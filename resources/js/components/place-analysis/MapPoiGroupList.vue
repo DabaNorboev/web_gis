@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef } from 'vue'
+import { onBeforeUnmount, useTemplateRef } from 'vue'
 import type { MapPoi } from '@/composables/useMapPoiGroups'
 import { formatPoiDistance } from '@/place-analysis'
 import { categoryIcons } from '@/components/place-analysis/categoryIcons'
@@ -7,7 +7,7 @@ import UiIconButton from '@/components/ui/UiIconButton.vue'
 import { X } from '@lucide/vue'
 
 defineProps<{ items: readonly MapPoi[]; selectedPoi: string | null; coveredBottom?: number }>()
-const emit = defineEmits<{ close: []; select: [id: string] }>()
+const emit = defineEmits<{ close: []; select: [id: string]; highlight: [id: string | null, origin: 'pointer' | 'focus'] }>()
 const list = useTemplateRef<HTMLElement>('list')
 const heading = useTemplateRef<HTMLElement>('heading')
 
@@ -15,6 +15,11 @@ function select(id: string) {
     emit('close')
     emit('select', id)
 }
+
+onBeforeUnmount(() => {
+    emit('highlight', null, 'pointer')
+    emit('highlight', null, 'focus')
+})
 
 defineExpose({
     focusHeading: () => heading.value?.focus({ preventScroll: true }),
@@ -33,6 +38,8 @@ defineExpose({
         <ul>
             <li v-for="poi in items" :key="poi.id">
                 <button class="pa-object" type="button" :aria-pressed="poi.id === selectedPoi"
+                    @pointerenter="emit('highlight', poi.id, 'pointer')" @pointerleave="emit('highlight', null, 'pointer')"
+                    @focus="emit('highlight', poi.id, 'focus')" @blur="emit('highlight', null, 'focus')"
                     @click="select(poi.id)">
                     <component :is="categoryIcons[poi.category]" aria-hidden="true" :size="16" />
                     <span class="pa-object__body">

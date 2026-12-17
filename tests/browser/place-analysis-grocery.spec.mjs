@@ -81,7 +81,7 @@ for (const mode of ['zero','partial','error']) {
             await expect(page.getByText('Выберите «Все», чтобы проверить другие категории.')).toBeVisible()
             await expect(page.locator('.pa-objects')).toHaveCount(0)
             await expect(page.getByRole('button', { name: 'Продукты (0)', exact: true })).toBeVisible()
-            await page.getByRole('button', { name: 'Досуг (—)', exact: true }).click()
+            await page.getByRole('button', { name: 'Парки и скверы (—)', exact: true }).click()
             await expect(page.locator('.pa-found-summary')).toHaveText('Круг вне покрытия выбранных категорий.')
             await page.getByRole('button', { name: 'Все', exact: true }).click()
             await expect(page.locator('.pa-found-summary')).toHaveText('В доступных данных объекты не найдены. Покрытие или полнота данных ограничены.')

@@ -25,6 +25,7 @@ defineExpose({ closeMenus: () => { mapMenu.value = null } })
             <slot v-if="layersOpened" name="layers" />
         </aside>
         <div class="pa-map-zoom" role="group" aria-label="Масштаб карты">
+            <slot name="return-area" />
             <UiIconButton label="Приблизить карту" :icon="Plus" :size="17" :disabled="!canZoomIn" @click="emit('zoom', 1)" />
             <UiIconButton label="Отдалить карту" :icon="Minus" :size="17" :disabled="!canZoomOut" @click="emit('zoom', -1)" />
         </div>

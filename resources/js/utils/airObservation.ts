@@ -11,7 +11,7 @@ export function nearestAirStation(stations: readonly AnalysisStation[] = []) {
 
 export function airStationMarkers(stations: readonly AnalysisStation[] = []) {
     return stations.flatMap(station => station.crs === 'EPSG:4326'
-        ? [{ id: station.id, name: station.name, lon: station.lon, lat: station.lat }] : [])
+        ? [{ id: station.id, name: station.name, distance_m: station.distance_m, lon: station.lon, lat: station.lat }] : [])
 }
 
 const metres = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
@@ -36,5 +36,7 @@ export function airHourLabel(value: string, withYear = true) {
 
 export function airReadingLabel(row: AirObservation) {
     if (row.value !== null) return number.format(row.value)
+    if (row.missing_reason === 'SOURCE_FIELD_MISSING') return 'Нет поля в источнике'
+    if (row.missing_reason === 'SOURCE_VALUE_NULL') return 'Пустое значение источника'
     return row.missing_reason === 'SOURCE_ROW_MISSING' ? 'Пропущен час' : 'Пустое значение'
 }

@@ -12,7 +12,7 @@ import SatelliteObservation from './SatelliteObservation.vue'
 import PoiResultList, { type PoiListState } from './PoiResultList.vue'
 import PoiSources from './PoiSources.vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
-import { categoryMeta, poiCategoryCount } from '@/place-analysis'
+import { categoryMeta, poiCategoryCount, poiTotal, type PoiPreset } from '@/place-analysis'
 import {
     formatCircleFraction, formatMeanNdvi, formatObservationDate,
     satelliteCatalogLabel, satelliteReasonLabel,
@@ -38,7 +38,7 @@ const props = defineProps<{
     satelliteCatalog: SatelliteData | null
 }>()
 const emit = defineEmits<{
-    open: [key: AnalysisBlockKey]; load: [key: AnalysisBlockKey]; category: [key: PoiCategory | 'all']; 'toggle-category': [key: PoiCategory]; poi: [id: string]
+    open: [key: AnalysisBlockKey]; load: [key: AnalysisBlockKey]; category: [key: PoiCategory | 'all']; 'toggle-category': [key: PoiCategory]; preset: [PoiPreset]; poi: [id: string]
     'highlight-poi': [id: string | null, origin: 'pointer' | 'focus']
     'vegetation-settings': []
 }>()
@@ -103,11 +103,10 @@ const foundSummary = computed(() => {
     if (!selected.length) return 'Все категории скрыты. Включите нужные в настройках категорий.'
     if (selected.some(c => poi.value?.availability_by_category?.[c]?.status === 'ERROR') && selected.length === 1) return 'Не удалось загрузить объекты.'
     if (selected.some(c => poi.value?.availability_by_category?.[c]?.status === 'UNAVAILABLE') && selected.length === 1) return 'Данные этой категории пока недоступны.'
-    const counts = selected.map(c => poiCategoryCount(data, c))
+    const count = poiTotal(data, selected)
     const label = props.category === 'all' ? 'Все категории' : categoryMeta[props.category].label
     if (emptyPoiSummary.value) return emptyPoiSummary.value
-    if (counts.some(n => n == null)) return `${label} · показано ${props.poiList.items.length} в круге. Данные загружены частично.`
-    const count = counts.reduce<number>((sum, n) => sum + (n ?? 0), 0)
+    if (count === null) return `${label} · показано ${props.poiList.items.length} в круге. Данные загружены частично.`
     const listed = props.poiList.items.length === count ? '' : ` · в списке ${props.poiList.items.length}`
     return `${label} · ${count} в круге${listed}`
 })
@@ -166,7 +165,7 @@ function summary(key: AnalysisBlockKey): string {
         if (selected.reason === 'DATE_NOT_SELECTED') {
             const catalog = satelliteCatalogLabel(satelliteData.value)
             return satelliteDates.value.length
-                ? `${catalog}. Выберите дату во вкладке «Растительность» — каталог ещё не является наблюдением.`
+                ? `${catalog}. Выберите дату во вкладке «NDVI» — каталог ещё не является наблюдением.`
                 : 'В каталоге нет пригодных дат для этого круга.'
         }
         if (selected.reason === 'DATE_NOT_IN_CATALOG') return `${formatObservationDate(selected.date)} отсутствует в каталоге для этого круга.`
@@ -265,7 +264,8 @@ function reloadAirSummary() {
         </div>
         <p v-else-if="blocks.poi.phase === 'loading'" class="pa-note" role="status">Обновляем объекты…</p>
         <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
-            :available="availableCategories" @toggle="emit('toggle-category', $event)">
+            :available="availableCategories" :availability="poi.availability_by_category" @preset="emit('preset', $event)"
+            @toggle="emit('toggle-category', $event)">
             <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
         </PoiCategorySettings>
         <div class="pa-chips" role="group" aria-label="Категории объектов">
@@ -282,7 +282,7 @@ function reloadAirSummary() {
         </section>
         <PoiResultList v-bind="poiList" :empty="!!emptyPoiSummary" :all-categories="category === 'all'"
             @poi="emit('poi', $event)" @highlight-poi="(id, origin) => emit('highlight-poi', id, origin)" />
-        <PoiSources :items="poiList.items" />
+        <PoiSources :items="poiList.observations" />
     </template>
     <template v-if="tab === 'air'">
         <div v-if="hasFailure('air')" class="pa-alert pa-alert--error pa-alert--retry pa-analysis-retry">

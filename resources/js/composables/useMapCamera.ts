@@ -21,7 +21,7 @@ interface CameraContext {
 
 export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => MapLibreMap | null,
     container: Ref<HTMLElement | null>, props: CameraContext,
-    anchors: { selectedStationElement: () => HTMLElement | undefined; poiPosition: (id: string) => LngLat | undefined }) {
+    anchors: { selectedStationElement: () => HTMLElement | undefined; poiPosition: (id: string) => { center: LngLat; zoomDelta: number } | undefined }) {
     const draftCardPosition = shallowRef<CSSProperties>()
     const canZoomIn = ref(false)
     const canZoomOut = ref(false)
@@ -160,12 +160,24 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
     }
 
     function centerPoi(id: string) {
-        const center = anchors.poiPosition(id)
-        if (center) getMap()?.easeTo({
-            center,
-            offset: [0, -cameraBottomInset(container.value?.clientHeight ?? 0) / 2],
-            duration: 0,
-        })
+        const target = anchors.poiPosition(id)
+        const map = readyMap()
+        const area = container.value
+        if (!target || !map || !area) return
+        const { center, zoomDelta } = target
+        const inset = cameraBottomInset(area.clientHeight)
+        if (props.comparison) {
+            map.easeTo({ center, offset: [0, -inset / 2], duration: 0 })
+            return
+        }
+        const zoom = map.getZoom()
+        const nextZoom = Math.max(zoom, Math.min(18, map.getMaxZoom(), zoom + zoomDelta))
+        const { x, y } = map.project(center)
+        // Keep the caption clear of the toolbar, map controls and mobile sheet.
+        const margin = Math.min(120, area.clientWidth / 2)
+        if (nextZoom === zoom && x >= margin && x <= area.clientWidth - margin
+            && y >= 120 && y <= area.clientHeight - inset - 88) return
+        map.easeTo({ center, zoom: nextZoom, offset: [0, -inset / 2], duration: 0 })
     }
 
     watch([() => props.comparison?.points, () => props.air.comparisonStationIds],

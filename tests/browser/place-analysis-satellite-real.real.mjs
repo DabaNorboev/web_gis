@@ -23,7 +23,7 @@ async function openSatellite(page) {
     const settings = page.getByRole('region', { name: 'Настройки PlaceLens', exact: true })
     await settings.getByRole('checkbox', { name: 'Показывать растительность (NDVI)', exact: true }).check()
     await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Растительность', exact: true })).toBeVisible()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toBeVisible()
 }
@@ -135,10 +135,46 @@ test('real API and a controlled satellite refusal stay independent and retry', a
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await expect(page.locator('[data-analysis-block="air"]').getByRole('status')).toHaveText('Данные недоступны')
     await expect(page.getByText('Данные о станциях и наблюдениях пока недоступны.')).toBeVisible()
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
     fail = false
     await page.getByRole('button', { name: 'Повторить загрузку растительности', exact: true }).click()
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await showSatelliteInLayers(page)
     await expect.poll(() => visibility(page, ndviLayer)).toBe('visible')
+})
+
+test('seasonal and annual NDVI class rasters match the areas displayed for the same circle', async ({ page }) => {
+    await page.goto('/')
+    await pickPoint(page)
+    await openSatellite(page)
+    const first = page.getByLabel('Дата снимка', { exact: true })
+    const second = page.getByLabel('Дата Б', { exact: true })
+    const mode = page.getByLabel('Режим сравнения')
+    const groups = page.locator('.pa-ndvi-class')
+    for (const date of ['2025-06-23', '2024-08-15']) {
+        await first.selectOption(date)
+        if (!await second.inputValue()) await second.selectOption('2025-08-22')
+        await showAnalysisSheet(page)
+        for (const [view, count] of [['changes', 3], ['zones', 4]]) {
+            await mode.selectOption(view)
+            await expect(groups).toHaveCount(count)
+            const displayed = await groups.evaluateAll(buttons => buttons.map(button => ({
+                color: getComputedStyle(button.querySelector('span')).backgroundColor,
+                area: Number(button.textContent.match(/·\s*([\d\s]+)\s*м²/)[1].replace(/\s/g, '')),
+            })))
+            expect(displayed.some(group => group.area > 0)).toBe(true)
+            await expect.poll(() => page.evaluate(() => {
+                const canvas = window.__smokeMapIn('.pa-map').getSource('pa-ndvi-classes-raster')?.getCanvas()
+                if (!canvas) return null
+                const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+                const areas = {}
+                for (let i = 0; i < pixels.length; i += 4) {
+                    if (!pixels[i + 3]) continue
+                    const color = `rgb(${pixels[i]}, ${pixels[i + 1]}, ${pixels[i + 2]})`
+                    areas[color] = (areas[color] ?? 0) + 100
+                }
+                return areas
+            })).toEqual(Object.fromEntries(displayed.filter(group => group.area).map(group => [group.color, group.area])))
+        }
+    }
 })

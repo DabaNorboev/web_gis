@@ -131,6 +131,7 @@
 }
 
 @media (max-width: 820px) and (max-height: 600px) {
+    .pa-chart.is-vertical .pa-chart__series { height: clamp(112px, 100dvh - 320px, 240px); }
     .pa-brand > span { display: none; }
     .pa-map-marker:not(.is-selected, .is-highlighted) { width: 20px; height: 20px; }
     .pa-map-marker:not(.is-selected, .is-highlighted) svg { width: 11px; height: 11px; }

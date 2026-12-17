@@ -58,14 +58,15 @@ test('camera fits an explicit station, ignores layer refresh and respects draft 
     const { useMapCamera } = loadModule(file('useMapCamera'), { 'maplibre-gl': { LngLatBounds: Bounds } },
         { window: { matchMedia: () => ({ matches: true }) } })
     const fits = [], pans = []
-    const map = { fitBounds: bounds => fits.push(bounds.points), easeTo: options => pans.push(options) }
-    const container = vue.shallowRef({ closest: () => null, clientHeight: 600,
+    const map = { fitBounds: bounds => fits.push(bounds.points), easeTo: options => pans.push(options),
+        getZoom: () => 16, getMaxZoom: () => 20, project: () => ({ x: 195, y: 180 }) }
+    const container = vue.shallowRef({ closest: () => null, clientWidth: 390, clientHeight: 600,
         getBoundingClientRect: () => ({ top: 0, width: 390, height: 600 }) })
     const props = vue.reactive({ center: { lon: 1, lat: 1 }, radius: 500, analysisBounds: [0, 0, 2, 2],
         draft: { draftMode: false }, bottomInset: () => 200, air: { stations: [], stationContext: null } })
     const scope = vue.effectScope()
     const camera = scope.run(() => useMapCamera(() => map, () => map, container, props,
-        { poiPosition: id => id === 'p' ? [1, 2] : undefined }))
+        { poiPosition: id => id === 'gone' ? undefined : { center: [1, 2], zoomDelta: id === 'dense' ? 3 : 0 } }))
     try {
         props.air.stations = [{ id: 's', lon: 3, lat: 4 }, { id: 'other', lon: 8, lat: 9 }]
         props.air.showStations = true
@@ -88,9 +89,18 @@ test('camera fits an explicit station, ignores layer refresh and respects draft 
         props.comparison = { ...props.comparison, zones: { distance_m: 42 } }
         await vue.nextTick()
         assert.equal(fits.length, 3, 'late zone data must not move the camera')
+        props.comparison = null
+        await vue.nextTick()
         camera.centerPoi('gone')
         camera.centerPoi('p')
-        assert.deepEqual(pans, [{ center: [1, 2], offset: [0, -100], duration: 0 }])
+        assert.deepEqual(pans, [], 'a visible, distinct marker keeps the camera')
+        camera.centerPoi('dense')
+        map.project = () => ({ x: 195, y: 505 })
+        camera.centerPoi('p')
+        assert.deepEqual(pans, [
+            { center: [1, 2], zoom: 18, offset: [0, -100], duration: 0 },
+            { center: [1, 2], zoom: 16, offset: [0, -100], duration: 0 },
+        ])
     } finally { scope.stop() }
     props.radius = 900
     await vue.nextTick()

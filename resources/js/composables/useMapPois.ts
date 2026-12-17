@@ -6,7 +6,8 @@ import type { Feature, Polygon } from 'geojson'
 import { categoryMeta, formatPoiDistance, type AnalysisLayer, type PoiCategory } from '@/place-analysis'
 import { setVisibility } from '@/utils/analysisLayerOrder'
 import { comparisonColor, type ComparisonOverlay } from './useMapComparison'
-import { useMapPoiGroups, type MapPoi } from './useMapPoiGroups'
+import { linkMarkerHighlight } from './useMarkerHighlight'
+import { poiSpacing, useMapPoiGroups, type MapPoi } from './useMapPoiGroups'
 import { markerRank, useMapMarkerSet } from './useMapMarkerSet'
 
 export interface PoiOverlay {
@@ -41,7 +42,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         const rank = markerRank(props.layerOrder, 'objects')
         for (const marker of poiMarkers) {
             const id = marker.getElement().dataset.poiId
-            marker.getElement().style.zIndex = String(id === props.objects.selectedPoi ? 80 : id === props.objects.highlightedPoi ? 79 : rank)
+            marker.getElement().style.zIndex = String(id === props.objects.selectedPoi ? 92 : id === props.objects.highlightedPoi ? 79 : rank)
         }
         orderPoiGroups(props.objects.selectedPoi, props.objects.highlightedPoi, rank)
     }
@@ -53,7 +54,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         const areas = props.comparison?.points.length
             ? props.comparison.points.map(point => point.area?.coordinates[0] ?? [])
             : [props.analysisArea?.coordinates[0] ?? []]
-        syncPoiGroups(instance, poiMarkers, props.draft.pickMode || props.draft.moveMode ? [] : visiblePois, areas)
+        syncPoiGroups(instance, poiMarkers, props.draft.pickMode || props.draft.moveMode ? [] : visiblePois, areas, props.comparison ? null : props.objects.selectedPoi)
         orderPois()
     }
 
@@ -94,15 +95,19 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
             event.stopPropagation()
             actions.select(poi.id)
         })
-        element.addEventListener('pointerenter', () => actions.highlight(poi.id, 'pointer'))
-        element.addEventListener('pointerleave', () => actions.highlight(null, 'pointer'))
-        element.addEventListener('focus', () => actions.highlight(poi.id, 'focus'))
-        element.addEventListener('blur', () => actions.highlight(null, 'focus'))
+        linkMarkerHighlight(element, poi.id, actions.highlight)
         render(h(categoryIcons[poi.category], { size: 16, 'stroke-width': 2.2, 'aria-hidden': 'true' }), element)
         const number = document.createElement('span')
         number.className = 'pa-map-marker__number'
         number.setAttribute('aria-hidden', 'true')
         element.append(number)
+        if (!poi.comparisonSides) {
+            const caption = document.createElement('span')
+            caption.className = 'pa-map-marker__caption'
+            caption.setAttribute('aria-hidden', 'true')
+            caption.textContent = label
+            element.append(caption)
+        }
         return element
     }
 
@@ -145,9 +150,21 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
     }
 
     function poiPosition(id: string) {
-        return poiMarkers.find(item => item.getElement().dataset.poiId === id)?.getLngLat()
+        const map = readyMap()
+        const center = poiMarkers.find(item => item.getElement().dataset.poiId === id)?.getLngLat()
+        if (!center || !map) return
+        if (props.comparison) return { center, zoomDelta: 0 }
+        const anchor = map.project(center)
+        let gap = poiSpacing
+        for (const marker of poiMarkers) {
+            const point = map.project(marker.getLngLat())
+            const distance = Math.max(Math.abs(anchor.x - point.x), Math.abs(anchor.y - point.y))
+            if (distance > 0) gap = Math.min(gap, distance)
+        }
+        return { center, zoomDelta: Math.log2(poiSpacing / gap) }
     }
 
+    watch(() => props.objects.selectedPoi, syncVisiblePois)
     watch([() => props.coveredBottom, () => props.draft.pickMode, () => props.draft.moveMode,
         () => props.analysisArea, () => props.comparison?.points], syncVisiblePois)
     watch([() => props.objects.selectedPoi, () => props.objects.highlightedPoi], () => {

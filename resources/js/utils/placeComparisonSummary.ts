@@ -1,4 +1,4 @@
-import { categoryOrder, type PoiCategory } from '@/place-analysis'
+import { categoryOrder, financeSummary, type PoiCategory } from '@/place-analysis'
 import { airHourLabel, airReadingLabel, nearestAirStation } from '@/utils/airObservation'
 import { formatCircleFraction, formatMeanNdvi, formatObservationDate, satelliteReasonLabel } from '@/utils/satellite'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
@@ -10,7 +10,7 @@ export function comparisonDistanceLabel(metres: number) {
 }
 
 export interface PlaceComparisonSummary {
-    poi: { hasErrors: boolean; reasons: Partial<Record<PoiCategory, string>>; loading: boolean; text: string; counts: Partial<Record<PoiCategory, number | null>>; condition: string | null; version: string | null }
+    poi: { finance: string | null; hasErrors: boolean; reasons: Partial<Record<PoiCategory, string>>; loading: boolean; text: string; counts: Partial<Record<PoiCategory, number | null>>; condition: string | null; version: string | null }
     satellite: { loading: boolean; text: string; value: number | null; date: string | null; dateMissing: boolean; coverage: string | null; version: string | null }
     air: { loading: boolean; text: string; value: number | null; stationId: string | null; station: string | null; distance: number | null; hour: string | null; version: string | null }
 }
@@ -55,6 +55,7 @@ export function placeComparisonSummary(
             loading: blocks.poi.phase === 'loading',
             hasErrors, reasons,
             text: phaseText(blocks.poi) ?? (hasErrors ? 'Сбой части категорий' : ''),
+            finance: financeSummary(poiData),
             counts: poiData?.counts_by_category ?? {},
             condition: !poiData ? null : coverage === 'PARTIAL' ? 'Частичное покрытие'
                 : coverage !== 'COVERED' ? 'Покрытие не подтверждено' : null,

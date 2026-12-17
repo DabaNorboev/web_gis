@@ -79,7 +79,7 @@ test('UI hides only excluded records; unknown records still warn and found count
         return renderToString(h(component, {
             canLoad: true, canLoadSatellite: true, tab, blocks, cancelledBlocks: [], failedCategories: [],
             poiList: { selectedPoi: null, highlightedPoi: null, items: response.blocks.poi.data.items,
-                mappedPois: response.blocks.poi.data.items, inViewPoiIds: null }, category: 'official_stop',
+                observations: response.blocks.poi.data.items, mappedPois: response.blocks.poi.data.items, inViewPoiIds: null }, category: 'official_stop',
             vegetationEnabled: false, satelliteStaleRadius: null, satelliteNeedsRadius: false,
             enabledCategories: ['official_stop'], availableCategories: ['official_stop'],
             appliedRadius: input.radius_m,

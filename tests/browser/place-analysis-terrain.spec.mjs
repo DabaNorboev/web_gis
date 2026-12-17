@@ -73,7 +73,7 @@ async function openVegetationWithMarkers(page, withStation = false) {
     await page.getByRole('button', { name: 'Закрепить — Объекты рядом' }).press('Enter')
     if (withStation) await page.getByRole('button', { name: 'Закрепить — Станции воздуха' }).press('Enter')
     await openMapSettings(page)
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).press('Enter')
 }
 
 test('3D loads terrain on demand and fits the selected place while preserving analysis', async ({ page }) => {

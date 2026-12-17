@@ -6,6 +6,19 @@ import { loadModule } from './support/vue-component.mjs'
 const file = path => new URL('../../resources/js/' + path, import.meta.url)
 const airObservation = loadModule(file('utils/airObservation.ts'))
 
+test('air lines break at gaps, align indicators and put the latest hour on top vertically', () => {
+    const { airChart } = loadModule(file('utils/airChart.ts'))
+    const rows = [0, 10, null, 20].map(value => ({ value }))
+    const other = [10, 10, null, 10].map(value => ({ value }))
+    for (const vertical of [false, true]) {
+        const { primary, secondary } = airChart(rows, other, vertical)
+        assert.match(primary.path, /^M[^L]+L[^M]+M[^L]+$/)
+        assert.equal(primary.points[2], null)
+        assert.deepEqual(primary.points[1], secondary.points[1])
+        assert.ok(vertical ? primary.points[0].y > primary.points[3].y : primary.points[0].x < primary.points[3].x)
+    }
+})
+
 test('air markers require coordinates, nearest also requires distance and keeps the first tie', () => {
     const { nearestAirStation, airStationMarkers } = airObservation
     const unknown = { id: 'unknown', distance_m: null }
@@ -15,7 +28,7 @@ test('air markers require coordinates, nearest also requires distance and keeps 
     assert.equal(nearestAirStation(), undefined)
     assert.equal(nearestAirStation([unknown, point]), undefined)
     assert.equal(nearestAirStation(stations), zero)
-    assert.deepEqual(airStationMarkers([unknown, point]), [{ id: 'point', name: 'Point', lon: .12, lat: .23 }])
+    assert.deepEqual(airStationMarkers([unknown, point]), [{ id: 'point', name: 'Point', distance_m: null, lon: .12, lat: .23 }])
 })
 
 test('closing a comparison clears transient map selection and keeps the labels attached to their places', () => {
@@ -161,6 +174,43 @@ test('changing the air snapshot invalidates an obsolete hour and missing station
         assert.deepEqual([...history.hourRows.value.keys()], ['2'])
         assert.equal(history.historyState.value.phase, 'idle')
         assert.equal(history.dailyAirState.value.phase, 'idle')
+    } finally { scope.stop() }
+})
+
+test('the station archive does not request all-station readings outside the release', async () => {
+    const scope = vue.effectScope()
+    const data = vue.shallowRef(null)
+    const { history, calls } = airRequests(scope, data, () => assert.fail('unexpected refresh'))
+    try {
+        const begin = '2026-08-08 00:00:00'
+        const end = '2026-08-09 04:00:00'
+        data.value = { snapshot_version: 'v', window_raw: { begin_inclusive: begin, end_exclusive: end },
+            stations: [{ id: '1' }], last_numeric_observed_at_raw: '2026-08-09 03:00:00' }
+        history.selectedStationId.value = '1'
+        history.airRange.value = 'month'
+        await vue.nextTick()
+        const archive = calls.find(call => call.input.archiveEnd)
+        assert.equal(archive.input.archiveEnd, '2026-08-09 00:00:00')
+        const start = '2026-07-10 00:00:00'
+        archive.resolve({ ...archive.input, window_raw: { begin_inclusive: start, end_exclusive: archive.input.archiveEnd } })
+        await new Promise(resolve => setImmediate(resolve))
+        history.pickedHour.value = start
+        await vue.nextTick()
+        assert.equal(history.chartOnly.value, true)
+        assert.equal(history.selectedHour.value, start)
+        assert.equal(history.hourRows.value, null)
+        assert.equal(calls.length, 3)
+        history.pickedHour.value = begin
+        await vue.nextTick()
+        assert.equal(calls.at(-1).input.observed_at_raw, begin)
+        history.pickedHour.value = end
+        await vue.nextTick()
+        assert.equal(history.selectedHour.value, data.value.last_numeric_observed_at_raw)
+        history.pickedHour.value = start
+        history.airRange.value = 'recent'
+        await vue.nextTick()
+        assert.equal(history.pickedHour.value, null)
+        assert.equal(history.chartOnly.value, false)
     } finally { scope.stop() }
 })
 
