@@ -77,6 +77,6 @@ class SatelliteProvider
 
     protected function read(array $point, int $radius): array
     {
-        return (new SatelliteCatalogReader(config('satellite.runtime'), config('satellite.sha256')))->forPoint($point['lon'], $point['lat'], $radius);
+        return (new SatelliteCatalogReader(config('satellite.runtime'), config('satellite.sha256')))->forPoint($point['lon'], $point['lat'], $radius, $point['ndvi_pair'] ?? null);
     }
 }

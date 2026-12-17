@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\Satellite\NdviPair;
 use App\Services\Satellite\SatelliteCatalogReader;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -65,6 +66,39 @@ class SatelliteCatalogReaderTest extends TestCase
         foreach ($it as $p) {
             $p->isDir() ? rmdir($p->getPathname()) : unlink($p->getPathname());
         } rmdir($this->root);
+    }
+
+    public function test_pair_classes_preserve_thresholds_masks_and_direction(): void
+    {
+        $a = [0.375, 0.5, 0.75, 0.0, 0.25, 0.5];
+        $b = [0.5, 0.375, 0.5, 0.125, 0.75, 6 => 0.0];
+        $pair = NdviPair::classify($a, $b, 7, 1, 0.125, 0.5);
+        self::assertSame('1131200', $pair['changes']['cells']);
+        self::assertSame('3241300', $pair['zones']['cells']);
+        foreach (['changes', 'zones'] as $mode) {
+            self::assertSame(500, array_sum(array_column($pair[$mode]['groups'], 'area_m2')));
+            self::assertEqualsWithDelta(1, array_sum(array_column($pair[$mode]['groups'], 'fraction')), 1e-12);
+        }
+        $reverse = NdviPair::classify($b, $a, 7, 1, 0.125, 0.5);
+        self::assertSame('1121300', $reverse['changes']['cells']);
+        self::assertSame('2341200', $reverse['zones']['cells']);
+        $empty = NdviPair::classify([0], [1 => 0], 2, 1, 0, 0);
+        self::assertNull($empty['zones']['groups'][0]['area_m2']);
+        self::assertNull($empty['changes']['groups'][1]['fraction']);
+    }
+
+    public function test_pair_grid_matches_circle_and_requires_the_pinned_catalog(): void
+    {
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $options = ['date_a' => '2024-05-07', 'date_b' => '2026-06-06', 'catalog_sha256' => $this->hash,
+            'threshold' => 0, 'epsilon' => 0];
+        $result = $reader->forProjectedPoint(494500, 6213500, 200, $options);
+        $pair = $result['ndvi_pair'];
+        self::assertSame(1600, strlen($pair['zones']['cells']));
+        self::assertSame('0', $pair['zones']['cells'][20 * 40 + 20]);
+        self::assertSame($result['date_comparisons'][0]['common_pixels'], substr_count($pair['zones']['cells'], '4'));
+        $options['catalog_sha256'] = str_repeat('0', 64);
+        self::assertArrayNotHasKey('ndvi_pair', $reader->forProjectedPoint(494500, 6213500, 200, $options));
     }
 
     public function test_zero_ndvi_provenance_and_date_warning(): void

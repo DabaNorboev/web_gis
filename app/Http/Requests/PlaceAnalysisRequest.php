@@ -29,9 +29,10 @@ class PlaceAnalysisRequest extends FormRequest
         $kind = $body->place->kind ?? null;
 
         $v2 = ($body->analysis_version ?? null) === 2;
-        if ((property_exists($body, 'stations') && ! is_object($body->stations))
+        if ((property_exists($body, 'ndvi_pair') && (! is_object($body->ndvi_pair) || ! isset($body->date) || ($body->blocks ?? null) !== ['satellite']))
+            || (property_exists($body, 'stations') && ! is_object($body->stations))
             || (isset($body->stations) && property_exists($body->stations, 'selected_ids') && ! is_array($body->stations->selected_ids))
-            || array_diff(array_keys((array) $body), ['analysis_version', 'place', 'radius_m', 'date', 'stations', 'blocks']) !== []) {
+            || array_diff(array_keys((array) $body), ['analysis_version', 'place', 'radius_m', 'date', 'stations', 'blocks', 'ndvi_pair']) !== []) {
             $this->rejectInvalidRequest();
         }
 
@@ -45,6 +46,11 @@ class PlaceAnalysisRequest extends FormRequest
             'place.lat' => [Rule::requiredIf($kind === 'point'), $number, 'numeric', 'between:-90,90'],
             'radius_m' => ['sometimes', 'required', $integer, 'integer', 'between:200,1000'],
             'date' => ['sometimes', 'required', 'string', 'date_format:Y-m-d'],
+            'ndvi_pair' => ['sometimes', 'required', 'array:date_b,catalog_sha256,epsilon,threshold'],
+            'ndvi_pair.date_b' => ['required_with:ndvi_pair', 'string', 'date_format:Y-m-d', 'different:date'],
+            'ndvi_pair.catalog_sha256' => ['required_with:ndvi_pair', 'string', 'regex:/^[a-f0-9]{64}$/D'],
+            'ndvi_pair.epsilon' => ['required_with:ndvi_pair', $number, 'numeric', 'min:0'],
+            'ndvi_pair.threshold' => ['required_with:ndvi_pair', $number, 'numeric', 'between:-1,1'],
             'stations' => ['sometimes', 'array:selected_ids,radius_m'],
             'stations.selected_ids' => ['sometimes', 'array', 'list', 'max:20'],
             'stations.selected_ids.*' => ['required', 'string', 'min:1', 'max:64', 'distinct:strict'],

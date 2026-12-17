@@ -33,7 +33,7 @@ final class SatelliteCatalogReader
     }
 
     /** The normal server entry uses the existing PostGIS metric projection, never frontend GIS. */
-    public function forPoint(float $lon, float $lat, int $radius): array
+    public function forPoint(float $lon, float $lat, int $radius, ?array $pair = null): array
     {
         if (! is_finite($lon) || ! is_finite($lat) || $lon < 90 || $lon > 96 || $lat < 0 || $lat > 84 || $radius < 200 || $radius > 1000) {
             throw new InvalidArgumentException('Point must be in northern UTM zone 46; radius 200–1000 m.');
@@ -44,11 +44,26 @@ final class SatelliteCatalogReader
             return DB::selectOne('SELECT ST_X(p) AS x, ST_Y(p) AS y FROM (SELECT ST_Transform(ST_SetSRID(ST_MakePoint(?, ?),4326),32646) AS p) AS projected', [$lon, $lat]);
         });
 
-        return $this->forProjectedPoint((float) $point->x, (float) $point->y, $radius);
+        $result = $this->forProjectedPoint((float) $point->x, (float) $point->y, $radius, $pair);
+        if (isset($result['ndvi_pair'])) {
+            $extent = $result['ndvi_pair']['extent'];
+            unset($result['ndvi_pair']['extent']);
+            $rows = DB::transaction(function () use ($extent) {
+                DB::statement("SET LOCAL statement_timeout = '500ms'");
+
+                return DB::select('SELECT ST_X(p) AS lon, ST_Y(p) AS lat FROM (
+                    SELECT i, ST_Transform(ST_SetSRID(ST_MakePoint(x::float8, y::float8),32646),4326) AS p
+                    FROM (VALUES (1,?,?), (2,?,?), (3,?,?), (4,?,?)) AS corners(i,x,y)
+                ) AS projected ORDER BY i', $extent);
+            });
+            $result['ndvi_pair']['coordinates'] = array_map(fn ($row) => [(float) $row->lon, (float) $row->lat], $rows);
+        }
+
+        return $result;
     }
 
     /** Native grid circles match A9 evidence: EPSG:32646 metres, pixel centres, full circle denominator. */
-    public function forProjectedPoint(float $x, float $y, int $radius): array
+    public function forProjectedPoint(float $x, float $y, int $radius, ?array $pair = null): array
     {
         if (! is_finite($x) || ! is_finite($y) || abs($x) > 1e7 || abs($y) > 1e7 || $radius < 200 || $radius > 1000) {
             throw new InvalidArgumentException('Finite projected point and radius 200–1000 m required.');
@@ -61,6 +76,12 @@ final class SatelliteCatalogReader
         } catch (RuntimeException $e) {
             return ['status' => 'UNAVAILABLE', 'reason' => 'SATELLITE_CATALOG_UNTRUSTED', 'available_dates' => [], 'releases' => []];
         }
+        $t = $catalog['grid']['transform'];
+        $left = (int) floor(($x - $radius - $t[2]) / 10);
+        $right = (int) ceil(($x + $radius - $t[2]) / 10);
+        $top = (int) floor(($t[5] - $y - $radius) / 10);
+        $bottom = (int) ceil(($t[5] - $y + $radius) / 10);
+        $window = [$left, $right, $top, $bottom];
         $rows = [];
         $available = [];
         // Keep only valid samples, indexed by native pixel position inside this
@@ -71,7 +92,7 @@ final class SatelliteCatalogReader
             $description = array_intersect_key($release, array_flip(['date', 'release_id', 'manifest_sha256', 'scenes', 'warnings', 'limitations']));
             try {
                 $valid = [];
-                $result = $this->circle($catalog, $release, $x, $y, $radius, $valid, count($catalog['releases']) > 1);
+                $result = $this->circle($catalog, $release, $x, $y, $radius, $window, $valid, count($catalog['releases']) > 1);
                 $row = $description + $result;
                 if ($row['status'] === 'READY') {
                     $available[] = $description;
@@ -86,8 +107,8 @@ final class SatelliteCatalogReader
             $rows[] = $row;
         }
 
-
         $dateComparisons = [];
+        $extra = [];
         try {
             ksort($samples, SORT_STRING);
             $dates = array_keys($samples);
@@ -111,13 +132,25 @@ final class SatelliteCatalogReader
                         'delta_ndvi' => $count ? ($laterSum - $earlierSum) / $count : null];
                 }
             }
+            if ($pair && $pair['catalog_sha256'] === $this->trustedSha256
+                && isset($samples[$pair['date_a']], $samples[$pair['date_b']])) {
+                $west = $t[2] + $left * 10;
+                $east = $t[2] + $right * 10;
+                $north = $t[5] - $top * 10;
+                $south = $t[5] - $bottom * 10;
+                $extra['ndvi_pair'] = $pair + [
+                    'extent' => [$west, $north, $east, $north, $east, $south, $west, $south],
+                ] + NdviPair::classify($samples[$pair['date_a']], $samples[$pair['date_b']],
+                    $right - $left, $bottom - $top, $pair['epsilon'], $pair['threshold']);
+            }
             $this->budget();
         } catch (RuntimeException) {
             // The optional pair summary must not make individual dates unavailable.
             $dateComparisons = [];
+            $extra = [];
         }
 
-        return ['status' => 'READY', 'reason' => null, 'catalog_sha256' => $this->trustedSha256,
+        return $extra + ['status' => 'READY', 'reason' => null, 'catalog_sha256' => $this->trustedSha256,
             'source_index_sha256' => $catalog['source_index']['sha256'], 'method_version' => $catalog['method_version'],
             'mask_version' => $catalog['mask_version'], 'legend_version' => $catalog['legend_version'],
             'available_dates' => $available, 'releases' => $rows, 'date_comparisons' => $dateComparisons,
@@ -173,19 +206,17 @@ final class SatelliteCatalogReader
         return $c;
     }
 
-    private function circle(array $catalog, array $release, float $x, float $y, int $radius, array &$valid, bool $collect): array
+    private function circle(array $catalog, array $release, float $x, float $y, int $radius, array $window, array &$valid, bool $collect): array
     {
         $g = $catalog['grid'];
         $t = $g['transform'];
         $cache = [];
         $sum = 0.0;
+        $bands = [0, 0, 0, 0, 0];
         $counts = array_fill_keys(['circle_pixels', 'source_footprint_pixels', 'prepared_pixels', 'outside_rectangle_pixels', 'inside_rectangle_outside_target_pixels', 'geographic_pixels', 'usable_pixels'], 0);
         $reasons = array_fill_keys(array_values($catalog['reason_codes']), 0);
         $sources = [];
-        $left = (int) floor(($x - $radius - $t[2]) / 10);
-        $right = (int) ceil(($x + $radius - $t[2]) / 10);
-        $top = (int) floor(($t[5] - $y - $radius) / 10);
-        $bottom = (int) ceil(($t[5] - $y + $radius) / 10);
+        [$left, $right, $top, $bottom] = $window;
         $radiusSquared = $radius ** 2;
         $sceneCount = count($release['scenes']);
         $columns = [];
@@ -254,9 +285,17 @@ final class SatelliteCatalogReader
                 if ($v['reason'] === 0) {
                     $this->check($v['geographic'] === 1 && abs($v['ndvi']) <= 1, 'Invalid usable NDVI');
                     $counts['usable_pixels']++;
-                    $sum += $v['ndvi'];
+                    $ndvi = $v['ndvi'];
+                    $sum += $ndvi;
+                    $bands[match (true) {
+                        $ndvi < 0 => 0,
+                        $ndvi < 0.2 => 1,
+                        $ndvi < 0.4 => 2,
+                        $ndvi < 0.6 => 3,
+                        default => 4,
+                    }]++;
                     if ($collect) {
-                        $valid[$counts['circle_pixels']] = $v['ndvi'];
+                        $valid[($row - $top) * ($right - $left) + $col - $left] = $v['ndvi'];
                     }
                 } else {
                     $this->check($v['ndvi'] == -9999, 'Unknown NDVI must remain nodata');
@@ -264,7 +303,7 @@ final class SatelliteCatalogReader
             }
         }
         $this->check($counts['circle_pixels'] > 0 && $counts['circle_pixels'] === $counts['prepared_pixels'] + $counts['outside_rectangle_pixels'] + $counts['inside_rectangle_outside_target_pixels'], 'Circle accounting');
-        $coverage = $counts + ['reason_counts' => $reasons, 'source_pixels' => (object) $sources, 'scope' => 'full_circle_native_pixel_centers'];
+        $coverage = $counts + ['ndvi_band_pixels' => $bands, 'reason_counts' => $reasons, 'source_pixels' => (object) $sources, 'scope' => 'full_circle_native_pixel_centers'];
         foreach (['source_footprint', 'prepared', 'geographic', 'usable'] as $name) {
             $coverage[$name.'_fraction'] = $counts[$name.'_pixels'] / $counts['circle_pixels'];
         }

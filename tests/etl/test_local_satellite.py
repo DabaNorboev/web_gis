@@ -15,7 +15,14 @@ with patch.object(sys, 'path', [str(scripts), *sys.path]):
 
 class LocalSatelliteTest(unittest.TestCase):
     def test_pinned_scenes_match_config_and_band_sources(self):
-        recipes = json.loads((satellite.CONFIG / 'local-scenes.json').read_text())
+        base = satellite.load_recipes(False)
+        self.assertEqual(set(base), {'2024-08-15', '2025-06-23'})
+        recipes = satellite.load_recipes(True)
+        self.assertEqual(set(recipes), {*base, '2025-08-22'})
+        for day in base:
+            self.assertEqual(base[day], recipes[day])
+        self.assertEqual(recipes['2025-08-22']['recipe_sha256'],
+                         satellite.sha256(satellite.CONFIG / 'comparison-scene.json'))
         self.assertEqual(satellite.BOUNDARY_SHA, satellite.sha256(satellite.BOUNDARY))
         annotations = json.loads((satellite.CONFIG / 'catalog-metadata.json').read_text())
         for day, recipe in recipes.items():

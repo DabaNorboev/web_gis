@@ -1,4 +1,5 @@
-"""Rebuild the two pinned Sentinel-2 dates in the project's ETL container."""
+"""Rebuild the pinned Sentinel-2 dates in the project's ETL container."""
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -27,6 +28,19 @@ def local_file(path):
     return {'path': str(path), 'bytes': path.stat().st_size, 'sha256': sha256(path)}
 
 
+def load_recipes(comparison):
+    recipes = {}
+    files = [CONFIG / 'local-scenes.json']
+    if comparison:
+        files.append(CONFIG / 'comparison-scene.json')
+    for path in files:
+        for day, recipe in json.loads(path.read_text()).items():
+            if day in recipes:
+                raise ValueError(f'Duplicate satellite date: {day}')
+            recipes[day] = {**recipe, 'recipe_sha256': sha256(path)}
+    return recipes
+
+
 def prepare_city(day, recipe, work):
     for tile in recipe['tiles']:
         for key, item in tile['inputs'].items():
@@ -37,7 +51,7 @@ def prepare_city(day, recipe, work):
         'schema_version': 1, 'observation_date': day, 'tiles': recipe['tiles'],
         'boundary': local_file(BOUNDARY), 'target': local_file(work / 'target.geojson'),
         'acquisition': {'strategy': 'Pinned Sentinel-2 L2A JP2, COG and metadata',
-                        'recipe_sha256': sha256(CONFIG / 'local-scenes.json')},
+                        'recipe_sha256': recipe['recipe_sha256']},
     })
     config = json.loads((CONFIG / (day + '-city.json')).read_text())
     config.update(inputs_manifest=str(inputs), inputs_sha256=sha256(inputs))
@@ -75,13 +89,15 @@ def assemble(recipes, work):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--comparison', action='store_true', help='Include 2025-08-22 for both NDVI comparisons')
+    recipes = load_recipes(parser.parse_args().comparison)
     if sha256(BOUNDARY) != BOUNDARY_SHA:
         raise ValueError('Unexpected city boundary')
     ROOT.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=ROOT, prefix='local-')).resolve().relative_to(Path.cwd())
     save(work / 'config.json', {'boundary': str(BOUNDARY), 'boundary_sha256': BOUNDARY_SHA, 'buffer_m': 1000})
     run('select-satellite-city', '--stage', 'init', '--run', work)
-    recipes = json.loads((CONFIG / 'local-scenes.json').read_text())
     for day, recipe in recipes.items():
         prepare_city(day, recipe, work)
     assemble(recipes, work)

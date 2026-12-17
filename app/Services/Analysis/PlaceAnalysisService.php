@@ -55,7 +55,8 @@ class PlaceAnalysisService
         foreach ($input['blocks'] ?? self::BLOCKS as $key) {
             try {
                 $blockInput = match ($key) {
-                    'satellite' => $point + ['satellite_date' => $input['date'] ?? null],
+                    'satellite' => $point + ['satellite_date' => $input['date'] ?? null]
+                        + (isset($input['ndvi_pair']) ? ['ndvi_pair' => $input['ndvi_pair'] + ['date_a' => $input['date']]] : []),
                     'air' => $point + ['selected_station_ids' => $input['stations']['selected_ids'] ?? []],
                     default => $point,
                 };
