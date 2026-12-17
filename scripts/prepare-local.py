@@ -18,6 +18,7 @@ PBF_ROOT = 'https://download.geofabrik.de/russia/siberian-fed-district/'
 STOPS = 'https://24bpd.ru/files/opendata/2466231215-stoppingpoints/data-20250531T1612-structure-20240630T1152.csv'
 STOPS_SHA = '7ef6db18c365078c9db8e8b5fdeffb7e654e9249012d8aa35d6d6e2900a12e2c'
 OVERPASS = 'https://overpass-api.de/api/interpreter'
+INFRASTRUCTURE = tuple(json.loads((Path(__file__).resolve().parents[1] / 'resources/gis/infrastructure.json').read_text()))
 EXTRACTS = ('buildings', 'grocery', 'pharmacy', 'park', 'school', 'kindergarten')
 
 
@@ -85,13 +86,34 @@ def prepare_extract(name, pbf, digest):
         output.hardlink_to(source)
 
 
+def prepare_infrastructure(names, pbf, digest):
+    failed = []
+    with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+        result = Path(temp) / 'prepared'
+        options = [part for key in names for part in ('--only', key)]
+        process = subprocess.run([sys.executable, 'scripts/prepare-osm-infrastructure.py', pbf, BOUNDARY, result,
+                                  '--expected-pbf-sha256', digest, '--source-url', PBF_ROOT + pbf.name, *options])
+        for key in names:
+            try:
+                source = result / key / (key + '.json')
+                manifest = json.loads((source.parent / 'manifest.json').read_text())
+                if sha256(source) != manifest['sha256'] or manifest['preparation']['pbf_sha256'] != digest:
+                    raise ValueError('Prepared input checksum mismatch')
+                (ROOT / source.name).hardlink_to(source)
+            except (OSError, KeyError, ValueError):
+                failed.append(key)
+        if not failed:
+            process.check_returncode()
+    return failed
+
+
 def main():
     datasets = ['addresses', 'stops', *EXTRACTS]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--only', action='append', choices=datasets)
+    parser.add_argument('--only', action='append', choices=[*datasets, *INFRASTRUCTURE])
     args = parser.parse_args()
     ROOT.mkdir(parents=True, exist_ok=True)
-    requested = set(args.only or datasets)
+    requested = set(args.only or [*datasets, *INFRASTRUCTURE])
     failed = []
     pbf = None
     for name in datasets:
@@ -121,6 +143,14 @@ def main():
             print(name, type(error).__name__, str(error) if isinstance(error, ValueError) else '', file=sys.stderr)
             if name in EXTRACTS and pbf is None:
                 break
+    pending = [key for key in INFRASTRUCTURE if key in requested and not (ROOT / (key + '.json')).is_file()]
+    if pending:
+        try:
+            if pbf is None:
+                pbf, digest = acquire_pbf()
+            failed.extend(prepare_infrastructure(pending, pbf, digest))
+        except (OSError, KeyError, ValueError, subprocess.CalledProcessError):
+            failed.extend(pending)
     if failed:
         sys.exit('Preparation incomplete. Check sources and repeat: ' + ', '.join(failed))
 

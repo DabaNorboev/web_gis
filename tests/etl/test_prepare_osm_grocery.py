@@ -10,6 +10,33 @@ spec.loader.exec_module(module)
 
 
 class GroceryPreparationTest(unittest.TestCase):
+    def test_batch_keeps_multiple_purposes_and_isolates_broken_relation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source, boundary = root/'source.osm', root/'boundary.json'
+            source.write_text("""<osm version="0.6">
+                <node id="1" lon="93" lat="56" version="1">
+                    <tag k="amenity" v="cafe"/><tag k="leisure" v="sports_centre"/>
+                </node>
+                <node id="2" lon="93" lat="56" version="1">
+                    <tag k="amenity" v="bank"/><tag k="atm" v="yes"/>
+                </node>
+                <relation id="3" version="1">
+                    <member type="way" ref="987" role="outer"/>
+                    <tag k="type" v="multipolygon"/><tag k="amenity" v="library"/>
+                </relation>
+                </osm>""")
+            boundary.write_text(json.dumps({'type':'Polygon','coordinates':[[[92,55],[94,55],[94,57],[92,57],[92,55]]]}))
+            rules = json.loads((pathlib.Path(__file__).resolve().parents[2]/'resources/gis/infrastructure.json').read_text())
+            result = module.prepare(source, boundary, root/'batch', batch=rules)
+            for key, ids in [('food', [1]), ('sport', [1]), ('finance', [2])]:
+                rows = json.loads((root/'batch'/key/(key+'.json')).read_text())['elements']
+                self.assertEqual(ids, [row['id'] for row in rows])
+                self.assertEqual({key: rules[key]}, result[key]['preparation']['rules'])
+            self.assertEqual('rejected', result['library']['status'])
+            self.assertFalse((root/'batch/library/library.json').exists())
+
+
     def test_nodes_complete_polygons_and_members_survive_bbox_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

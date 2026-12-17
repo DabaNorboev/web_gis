@@ -14,8 +14,9 @@ class OsmGroceryImporter
 
     public function import(string $file, string $boundaryFile, array $options = []): array
     {
-        $dataset = $this->reader::DATASET;
-        $table = 'osm_'.$dataset;
+        $dataset = $this->reader->dataset();
+        $infrastructure = $this->reader instanceof OsmInfrastructureReader;
+        $table = $infrastructure ? 'osm_infrastructure' : 'osm_'.$dataset;
         $contents = file_get_contents($file);
         $boundaryContents = file_get_contents($boundaryFile);
         if ($contents === false || $boundaryContents === false) {
@@ -27,9 +28,16 @@ class OsmGroceryImporter
         }
         $document = $this->reader->read($contents);
         $coverage = $this->coverage->prepare($boundaryContents, $options['buffer_m'] ?? 0);
-        $this->preparation->validate($document, $coverage);
+        if ($infrastructure) {
+            if (! preg_match('/^[0-9a-f]{64}$/D', $document['preparation']['retail_script_sha256'] ?? '')) {
+                throw new RuntimeException('Missing shared pipeline provenance.');
+            }
+            $this->preparation->validateScope($document, $coverage, $dataset, $this->reader->rules());
+        } else {
+            $this->preparation->validate($document, $coverage);
+        }
         $this->coverage->validatePreparation($document, $coverage);
-        $config = ['method_version' => $this->reader::METHOD, $this->reader::TAG => $this->reader::SHOPS,
+        $config = ['method_version' => $this->reader::METHOD, ...$this->reader->rules(),
             'coverage' => $this->coverage->metadata($coverage), 'preparation' => $document['preparation'] ?? null,
             'source_updated_at' => $document['osm3s']['timestamp_osm_base'] ?? null,
             'observed_at' => null, 'license' => 'ODbL-1.0'];
@@ -78,6 +86,7 @@ class OsmGroceryImporter
                     DB::update("UPDATE {$stage} SET raw_data=jsonb_set(raw_data,'{aliases}',COALESCE(raw_data->'aliases','[]'::jsonb)||?::jsonb) WHERE source_id=?", [$this->json([$alias->alias]), $alias->canonical]);
                     DB::delete("DELETE FROM {$stage} WHERE source_id=?", [$alias->alias]);
                 }
+                $this->annotate($stage);
                 $report['possible_duplicates'] = array_map(fn ($pair) => (array) $pair, DB::select("SELECT a.source_id first_id,b.source_id second_id FROM {$stage} a JOIN {$stage} b
                     ON a.source_id < b.source_id AND a.geom && b.geom AND ST_Intersects(a.geom,b.geom)
                     WHERE ST_GeometryType(a.geom)='ST_Point' OR ST_GeometryType(b.geom)='ST_Point'
@@ -107,6 +116,8 @@ class OsmGroceryImporter
             DB::selectOne('SELECT pg_advisory_unlock(hashtextextended(?,0))', [$lock]);
         }
     }
+
+    protected function annotate(string $stage): void {}
 
     protected function structuralAliases(string $stage): array
     {

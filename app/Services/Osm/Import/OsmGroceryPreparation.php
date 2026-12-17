@@ -19,15 +19,24 @@ class OsmGroceryPreparation
 
     public function validate(array $document, array $coverage): void
     {
+        $this->validateScope($document, $coverage, static::DATASET, [static::TAG => static::VALUES]);
+    }
+
+    public function validateScope(array $document, array $coverage, string $dataset, array $rules): void
+    {
         $p = $document['preparation'] ?? null;
-        if (! is_array($p) || ($p['schema_version'] ?? null) !== 2 || ($p['dataset_key'] ?? null) !== static::DATASET
+        if (! is_array($p) || ($p['schema_version'] ?? null) !== 2 || ($p['dataset_key'] ?? null) !== $dataset
             || ($p['method'] ?? null) !== 'complete_source_members_bbox_v2'
-            || ($p['categories'] ?? null) !== [static::DATASET]
+            || ($p['categories'] ?? null) !== [$dataset]
             || ! $this->sameSet($p['object_types'] ?? null, ['node', 'way', 'relation'])
-            || ! is_array($p['rules'] ?? null) || array_keys($p['rules']) !== [static::DATASET]
-            || ! is_array($p['rules'][static::DATASET]) || array_keys($p['rules'][static::DATASET]) !== [static::TAG]
-            || ! $this->sameSet($p['rules'][static::DATASET][static::TAG], static::VALUES)) {
+            || ! is_array($p['rules'] ?? null) || array_keys($p['rules']) !== [$dataset]
+            || ! is_array($p['rules'][$dataset]) || array_keys($p['rules'][$dataset]) !== array_keys($rules)) {
             throw new RuntimeException('Incompatible or missing grocery preparation scope/version/rules.');
+        }
+        foreach ($rules as $tag => $values) {
+            if (! $this->sameSet($p['rules'][$dataset][$tag], $values)) {
+                throw new RuntimeException('Incompatible POI tag values.');
+            }
         }
         foreach (['pbf_sha256', 'script_sha256', 'common_script_sha256', 'boundary_sha256'] as $hash) {
             if (! is_string($p[$hash] ?? null) || ! preg_match('/^[0-9a-f]{64}$/D', $p[$hash])) {
@@ -49,7 +58,7 @@ class OsmGroceryPreparation
         $counts = ['node' => 0, 'way' => 0, 'relation' => 0];
         $relationIds = [];
         foreach ($document['elements'] as $element) {
-            if (! in_array($element['tags'][static::TAG] ?? null, static::VALUES, true)) {
+            if (! OsmGroceryReader::matches($element['tags'] ?? [], $rules)) {
                 throw new RuntimeException('Input category disagrees with grocery preparation rules.');
             }
             $counts[$element['type']]++;

@@ -2,7 +2,14 @@
 
 use App\Services\Transport\Import\OfficialStopsImporter;
 
+$infrastructure = json_decode(file_get_contents(resource_path('gis/infrastructure.json')), true, flags: JSON_THROW_ON_ERROR);
+$inputs = [];
+foreach (array_keys($infrastructure) as $category) {
+    $inputs[$category] = ['command' => 'osm:import-poi', 'options' => ['category' => $category], 'flag' => 'infrastructure_enabled'];
+}
+
 return [
+    'infrastructure' => $infrastructure,
     'inputs' => base_path('data/bootstrap'),
     'datasets' => [
         'addresses' => ['command' => 'osm:import-addresses'],
@@ -14,6 +21,7 @@ return [
         'park' => ['command' => 'osm:import-parks', 'flag' => 'parks_enabled'],
         'school' => ['command' => 'osm:import-education', 'options' => ['category' => 'school'], 'flag' => 'education_enabled'],
         'kindergarten' => ['command' => 'osm:import-education', 'options' => ['category' => 'kindergarten'], 'flag' => 'education_enabled'],
+        ...$inputs,
         'stops' => [
             'command' => 'transport:import-stops',
             'flag' => 'official_stops_enabled',

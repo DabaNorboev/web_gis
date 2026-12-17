@@ -23,6 +23,8 @@
     <php>
         <server name="PLACE_ANALYSIS_PARKS_ENABLED" value="false" force="true"/>
         <env name="PLACE_ANALYSIS_PARKS_ENABLED" value="false" force="true"/>
+        <server name="PLACE_ANALYSIS_INFRASTRUCTURE_ENABLED" value="false" force="true"/>
+        <env name="PLACE_ANALYSIS_INFRASTRUCTURE_ENABLED" value="false" force="true"/>
         <server name="PLACE_ANALYSIS_EDUCATION_ENABLED" value="false" force="true"/>
         <env name="PLACE_ANALYSIS_EDUCATION_ENABLED" value="false" force="true"/>
         <!-- Local provider activation must not leak into isolated tests. -->

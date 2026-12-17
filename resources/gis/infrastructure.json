@@ -1,0 +1,10 @@
+{
+    "post_office": {"amenity": ["post_office"]},
+    "library": {"amenity": ["library"]},
+    "playground": {"leisure": ["playground"]},
+    "food": {"amenity": ["cafe", "restaurant", "fast_food"]},
+    "finance": {"amenity": ["bank", "atm"]},
+    "medical": {"amenity": ["hospital", "clinic", "doctors", "dentist"], "healthcare": ["hospital", "clinic", "doctor", "dentist"]},
+    "sport": {"leisure": ["sports_centre", "stadium", "swimming_pool", "fitness_centre", "sports_hall", "pitch"]},
+    "culture": {"amenity": ["arts_centre"], "community_centre": ["cultural_centre", "arts_centre"]}
+}

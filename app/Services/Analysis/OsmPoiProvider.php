@@ -13,9 +13,11 @@ abstract class OsmPoiProvider
 
     public function analyze(array $point, int $radius): PoiCategoryResult
     {
-        $categoryKey = static::DATASET;
-        $table = 'osm_'.$categoryKey;
+        return $this->snapshot($point, $radius, static::DATASET, 'osm_'.static::DATASET);
+    }
 
+    protected function snapshot(array $point, int $radius, string $categoryKey, string $table): PoiCategoryResult
+    {
         return DB::transaction(function () use ($point, $radius, $categoryKey, $table): PoiCategoryResult {
             if (DB::getDriverName() === 'pgsql') {
                 DB::statement("SET LOCAL statement_timeout = '2s'");
@@ -40,7 +42,9 @@ abstract class OsmPoiProvider
             if ($coverage['status'] !== 'OUTSIDE_SERVICE_AREA') {
                 $rows = DB::select(<<<SQL
                     WITH p AS (SELECT ST_SetSRID(ST_MakePoint(?,?),4326) AS geom)
-                    SELECT g.source_id,g.name,g.address,g.access,ST_AsGeoJSON(g.geom,15) AS geometry,
+                    SELECT g.source_id,g.name,g.address,g.access,
+                        g.raw_data->>'subtype' AS subtype,g.raw_data->>'container' AS container,
+                        ST_AsGeoJSON(g.geom,15) AS geometry,
                         ST_X(ST_PointOnSurface(g.geom)) AS lon,ST_Y(ST_PointOnSurface(g.geom)) AS lat,
                         ST_Distance(g.geom::geography,p.geom::geography) AS distance_m
                     FROM {$table} g CROSS JOIN p
@@ -57,6 +61,11 @@ abstract class OsmPoiProvider
                         'distance_m' => (float) $row->distance_m, 'access' => $row->access, 'source' => 'OpenStreetMap',
                         'dataset_import_id' => $snapshot->id, 'observed_at' => null,
                         'source_updated_at' => $snapshot->source_updated_at === null ? null : CarbonImmutable::parse($snapshot->source_updated_at)->toISOString()];
+                    if ($table === 'osm_infrastructure') {
+                        $item['subtype'] = $row->subtype;
+                        $item['container_id'] = $row->container;
+                        $item['source_url'] = 'https://www.openstreetmap.org/copyright';
+                    }
                     $items[] = $item + $this->itemMetadata($item);
                 }
             }
