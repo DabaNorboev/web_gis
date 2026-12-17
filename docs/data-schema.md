@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-12
+updated: 2026-12-17
 verified: not verified
 ---
 
@@ -84,3 +84,7 @@ verified: not verified
 ## Park-снимки OSM
 
 `osm_park` — отдельный dataset_key=park, та же snapshot/source_id Point/Polygon/MultiPolygon4326 схема и GiST, что у grocery/pharmacy. Новая миграция от 05.11.2026 применена локально; активен park snapshot №16 (271 объект). [Категория, aliases и покрытие](data/osm-parks.md). Старый `osm_green_areas` не изменяется.
+
+## Снимки инфраструктуры
+
+[Миграция](../database/migrations/2026_12_17_000001_create_osm_infrastructure_table.php) создаёт общую таблицу `osm_infrastructure` с геометрией, проверками, ключом и индексами по образцу `osm_grocery`. Внешний ключ `dataset_import_id` указывает на конкретный выпуск одной [категории](data/osm-infrastructure.md). `raw_data.subtype` хранит подтип, `raw_data.container` при наличии указывает на ближайший включающий контур того же набора. Один `source_id` может встречаться в разных выпусках и категориях.
