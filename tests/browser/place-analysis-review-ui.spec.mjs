@@ -197,9 +197,9 @@ test('map controls float over the canvas with separate view and layer popovers',
         for (const box of boxes) {
             expect(box.width).toBeGreaterThanOrEqual(44)
             expect(box.height).toBeGreaterThanOrEqual(44)
+            expect(menu.y).toBeGreaterThanOrEqual(box.y + box.height)
         }
-        expect(menu.x + menu.width).toBeLessThanOrEqual(boxes[2].x)
-        expect(menu.x + menu.width).toBeLessThanOrEqual(opener.x)
+        expect(menu.x + menu.width).toBeLessThanOrEqual(canvas.x + canvas.width)
     }
     else expect(menu.y).toBeGreaterThanOrEqual(opener.y + opener.height)
     expect(opener.y).toBeGreaterThan(canvas.y)

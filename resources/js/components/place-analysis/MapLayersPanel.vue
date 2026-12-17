@@ -10,6 +10,7 @@ import PlaceNdviLegend from './PlaceNdviLegend.vue'
 defineProps<{
     order: readonly AnalysisLayer[]
     checked: Record<AnalysisLayer, boolean>
+    manual: Partial<Record<AnalysisLayer, boolean>>
     comparing: boolean
     radius: number
     categories: { available: readonly PoiCategory[]; hidden: readonly PoiCategory[]; partial: boolean }
@@ -20,12 +21,12 @@ const comparisonLayer = defineModel<AnalysisBlockKey | null>('comparisonLayer', 
 const opacity = defineModel<number>('opacity', { required: true })
 const showWind = defineModel<boolean>('showWind', { required: true })
 const showServiceBoundary = defineModel<boolean>('showServiceBoundary', { required: true })
-const emit = defineEmits<{ toggle: [AnalysisLayer, boolean]; move: [number, -1 | 1]; category: [PoiCategory] }>()
+const emit = defineEmits<{ toggle: [AnalysisLayer, boolean | null]; move: [number, -1 | 1]; category: [PoiCategory] }>()
 const ndviLegendOpen = ref(true)
 </script>
 
 <template>
-    <MapLayerList :order="order" :checked="checked" :partial-objects="categories.partial"
+    <MapLayerList :order="order" :checked="checked" :manual="manual" :partial-objects="categories.partial"
         :satellite-label="satellite.label" :radius="radius"
         :comparing="comparing" v-model:comparison-layer="comparisonLayer" @toggle="(key, value) => emit('toggle', key, value)" @move="(index, direction) => emit('move', index, direction)">
         <template #categories>
@@ -62,9 +63,9 @@ const ndviLegendOpen = ref(true)
         </h3>
         <PlaceNdviLegend v-show="ndviLegendOpen" id="pa-ndvi-legend-body" :legend="satellite.legend" />
     </section>
-    <div v-if="air.active && ((checked.stations && air.mapped) || air.arrow || air.line || (checked.radius && air.area))" class="pa-legend">
+    <div v-if="(!comparing && checked.stations && air.mapped) || (air.active && (air.arrow || air.line || (checked.radius && air.area)))" class="pa-legend">
         <strong class="pa-legend__title">Условные обозначения</strong>
-        <div v-if="checked.stations && air.mapped" class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> Станция мониторинга</div>
+        <div v-if="checked.stations && air.mapped" class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> <span>Станция мониторинга. Число — концентрация мелких частиц PM₂.₅ в мкг/м³ (микрограммах на кубометр). Общий час указан во вкладке «Воздух».</span></div>
         <div v-if="air.arrow" class="pa-legend__row"><Wind class="pa-legend__icon" :size="14" aria-hidden="true" /> Стрелка показывает, куда дует ветер</div>
         <div v-if="air.line" class="pa-legend__row"><span class="pa-wind-line-key" aria-hidden="true" /> Выбранное место и станция</div>
         <div v-if="checked.radius && air.area" class="pa-legend__row"><CircleDashed class="pa-legend__icon" :size="14" aria-hidden="true" /> Радиус анализа ({{ radius }} м)</div>

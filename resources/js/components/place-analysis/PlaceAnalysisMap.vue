@@ -388,10 +388,9 @@ onBeforeUnmount(() => {
                 <span>{{ imagery.attribution }}</span>
             </div>
         </Teleport>
-        <div v-if="$slots.selection || $slots['air-hour'] || rasterError || terrainError || basemapError" class="pa-map-notices"
-            :class="{ 'has-air-hour': $slots['air-hour'], 'has-map-alert': $slots.selection || rasterError || terrainError || basemapError }">
+        <div v-if="$slots.selection || $slots['station-action'] || rasterError || terrainError || basemapError" class="pa-map-notices">
             <slot name="selection" />
-            <slot name="air-hour" />
+            <slot name="station-action" />
             <MapAlert v-if="basemapError" action="Повторить" @action="selectBasemap(true)">
                 Спутниковая подложка недоступна. Показана обычная карта.
             </MapAlert>

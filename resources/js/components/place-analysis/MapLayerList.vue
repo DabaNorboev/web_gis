@@ -8,17 +8,21 @@ import type { AnalysisBlockKey } from '@/types/placeAnalysis'
 const props = defineProps<{
     order: readonly AnalysisLayer[]
     checked: Record<AnalysisLayer, boolean>
+    manual: Partial<Record<AnalysisLayer, boolean>>
     partialObjects: boolean
     comparing: boolean
     satelliteLabel: string
     radius: number
 }>()
 const comparisonLayer = defineModel<AnalysisBlockKey | null>('comparisonLayer', { required: true })
-const emit = defineEmits<{ toggle: [AnalysisLayer, boolean]; move: [number, -1 | 1] }>()
+const emit = defineEmits<{ toggle: [AnalysisLayer, boolean | null]; move: [number, -1 | 1] }>()
 const mapCategoriesOpen = ref(true)
 const layerOrderOpen = ref(false)
 const comparisonLayerBlocks = { objects: 'poi', stations: 'air', satellite: 'satellite' } as const
 const layerIcons = { objects: MapPin, satellite: Satellite, stations: RadioTower, radius: CircleDashed }
+function modeAction(key: AnalysisLayer) {
+    return props.manual[key] === undefined ? 'Закрепить' : 'По вкладке'
+}
 const labels = computed(() => ({
     objects: 'Объекты рядом',
     stations: 'Станции воздуха',
@@ -42,6 +46,12 @@ const labels = computed(() => ({
             <component :is="layerIcons[key]" class="pa-layer-icon" :size="15" aria-hidden="true" />
             <span>{{ labels[key] }}</span>
         </label>
+        <button v-if="!comparing && key !== 'radius'" type="button" class="pa-layer-order-toggle"
+            :aria-label="`${modeAction(key)} — ${labels[key]}`"
+            :title="manual[key] === undefined ? 'Сохранить текущую видимость на всех вкладках' : 'Вернуть автоматическую видимость по вкладке'"
+            @click="emit('toggle', key, manual[key] === undefined ? checked[key] : null)">
+            {{ modeAction(key) }}
+        </button>
         <UiIconButton v-if="key === 'objects' && (!comparing || comparisonLayer === 'poi')" class="pa-map-categories-toggle"
             :icon="ChevronDown" :size="15"
             :aria-expanded="mapCategoriesOpen" aria-controls="pa-map-categories"

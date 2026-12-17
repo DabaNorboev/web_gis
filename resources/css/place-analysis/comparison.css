@@ -205,6 +205,8 @@ p.pa-comparison__measure { font-size: 13px; }
     .pa-comparison__show-map.pa-outline { min-height: 44px; }
     .pa-comparison__top { scroll-margin-block: 0; }
     .is-comparing .pa-panel__details:has(.pa-comparison__top.is-paired) { scroll-padding-top: min(165px, 42%); }
+    .pa-comparison-map { top: 62px; }
+    .pa-comparison-map > span { display: none; }
     .pa-comparison-map button { min-width: 44px; min-height: 44px; }
 }
 

@@ -68,6 +68,14 @@ async function openAnalysis(page, withStation = false) {
     return { mode, flat, relief, marker, analysisRequests }
 }
 
+async function openVegetationWithMarkers(page, withStation = false) {
+    await openMapLayers(page)
+    await page.getByRole('button', { name: 'Закрепить — Объекты рядом' }).press('Enter')
+    if (withStation) await page.getByRole('button', { name: 'Закрепить — Станции воздуха' }).press('Enter')
+    await openMapSettings(page)
+    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+}
+
 test('3D loads terrain on demand and fits the selected place while preserving analysis', async ({ page }) => {
     const requests = []
     await page.route(terrainTiles, route => {
@@ -75,7 +83,7 @@ test('3D loads terrain on demand and fits the selected place while preserving an
         return route.fulfill(terrainReply)
     })
     const { mode, flat, relief, marker, analysisRequests } = await openAnalysis(page)
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+    await openVegetationWithMarkers(page)
     const date = page.getByLabel('Дата снимка', { exact: true })
     await date.selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
@@ -149,7 +157,7 @@ test('satellite basemap refreshes attribution and preserves terrain and analysis
     await page.route('**/api/v1/basemap/imagery/*/*/*', route => route.fulfill({ contentType: 'image/png', body: imageryPng }))
     await page.route(terrainTiles, route => route.fulfill(terrainReply))
     const { relief, marker, analysisRequests } = await openAnalysis(page)
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+    await openVegetationWithMarkers(page)
     const date = page.getByLabel('Дата снимка', { exact: true })
     await date.selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
@@ -287,7 +295,7 @@ for (const [mode, failure] of [['2D', '503'], ['3D', '503'], ['2D', 'stall']]) {
         const { relief, marker, analysisRequests } = await openAnalysis(page, true)
         const station = page.locator('.pa-map-station[data-station-id="1001"]')
         await expect(station).toBeAttached()
-        await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+        await openVegetationWithMarkers(page, true)
         const date = page.getByLabel('Дата снимка', { exact: true })
         await date.selectOption('2024-05-07')
         await expect(page.locator('[data-satellite-coverage]')).toBeVisible()

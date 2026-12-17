@@ -1,5 +1,20 @@
-import { computed, ref, useTemplateRef } from 'vue'
-import type { AnalysisLayer } from '@/place-analysis'
+import { computed, reactive, ref, useTemplateRef, type Ref } from 'vue'
+import type { AnalysisLayer, AnalysisTab } from '@/place-analysis'
+
+export function useTabLayers(tab: Ref<AnalysisTab>) {
+    const manual = reactive<Partial<Record<AnalysisLayer, boolean>>>({})
+    function layer(key: Exclude<AnalysisLayer, 'radius'>, owner: AnalysisTab) {
+        return computed({
+            get: () => manual[key] ?? (tab.value === owner || tab.value === 'overview' && key !== 'satellite'),
+            set: (visible: boolean) => { manual[key] = visible },
+        })
+    }
+
+    return {
+        manual, showObjects: layer('objects', 'objects'), showStations: layer('stations', 'air'),
+        showSatellite: layer('satellite', 'satellite'),
+    }
+}
 
 export function useMapControls(availability: () => Record<AnalysisLayer, boolean>) {
     const showRadius = ref(true)

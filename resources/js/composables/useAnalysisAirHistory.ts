@@ -1,10 +1,12 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { fetchAirDailyHistory, fetchAirSnapshotHour, fetchAirStationHistory } from '@/api/placeAnalysis'
 import type { AirData, AnalysisPoint } from '@/types/placeAnalysis'
-import { useAirSnapshotRequest } from '@/composables/useAirSnapshotRequest'
+import { useAirSnapshotRequest, type AirSnapshotState } from '@/composables/useAirSnapshotRequest'
 import { airStationMarkers, nearestAirStation } from '@/utils/airObservation'
 
-export function useAnalysisAirHistory(airData: Ref<AirData | null>) {
+export function useAnalysisAirHistory(
+    airData: Ref<AirData | null>, summaryLoading: () => boolean, refreshSummary: () => void,
+) {
     const selectedStationId = ref<string | null>(null)
     const stationContext = shallowRef<AnalysisPoint | null>(null)
     const nearestMappedStation = computed(() => nearestAirStation(airData.value?.stations))
@@ -46,16 +48,42 @@ export function useAnalysisAirHistory(airData: Ref<AirData | null>) {
         (snapshot_version, station_id, signal) => fetchAirDailyHistory({ snapshot_version, station_id }, signal),
     )
 
+    // A version change restarts all active GETs. Keep one retry budget until they settle.
+    let recovering = false
+    watch([historyState, dailyAirState, hourState], states => {
+        if (states.some(state => state.phase === 'snapshot-changed')) {
+            if (recovering) return
+            recovering = true
+            if (!summaryLoading()) refreshSummary()
+        } else if (states.every(state => state.phase !== 'loading')) {
+            recovering = false
+        }
+    }, { flush: 'post' })
+
     watch(airData, data => {
-        if (data && !explicitHour.value) pickedHour.value = null
-        if (data && !historyStation.value) {
-            selectedStationId.value = null
-            stationContext.value = null
+        if (!data) {
+            recovering = false
+            return
+        }
+        if (!explicitHour.value) pickedHour.value = null
+        const station = historyStation.value
+        if (!station) selectedStationId.value = null
+        const point = stationContext.value
+        if (station?.crs !== 'EPSG:4326') stationContext.value = null
+        else if (point && (point.lon !== station.lon || point.lat !== station.lat)) {
+            stationContext.value = { lon: station.lon, lat: station.lat }
         }
     }, { flush: 'sync' })
 
+    function displayState<T>(state: Ref<AirSnapshotState<T>>) {
+        return computed<AirSnapshotState<T>>(() => state.value.phase === 'snapshot-changed' && summaryLoading()
+            ? { phase: 'loading' } : state.value)
+    }
+
     return {
-        selectedStationId, stationContext, nearestMappedStation, mapStations, historyStation, historyState, loadHistory,
-        pickedHour, explicitHour, defaultHour, selectedHour, hourState, loadHour, hourRows, airRange, dailyAirState, loadDailyAir,
+        selectedStationId, stationContext, nearestMappedStation, mapStations, historyStation,
+        pickedHour, explicitHour, defaultHour, selectedHour, hourRows, airRange,
+        historyState: displayState(historyState), hourState: displayState(hourState), dailyAirState: displayState(dailyAirState),
+        loadHistory, loadHour, loadDailyAir,
     }
 }

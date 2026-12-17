@@ -23,9 +23,8 @@ import { usePrimarySelection } from '@/composables/usePrimarySelection'
 import PlaceNdviLegend from '@/components/place-analysis/PlaceNdviLegend.vue'
 import { useAnalysisAirHistory } from '@/composables/useAnalysisAirHistory'
 import { useWindOverlay } from '@/composables/useWindOverlay'
-import { useMapControls } from '@/composables/useMapControls'
+import { useMapControls, useTabLayers } from '@/composables/useMapControls'
 import { useAnalysisPois } from '@/composables/useAnalysisPois'
-import MapAirHour from '@/components/place-analysis/MapAirHour.vue'
 import { useAirChartDock } from '@/composables/useAirChartDock'
 import { useAirDockHeight } from '@/composables/useAirDockHeight'
 import { useAnalysisPreferences } from '@/composables/useAnalysisPreferences'
@@ -165,6 +164,7 @@ function showAnalysis() {
     void nextTick(() => mapRef.value?.fitContext())
 }
 const activeTab = ref<AnalysisTab>('overview')
+const { manual, showObjects, showStations, showSatellite } = useTabLayers(activeTab)
 const geometry = useComparisonGeometry({
     map: analysis.map, point: place, radius: appliedRadius, layers: satelliteLayers,
     displayedGeometry, stale: computed(() => geometryStale.value || replacingSelection.value),
@@ -175,8 +175,8 @@ const {
 } = geometry
 const {
     satelliteOverlay: normalSatelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,
-    ndviLegendVisible, showSatellite, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
-} = useSatelliteDisplay(requests.mapData, geometry, comparison, comparisonView, activeTab, replacingSelection, vegetationEnabled)
+    ndviLegendVisible, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
+} = useSatelliteDisplay(requests.mapData, geometry, comparison, comparisonView, activeTab, replacingSelection, vegetationEnabled, showSatellite)
 const {
     earlier: swipeEarlier, later: swipeLater, pair: swipePair, available: swipeAvailable,
     overlay: dateSwipe, enabled: swipeEnabled, position: swipePosition, setDate: setSwipeDate, reset: resetDateSwipe,
@@ -197,12 +197,12 @@ const satelliteOverlay = computed(() => dateSwipe.value
         layers: null, mode: 'ndvi' as const, visible: true, opacity: normalSatelliteOverlay.value.opacity || 0.7 }
     : normalSatelliteOverlay.value)
 const draftAnalysisRadius = computed(() => pickingSecond.value && !comparingFirstSelection.value ? secondInput.value?.radius_m ?? appliedRadius.value : nextRadius.value)
-const pois = useAnalysisPois(realPoi, activeTab, comparing)
+const pois = useAnalysisPois(realPoi, activeTab, comparing, showObjects)
 const {
     activeCategory, availablePoiCategories, failedPoiCategories, shownPoiCategories, selectedPoiId, highlightedPoi,
     listedPois, hiddenMapCategories, mapPois, selectCategory, togglePoiCategory, highlightPoi,
 } = pois
-const history = useAnalysisAirHistory(airData)
+const history = useAnalysisAirHistory(airData, () => analysis.blocks.air.phase === 'loading', () => loadBlock('air'))
 const {
     selectedStationId, stationContext, nearestMappedStation, mapStations, historyStation, historyState, loadHistory,
     pickedHour, explicitHour, defaultHour, selectedHour, hourState, loadHour, hourRows, airRange, dailyAirState, loadDailyAir,
@@ -212,10 +212,6 @@ const {
     objectOverlay, availableMapCategories, allMapCategoriesVisible, someMapCategoriesVisible,
     toggleMapCategory, setMapCategories, focusComparisonCategory,
 } = useObjectOverlay(pois, markers, comparisonView, activeTab, comparing)
-function clearPickedHour(focusMap = false) {
-    pickedHour.value = null
-    if (focusMap) mapRef.value?.focusMap()
-}
 const { desktopChartDocked, chartTarget, toggleChartDock } = useAirChartDock(mobile, () => {
     sidebarCollapsed.value = false
     selectTab('air')
@@ -226,7 +222,6 @@ const airDock = useAirDockHeight(mapWorkspace)
 const { height: airDockHeight, min: airDockMin, max: airDockMax, dragging: airDockDragging } = airDock
 const sidebar = useSidebarWidth(workspace, 'analysis')
 const { enabled: sidebarResizable, width: sidebarWidth, bounds: sidebarBounds, style: sidebarStyle, dragging: sidebarDragging } = sidebar
-const showStations = ref(true)
 const showWind = ref(false)
 const windEnabled = computed(() => comparing.value
     ? !!secondPlace.value && comparisonAirOpen.value : showWind.value && activeTab.value === 'air')
@@ -246,10 +241,6 @@ function focusWindSummary() {
     if (mobile.value) sheetPosition.value = 'full'
     void nextTick(() => document.getElementById('pa-wind-summary')?.focus())
 }
-const showAirHour = computed(() => showStations.value
-    && !drafting.value && !geocodingPreview.value
-    && !!mapRef.value?.visibleStationIds.length
-    && (selectedHour.value !== null || airData.value?.last_numeric_observed_at_raw === null))
 const stationToShow = computed(() => {
     const view = mapRef.value
     if (!showStations.value || !view?.mapReady || drafting.value || geocodingPreview.value) return null
@@ -343,7 +334,12 @@ const checkedLayers = computed<Record<AnalysisLayer, boolean>>(() => ({
     satellite: showSatellite.value || !!dateSwipe.value,
     radius: showRadius.value,
 }))
-function changeMapLayer(key: AnalysisLayer, visible: boolean) {
+function changeMapLayer(key: AnalysisLayer, visible: boolean | null) {
+    if (visible === null) {
+        if (key === 'objects') setMapCategories(true)
+        delete manual[key]
+        return
+    }
     if (key === 'objects') setMapCategories(visible)
     else if (key === 'stations') showStations.value = visible
     else if (key === 'radius') showRadius.value = visible
@@ -365,8 +361,6 @@ watch(place, (current, previous) => {
 function selectTab(tab: AnalysisTab) {
     if (!hasSelection.value) return
     if (comparing.value) closeComparison(false)
-    // Tabs change the analytical content only; layer choices belong to the user
-    // and survive tab switches until the page is reloaded.
     activeTab.value = tab
 }
 
@@ -584,8 +578,8 @@ onMounted(() => {
                                     <AirStationList :stations="stations" :nearest-station="nearestStation"
                                         :expanded="expanded" @update:expanded="setExpanded"
                                         :selected-station="selectedStationId" :air-hour-rows="hourRows" :air-hour="selectedHour"
-                                        :offscreen-air-hour="showAirHour ? null : explicitHour" :default-air-hour="defaultHour"
-                                        @station="selectStation" @clear-air-hour="clearPickedHour()" />
+                                        :explicit-hour="explicitHour" :default-air-hour="defaultHour" :hour-phase="hourState.phase"
+                                        @station="selectStation" @clear-air-hour="pickedHour = null" @retry-hour="loadHour" />
                                     <div ref="inlineAirHistory"></div>
                                 </template>
                                 <template #satellite-controls="{ catalog, failed, disabled }">
@@ -663,7 +657,7 @@ onMounted(() => {
                     @retry-satellite="showingSecond ? comparison.retry('satellite') : loadBlock('satellite')"
                 >
                     <template #layers>
-                        <MapLayersPanel :order="availableLayerOrder" :checked="checkedLayers"
+                        <MapLayersPanel :order="availableLayerOrder" :checked="checkedLayers" :manual="manual"
                             :comparing="comparing" :radius="mapFrame.radius"
                             :categories="{ available: availableMapCategories, hidden: hiddenMapCategories, partial: someMapCategoriesVisible && !allMapCategoriesVisible }"
                             :satellite="{ label: satelliteLabel, needsRadius: satelliteNeedsRadius, hasRasters: !!comparisonRasters.length,
@@ -685,13 +679,8 @@ onMounted(() => {
                         <MapAlert v-else-if="selectionIssue === 'timeout'">Сервер не ответил вовремя. Выберите это место ещё раз.</MapAlert>
                         <MapAlert v-else-if="selectionIssue">Не удалось проверить границу Красноярска. Выберите это место ещё раз.</MapAlert>
                     </template>
-                    <template v-if="!comparing && (showAirHour || stationToShow)" #air-hour>
-                        <MapAirHour v-if="showAirHour" :compact="activeTab !== 'air'" :explicit-hour="explicitHour"
-                            :selected-hour="selectedHour" :default-hour="defaultHour" :phase="hourState.phase"
-                            @clear="clearPickedHour(true)" @retry="loadHour" />
-                        <div v-if="stationToShow" class="pa-air-map-hour">
-                            <button class="pa-outline" type="button" @click="showStationOnMap">{{ stationToShow.label }}</button>
-                        </div>
+                    <template v-if="!comparing && stationToShow" #station-action>
+                        <button v-if="stationToShow" class="pa-outline" type="button" @click="showStationOnMap">{{ stationToShow.label }}</button>
                     </template>
                 </PlaceAnalysisMap>
 

@@ -289,7 +289,7 @@ function reloadAirSummary() {
             <TriangleAlert :size="16" aria-hidden="true" />
             <div role="status">
                 <strong class="pa-air-block-status">{{ blocks.air.phase === 'unavailable' ? summary('air') : status('air') }}</strong>
-                <p v-if="air?.status === 'READY'">Показаны ранее загруженные станции.</p>
+                <p v-if="air?.status === 'READY'">Показаны данные предыдущей загрузки. Они могли устареть.</p>
             </div>
             <button id="pa-load-air" class="pa-outline" type="button" :disabled="!canLoad" @click="reloadAirSummary">{{ retryLabels.air }}</button>
         </div>

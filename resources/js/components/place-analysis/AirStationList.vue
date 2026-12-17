@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 import { RadioTower, ChevronRight } from '@lucide/vue'
+import type { AirSnapshotState } from '@/composables/useAirSnapshotRequest'
 import type { AnalysisStation, AirObservation } from '@/types/placeAnalysis'
 import { airHourLabel, airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
 
@@ -10,11 +11,19 @@ const props = defineProps<{
     selectedStation: string | null
     airHourRows: ReadonlyMap<string, AirObservation> | null
     airHour: string | null
-    offscreenAirHour: string | null
+    explicitHour: string | null
     defaultAirHour: string | null
+    hourPhase: AirSnapshotState<unknown>['phase']
 }>()
 const allStationsOpen = defineModel<boolean>('expanded', { required: true })
-const emit = defineEmits<{ station: [string]; 'clear-air-hour': [] }>()
+const emit = defineEmits<{ station: [string]; 'clear-air-hour': []; 'retry-hour': [] }>()
+const hourSummary = useTemplateRef<HTMLElement>('hourSummary')
+
+function changeHour(action: 'clear-air-hour' | 'retry-hour') {
+    hourSummary.value?.focus({ preventScroll: true })
+    if (action === 'clear-air-hour') emit('clear-air-hour')
+    else emit('retry-hour')
+}
 const listedStations = computed(() => allStationsOpen.value ? props.stations
     : props.stations.filter((station, index) => index < 3 || station.id === props.selectedStation))
 const hiddenStations = computed(() => props.stations.length - listedStations.value.length)
@@ -25,12 +34,27 @@ function stationHour(id: string) {
 </script>
 
 <template>
-    <section class="pa-air-hour-panel" :aria-label="offscreenAirHour ? 'Выбранный час PM2,5' : 'Показания станций'">
-        <p><strong>PM₂,₅</strong><template v-if="airHour"> · <time :datetime="airHour.replace(' ', 'T')">{{ airHourLabel(airHour) }}</time> · время источника</template>
-            <template v-else> · нет общего часа с измерениями</template></p>
-        <button v-if="offscreenAirHour" class="pa-outline" type="button" @click="emit('clear-air-hour')">
-            {{ defaultAirHour ? 'Вернуться к последнему часу' : 'Снять выбор часа' }}
-        </button>
+    <section ref="hourSummary" tabindex="-1" class="pa-air-hour-panel"
+        :aria-label="explicitHour ? 'Выбранный час PM2,5' : 'Показания станций'">
+        <p><strong>Общий час карты</strong><template v-if="airHour">
+            · <time :datetime="airHour.replace(' ', 'T')">{{ airHourLabel(airHour) }}</time> · время источника
+            <template v-if="explicitHour && explicitHour !== defaultAirHour"> · архивный час</template>
+        </template></p>
+        <p>PM₂.₅ — концентрация мелких частиц в микрограммах на кубометр (мкг/м³).</p>
+        <p v-if="airHour">Актуальность измерений неизвестна.</p>
+        <div role="status">
+            <span v-if="!airHour">В выпуске нет числовых наблюдений.</span>
+            <span v-else-if="hourPhase === 'loading'">Загрузка значений за час…</span>
+            <span v-else-if="hourPhase === 'snapshot-changed'">Выпуск изменился. Нажмите «Обновить» у списка станций.</span>
+            <span v-else-if="hourPhase === 'error'">Не удалось загрузить значения за час.</span>
+        </div>
+        <div v-if="explicitHour || hourPhase === 'error'" class="pa-air-hour-panel__actions">
+            <button v-if="explicitHour" class="pa-outline" type="button" @click="changeHour('clear-air-hour')">
+                {{ defaultAirHour ? 'Вернуться к последнему часу' : 'Снять выбор часа' }}
+            </button>
+            <button v-if="airHour && hourPhase === 'error'" class="pa-outline" type="button"
+                @click="changeHour('retry-hour')">Повторить</button>
+        </div>
     </section>
     <p v-if="!selectedStation" class="pa-air-list-hint">Выберите станцию, чтобы открыть историю.</p>
     <ul id="pa-air-station-list" class="pa-stations" aria-label="Станции мониторинга воздуха">

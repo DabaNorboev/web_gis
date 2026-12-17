@@ -222,7 +222,6 @@
     border-radius: 999px;
     background: var(--pa-surface);
     color: var(--pa-accent);
-    font-size: 11px;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
     pointer-events: auto;
@@ -231,23 +230,7 @@
 .pa-map-station__hour[hidden] { display: none; }
 .pa-map-station:focus-visible { outline: 3px solid var(--pa-focus); outline-offset: 2px; }
 .pa-station__hour { flex: none; max-width: 45%; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
-.pa-map-station__hour { white-space: nowrap; }
-.pa-air-map-hour {
-    display: grid;
-    gap: 2px;
-    width: max-content;
-    max-width: min(255px, calc(100% - 84px));
-    margin-left: 44px;
-    padding: 7px 10px;
-    border: 1px solid var(--pa-border);
-    border-radius: 9px;
-    background: light-dark(#fffffff5, #17231ef5);
-    color: var(--pa-ink);
-    font-size: 12px;
-    box-shadow: 0 3px 10px #1f382b26;
-}
-.pa-air-map-hour__heading { display: flex; align-items: start; justify-content: space-between; gap: 6px; }
-.pa-air-map-hour__heading time { display: block; font-variant-numeric: tabular-nums; }
+.pa-map-station__hour { font-size: 15px; white-space: nowrap; }
 .pa-map-station.is-selected {
     background: var(--pa-accent);
     color: var(--pa-on-accent);

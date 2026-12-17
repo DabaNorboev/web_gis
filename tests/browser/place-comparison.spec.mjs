@@ -1070,3 +1070,78 @@ test('editing a place name survives a late result and Escape discards only the d
         await expect(name).toHaveValue('Дом')
     } finally { pending.resolve() }
 })
+
+test.describe('mobile map controls', () => {
+    test.use({ isMobile: true, hasTouch: true })
+
+    for (const width of [320, 360, 390, 768]) {
+        for (const colorScheme of ['light', 'dark']) {
+            test(`tap targets at ${width}px in ${colorScheme}`, async ({ page }, info) => {
+                test.skip(info.project.name !== 'phone-390', 'Viewport set by this scenario')
+                await page.setViewportSize({ width, height: width <= 360 ? 500 : 844 })
+                await page.emulateMedia({ colorScheme })
+                await setup(page)
+                await chooseA(page)
+                await expect(page.locator('html')).toHaveAttribute('data-site-theme', colorScheme)
+                const osm = page.locator('.maplibregl-ctrl-attrib a[href*="openstreetmap.org/copyright"]').first()
+                // Observe a real, trusted tap without navigating to an external site.
+                await osm.evaluate(link => link.addEventListener('click', event => {
+                    event.preventDefault()
+                    if (event.isTrusted) link.dataset.tapped = String(Number(link.dataset.tapped ?? 0) + 1)
+                }))
+                let taps = 0
+                const sheet = page.locator('#pa-panel')
+                const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
+                const menu = page.getByRole('complementary', { name: 'Слои карты', exact: true })
+                const zoom = page.getByRole('group', { name: 'Масштаб карты' })
+                const currentZoom = () => page.evaluate(() => window.__smokeMapIn('.pa-map').getZoom())
+
+                for (const comparing of [false, true]) {
+                    if (comparing) {
+                        await showAnalysisSheet(page)
+                        await page.getByRole('button', { name: 'Сравнить с другим местом' }).tap()
+                        await chooseBPoint(page, 92.92)
+                        await page.getByRole('button', { name: 'Использовать точку для Б', exact: true }).tap()
+                        await expect(mapSide(page, 'Б')).toBeVisible()
+                    }
+                    for (const position of ['collapsed', 'half', 'full']) {
+                        await showAnalysisSheet(page, position)
+                        await expect(sheet).toHaveAttribute('data-position', position)
+                        await osm.tap()
+                        await expect(osm).toHaveAttribute('data-tapped', String(++taps))
+                        const initial = await currentZoom()
+                        await zoom.getByRole('button', { name: 'Приблизить карту' }).tap()
+                        await expect.poll(currentZoom).toBeCloseTo(initial + 1, 1)
+                        await zoom.getByRole('button', { name: 'Отдалить карту' }).tap()
+                        await expect.poll(currentZoom).toBeCloseTo(initial, 1)
+
+                        await layers.tap()
+                        await expect(menu).toBeVisible()
+                        if (comparing) {
+                            await menu.getByRole('radio', { name: 'Только зоны анализа' }).tap()
+                            await expect(menu.getByRole('radio', { name: 'Только зоны анализа' })).toBeChecked()
+                        } else {
+                            const objects = menu.locator('[data-layer-key="objects"]')
+                            await objects.getByRole('button', { name: /^Закрепить/ }).tap()
+                            await objects.getByRole('button', { name: /^По вкладке/ }).tap()
+                            await expect(objects.getByRole('button', { name: /^Закрепить/ })).toBeVisible()
+                            const categories = objects.getByRole('button', { name: 'Категории объектов на карте' })
+                            if (await categories.getAttribute('aria-expanded') === 'false') await categories.tap()
+                            const order = menu.getByRole('button', { name: 'Порядок слоёв' })
+                            if (await order.getAttribute('aria-pressed') === 'false') await order.tap()
+                            const buildings = menu.getByRole('checkbox', { name: 'Категории и статистика зданий' })
+                            await buildings.locator('..').scrollIntoViewIfNeeded()
+                            expect(await menu.evaluate(element => element.clientHeight)).toBeGreaterThan(180)
+                            await expect(buildings).toBeInViewport()
+                        }
+                        await expect(menu).toBeInViewport({ ratio: 1 })
+                        await expect(sheet).toHaveAttribute('data-position', position)
+                        await menu.locator('input').first().press('Escape')
+                        await expect(menu).toBeHidden()
+                        await expect(layers).toBeFocused()
+                    }
+                }
+            })
+        }
+    }
+})

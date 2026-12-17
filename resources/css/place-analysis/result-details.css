@@ -36,9 +36,9 @@
 .pa-air-nearest strong { color: var(--pa-ink); }
 .pa-air-nearest__reading strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 .pa-station__hour.is-missing { color: var(--pa-muted); font-weight: 400; }
-.pa-air-map-hour > button { margin: 0; }
-.pa-air-hour-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 6px; color: var(--pa-muted); font-size: 13px; }
-.pa-air-hour-panel > :is(p, button) { margin: 0; }
+.pa-air-hour-panel { display: grid; gap: 4px; margin: 0 0 8px; color: var(--pa-muted); font-size: 13px; }
+.pa-air-hour-panel p, .pa-air-hour-panel button { margin: 0; }
+.pa-air-hour-panel__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .pa-air-hour-panel strong { color: var(--pa-ink); }
 .pa-air-list-hint { margin: 0 0 8px; color: var(--pa-muted); font-size: 12px; }
 .pa-sources { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--pa-border); color: var(--pa-muted); font-size: 12px; }

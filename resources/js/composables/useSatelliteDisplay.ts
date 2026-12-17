@@ -12,13 +12,12 @@ export function useSatelliteDisplay(
     geometry: Pick<ReturnType<typeof useComparisonGeometry>, 'secondSatelliteLayers' | 'comparisonRasters' | 'availableComparisonRasters'>,
     comparison: Pick<ReturnType<typeof usePlaceComparison>, 'open' | 'satellite'>,
     view: Pick<ReturnType<typeof usePlaceComparisonView>, 'showingSecond' | 'comparisonNdviLayer'>,
-    activeTab: Ref<AnalysisTab>, replacingSelection: Ref<boolean>, vegetationEnabled: Ref<boolean>,
+    activeTab: Ref<AnalysisTab>, replacingSelection: Ref<boolean>, vegetationEnabled: Ref<boolean>, showSatellite: Ref<boolean>,
 ) {
     const { satelliteData, satelliteLayers, satelliteLegend } = data
     const { secondSatelliteLayers, comparisonRasters, availableComparisonRasters } = geometry
     const { open: comparing, satellite: secondSatellite } = comparison
     const { showingSecond, comparisonNdviLayer } = view
-    const showSatellite = ref(false)
     const satelliteMode = ref<SatelliteMode>('ndvi')
     const satelliteOpacityOverride = ref<number | null>(null)
     const satelliteOpacity = computed({
@@ -50,7 +49,6 @@ export function useSatelliteDisplay(
         : previewAvailable.value))
 
     function resetSatelliteDisplay() {
-        showSatellite.value = false
         satelliteScope.value = 'circle'
     }
 
@@ -66,6 +64,6 @@ export function useSatelliteDisplay(
 
     return {
         satelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,
-        ndviLegendVisible, showSatellite, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
+        ndviLegendVisible, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
     }
 }

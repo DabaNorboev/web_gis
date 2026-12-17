@@ -9,7 +9,7 @@ export function mapPoiItem(poi: AnalysisPoi) {
     }
 }
 
-export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['poi']>, activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>) {
+export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['poi']>, activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>, showObjects: Ref<boolean>) {
     const activeCategory = ref<PoiCategory | 'all'>('all')
     const poiCategoryStorageKey = 'placelens:poi-categories:v1'
     const enabledPoiCategories = ref<PoiCategory[]>([...defaultPoiCategories])
@@ -42,7 +42,14 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
     const poiNumbers = computed(() => new Map(activeTab.value === 'objects'
         ? listedPois.value.map((poi, index) => [poi.id, index + 1]) : []))
 
-    const hiddenMapCategories = ref<PoiCategory[]>([])
+    const hiddenCategories = ref<PoiCategory[]>([])
+    const hiddenMapCategories = computed({
+        get: () => comparing.value || showObjects.value ? hiddenCategories.value : [...categoryOrder],
+        set: (hidden: PoiCategory[]) => {
+            if (!comparing.value) showObjects.value = hidden.length < categoryOrder.length
+            hiddenCategories.value = hidden
+        },
+    })
     const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(mapPoiItem) : [])
     const eligibleMapPois = computed(() => comparing.value
         ? realMapPois.value

@@ -50,21 +50,91 @@ test('closing a comparison clears transient map selection and keeps the labels a
     assert.equal(view.openComparisonBlocks.value.has('satellite'), true)
 })
 
-test('changing the air snapshot invalidates an obsolete hour and missing station before old replies arrive', async () => {
-    const scope = vue.effectScope()
+function airRequests(scope, data, refresh, loading = () => false) {
+    const errors = loadModule(file('api/errors.ts'))
     const calls = []
-    const pending = (input, signal) => new Promise(resolve => calls.push({ input, signal, resolve }))
+    const pending = (input, signal) => new Promise((resolve, reject) => calls.push({ input, signal, resolve, reject }))
     const requests = loadModule(file('composables/useAirSnapshotRequest.ts'), {
         vue: { ...vue, onBeforeUnmount: vue.onScopeDispose },
-        '@/api/errors': loadModule(file('api/errors.ts')),
+        '@/api/errors': errors,
     })
     const { useAnalysisAirHistory } = loadModule(file('composables/useAnalysisAirHistory.ts'), {
         '@/utils/airObservation': airObservation,
         '@/composables/useAirSnapshotRequest': requests,
         '@/api/placeAnalysis': { fetchAirStationHistory: pending, fetchAirSnapshotHour: pending, fetchAirDailyHistory: pending },
     })
+    const history = scope.run(() => useAnalysisAirHistory(data, loading, refresh))
+    return { history, calls, conflict: call => call.reject(new errors.ApiRequestError('http', 409, 'AIR_SNAPSHOT_CHANGED')) }
+}
+
+test('simultaneous air conflicts refresh once and a second conflict waits for manual recovery', async () => {
+    const scope = vue.effectScope()
     const data = vue.shallowRef(null)
-    const history = scope.run(() => useAnalysisAirHistory(data))
+    let refreshes = 0
+    const { history, calls, conflict } = airRequests(scope, data, () => { refreshes++ })
+    const settle = () => new Promise(resolve => setImmediate(resolve))
+    try {
+        data.value = { snapshot_version: 'old', stations: [{ id: '1' }, { id: '2' }], last_numeric_observed_at_raw: '12' }
+        history.selectedStationId.value = '1'
+        history.airRange.value = 'daily'
+        await vue.nextTick()
+        assert.equal(calls.length, 3)
+        calls.forEach(conflict)
+        await settle()
+        assert.equal(refreshes, 1)
+        history.selectedStationId.value = '2'
+        data.value = { ...data.value, snapshot_version: 'new' }
+        await vue.nextTick()
+        assert.equal(calls.length, 6)
+        for (const call of calls.slice(3)) {
+            assert.equal(call.input.snapshot_version, 'new')
+            if (call.input.station_id) assert.equal(call.input.station_id, '2')
+            conflict(call)
+        }
+        await settle()
+        assert.equal(refreshes, 1)
+        assert.equal(history.historyState.value.phase, 'snapshot-changed')
+        assert.equal(history.airRange.value, 'daily')
+        data.value = { ...data.value, snapshot_version: 'manual' }
+        await vue.nextTick()
+        for (const call of calls.slice(6)) call.resolve({ ...call.input, rows: [] })
+        await settle()
+        assert.equal(history.historyState.value.phase, 'ready')
+        history.selectedStationId.value = '1'
+        await vue.nextTick()
+        conflict(calls.at(-1))
+        await settle()
+        assert.equal(refreshes, 2)
+    } finally { scope.stop() }
+})
+
+test('a conflict joins an ongoing summary refresh and drops obsolete station coordinates', async () => {
+    const scope = vue.effectScope()
+    const data = vue.shallowRef(null)
+    const loading = vue.ref(true)
+    const { history, calls, conflict } = airRequests(scope, data, () => assert.fail('duplicate refresh'), () => loading.value)
+    try {
+        const point = { lon: .12, lat: .23 }
+        data.value = { snapshot_version: 'old', stations: [{ id: '1', crs: 'EPSG:4326', ...point }] }
+        history.selectedStationId.value = '1'
+        history.stationContext.value = point
+        await vue.nextTick()
+        conflict(calls[0])
+        await new Promise(resolve => setImmediate(resolve))
+        assert.equal(history.historyState.value.phase, 'loading')
+        data.value = { snapshot_version: 'new', stations: [{ id: '1', crs: null }] }
+        loading.value = false
+        await vue.nextTick()
+        assert.equal(history.stationContext.value, null)
+        assert.equal(history.selectedStationId.value, '1')
+        assert.equal(calls[1].input.snapshot_version, 'new')
+    } finally { scope.stop() }
+})
+
+test('changing the air snapshot invalidates an obsolete hour and missing station before old replies arrive', async () => {
+    const scope = vue.effectScope()
+    const data = vue.shallowRef(null)
+    const { history, calls } = airRequests(scope, data, () => assert.fail('obsolete conflict'))
     const snapshot = (version, station, day) => ({
         snapshot_version: version, stations: [{ id: station }],
         window_raw: { begin_inclusive: day + ' 00:00:00', end_exclusive: day + ' 12:00:00' },

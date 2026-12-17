@@ -289,7 +289,7 @@ test('comparison uses NDVI without replacing the single snapshot and draft limit
         satelliteLayers: layers, satelliteData: vue.ref(null), satelliteLegend: vue.ref(null),
     }, {
         secondSatelliteLayers: vue.ref(null), comparisonRasters: vue.ref([]), availableComparisonRasters: vue.ref([]),
-    }, comparison, view, vue.ref('satellite'), replacing, vue.ref(true))
+    }, comparison, view, vue.ref('satellite'), replacing, vue.ref(true), vue.ref(false))
     assert.equal(display.previewAvailable.value, false)
     display.satelliteMode.value = 'snapshot'
     assert.equal(display.previewAvailable.value, true)
@@ -310,5 +310,7 @@ test('comparison uses NDVI without replacing the single snapshot and draft limit
     replacing.value = true
     assert.equal(overlay.value.scope, 'circle')
     display.resetSatelliteDisplay()
-    assert.equal(overlay.value.visible, false)
+    replacing.value = false
+    assert.equal(overlay.value.scope, 'circle')
+    assert.equal(overlay.value.visible, true)
 })
