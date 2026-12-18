@@ -139,3 +139,15 @@ test('retry after the resolved address moves reloads every block of B', async ()
         assert.ok(Object.values(b.state.blocks).every(block => block.phase === 'ready'))
     } finally { dispose() }
 })
+
+test('the same release name with a different or missing manifest cannot establish NDVI comparability', () => {
+    const response = responseFor({ ...input, date: '2024-08-15' }, { satellite: 'READY' })
+    const blocks = { satellite: { phase: 'ready', response }, poi: { phase: 'idle' }, air: { phase: 'idle' } }
+    const version = () => summary.placeComparisonSummary(blocks, response.radius_m).satellite.version
+    const original = version()
+    assert.ok(original)
+    response.blocks.satellite.data.selected.manifest_sha256 = '3'.repeat(64)
+    assert.notEqual(version(), original)
+    delete response.blocks.satellite.data.selected.manifest_sha256
+    assert.equal(version(), null)
+})

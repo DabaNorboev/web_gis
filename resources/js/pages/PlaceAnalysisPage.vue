@@ -122,7 +122,7 @@ const {
 const realPoi = computed(() => analysis.blocks.poi.response?.blocks.poi)
 const secondInput = comparison.state.input
 const { PlaceComparisonPanel, loadFailed: comparisonLoadFailed, focusComparison } = useComparisonPanel(comparing)
-const session = useComparisonSession(primary, analysis.blocks, comparison, comparisonView, {
+const session = useComparisonSession(primary, analysis, comparison, comparisonView, {
     placeComparisonEnabled, vegetationEnabled, focusComparison,
     showPanel() {
         sheet.open()
@@ -175,7 +175,7 @@ function showAnalysis() {
 const activeTab = ref<AnalysisTab>('overview')
 const { manual, showObjects, showStations, showSatellite } = useTabLayers(activeTab)
 const geometry = useComparisonGeometry({
-    map: analysis.map, point: place, radius: appliedRadius, layers: satelliteLayers,
+    map: analysis.comparisonMap, point: place, radius: appliedRadius, layers: satelliteLayers,
     displayedGeometry, stale: computed(() => geometryStale.value || replacingSelection.value),
 }, comparison, comparisonView)
 const {
@@ -376,7 +376,7 @@ function changeMapLayer(key: AnalysisLayer, visible: boolean | null) {
 }
 watch(place, (current, previous) => {
     if (current.id === null && previous.id !== null) search.searchQuery.value = ''
-    requests.resetPlace()
+    requests.resetPlace(comparingFirstSelection.value && !!secondPlace.value)
     selectedBands.value = []
     selectedStationId.value = null
     resetSatelliteDisplay()

@@ -20,6 +20,7 @@ test('station readings require a shared known version, hour and value', () => {
     const a = { stationId: 's', station: 'S', hour: '2026-01-01 10', version: 'v', value: 0 }
     const compare = (b, first = a) => compareStationReadings(first, b, false)
     assert.equal(compare(a).sameReading, true)
+    assert.equal(compareStationReadings(a, a, true).sameReading, false)
     for (const change of [{ value: null }, { hour: '2026-01-01 11' }, { version: 'v2' }]) {
         assert.equal(compare({ ...a, ...change }).sameReading, false)
     }

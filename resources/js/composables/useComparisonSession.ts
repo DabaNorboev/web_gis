@@ -14,7 +14,7 @@ type Primary = Pick<ReturnType<typeof usePrimarySelection>,
 
 export function useComparisonSession(
     primary: Primary,
-    blocks: ReturnType<typeof usePlaceAnalysis>['blocks'],
+    analysis: Pick<ReturnType<typeof usePlaceAnalysis>, 'blocks' | 'cancelledBlocks'>,
     comparison: ReturnType<typeof usePlaceComparison>,
     comparisonView: ReturnType<typeof usePlaceComparisonView>,
     options: {
@@ -27,6 +27,7 @@ export function useComparisonSession(
     },
 ) {
     const { placeComparisonEnabled, vegetationEnabled, focusComparison } = options
+    const { blocks, cancelledBlocks } = analysis
     const { requests, draft, place, hasFreePoint, pointReference, commitRadius } = primary
     const { radius, appliedRadius, realDate, loadBlock } = requests
     const { cancelSelectionCheck, clearPointDraft, validateSelection } = draft
@@ -35,14 +36,18 @@ export function useComparisonSession(
         openComparisonBlocks, toggleComparisonBlock } = comparisonView
     const secondInput = comparison.state.input
     const secondQuery = ref('')
-    const firstSummary = computed(() => placeComparisonSummary(blocks, appliedRadius.value))
+    const firstSummary = computed(() => placeComparisonSummary(blocks, appliedRadius.value, cancelledBlocks.value))
     const secondSummary = computed(() => secondInput.value
         ? placeComparisonSummary(comparison.state.blocks, secondInput.value.radius_m) : null)
     const comparisonRetryable = computed(() => {
-        const retryable = (items: typeof blocks, partial = false) => (['poi', 'satellite', 'air'] as const).filter(key =>
-            (key !== 'satellite' || vegetationEnabled.value) && (['error', 'unavailable'].includes(items[key].phase)
+        const retryable = (items: typeof blocks, partial = false, cancelled: readonly AnalysisBlockKey[] = []) => (['poi', 'satellite', 'air'] as const).filter(key =>
+            (key !== 'satellite' || vegetationEnabled.value) && (cancelled.includes(key)
+                || ['error', 'unavailable'].includes(items[key].phase)
                 || key === 'poi' && partial && items.poi.phase === 'ready'))
-        return { a: retryable(blocks, firstSummary.value.poi.hasErrors), b: retryable(comparison.state.blocks, secondSummary.value?.poi.hasErrors) }
+        return {
+            a: retryable(blocks, firstSummary.value.poi.hasErrors, cancelledBlocks.value),
+            b: retryable(comparison.state.blocks, secondSummary.value?.poi.hasErrors),
+        }
     })
 
     function comparisonCoordinates(point: AnalysisPoint) {

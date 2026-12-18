@@ -17,7 +17,7 @@ export function compareStationReadings(a: Air, b: Air | undefined, retryable: bo
     const station = a.stationId && a.stationId === b?.stationId ? a.station : null
     const hour = a.hour && a.hour === b?.hour ? a.hour : null
     const day = a.hour && b?.hour && a.hour.slice(0, 10) === b.hour.slice(0, 10) ? a.hour.slice(0, 10) : null
-    const sameReading = !!hour && !!a.version && a.version === b?.version && a.value !== null && a.value === b.value
+    const sameReading = !retryable && !!hour && !!a.version && a.version === b?.version && a.value !== null && a.value === b.value
     const bothMissing = !a.stationId && b?.stationId === null && !a.loading && !b.loading && a.text === b.text && !retryable
     return { station, hour, day, sameReading, bothMissing }
 }

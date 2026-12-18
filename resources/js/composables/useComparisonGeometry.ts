@@ -20,7 +20,7 @@ export function useComparisonGeometry(
     view: ReturnType<typeof usePlaceComparisonView>,
 ) {
     const { open: comparing, second: secondPlace, satellite: secondSatellite } = comparison
-    const { map: secondMap, input: secondInput } = comparison.state
+    const { comparisonMap: secondMap, input: secondInput } = comparison.state
     const { pickingSecond, comparisonBoth, comparisonLetter, showingSecond, comparisonNdviLayer } = view
     // Only the primary view retains its previous contour during a refresh.
     // The pair and its overlays below must still use current responses.

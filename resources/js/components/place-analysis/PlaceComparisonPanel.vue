@@ -179,6 +179,8 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeMenuOutside))
                     <span>Пересечение недоступно</span>
                     <button type="button" class="pa-comparison__link" @click="emit('retry-zones')">Повторить расчёт пересечения</button>
                 </template>
+                <span v-else-if="resultColumns.some(column => column.summary?.poi.loading || column.summary?.satellite.loading)">Уточняем границы зон…</span>
+                <span v-else-if="retrySections.has('poi')">Нет границ зон. Повторите загрузку в разделе «Что рядом».</span>
                 <span v-else-if="relation.samePlace">Выбрана одна и та же точка</span>
             </div>
         </div>

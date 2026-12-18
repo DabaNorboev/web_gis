@@ -1,4 +1,4 @@
-import { onBeforeUnmount, reactive, readonly, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, reactive, readonly, shallowRef } from 'vue'
 import { analysisBlockKeys, fetchPlaceAnalysis, normalizeAnalysisInput } from '@/api/placeAnalysis'
 import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 import type { AnalysisBlockKey, AnalysisRequest, PlaceAnalysisInput, PlaceAnalysisResponse } from '@/types/placeAnalysis'
@@ -21,6 +21,11 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
     const input = shallowRef<AnalysisRequest | null>(null)
     const blocks = reactive<Record<AnalysisBlockKey, AnalysisBlockState>>({ poi: empty(), satellite: empty(), air: empty() })
     const map = shallowRef<PlaceAnalysisResponse | null>(null)
+    // Comparison can use a current satellite contour while the single-place map waits for POI.
+    const comparisonMap = computed(() => {
+        const satellite = blocks.satellite.response
+        return map.value ?? (satellite?.radius_m === input.value?.radius_m ? satellite : null)
+    })
     const cancelledBlocks = shallowRef<readonly AnalysisBlockKey[]>([])
     const epochs = { poi: 0, satellite: 0, air: 0 }
     const controllers: Partial<Record<AnalysisBlockKey, AbortController>> = {}
@@ -170,6 +175,6 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         map.value = null
     }
     onBeforeUnmount(dispose)
-    return { input, blocks, map, cancelledBlocks: readonly(cancelledBlocks), setInput, load, loadAll, loadRadiusBlocks,
+    return { input, blocks, map, comparisonMap, cancelledBlocks: readonly(cancelledBlocks), setInput, load, loadAll, loadRadiusBlocks,
         adoptSatelliteRecommendation, setSatelliteEnabled, cancelLoading, dispose, retireSelection }
 }

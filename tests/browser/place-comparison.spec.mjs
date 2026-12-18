@@ -1151,3 +1151,86 @@ test.describe('mobile map controls', () => {
         }
     }
 })
+
+async function openReadyPair(page) {
+    const calls = await setup(page, { recommendDate: true })
+    await chooseA(page)
+    await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+    await chooseBPoint(page, 92.92)
+    await page.getByRole('button', { name: 'Использовать точку для Б' }).press('Enter')
+    await expect(block(page, 'satellite')).toContainText('Без различий по NDVI')
+    return calls
+}
+
+test('replacing A keeps the shared recommended date without reloading B', async ({ page }) => {
+    const calls = await openReadyPair(page)
+    const before = calls.length
+    await editPlace(page, 'А').click()
+    await compare(page).getByRole('button', { name: 'Заменить точкой на карте' }).click()
+    await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.87, 56.017], zoom: 12 }))
+    await page.locator('.pa-map').press('Enter')
+    await page.getByRole('button', { name: 'Использовать точку для А' }).press('Enter')
+    await expect.poll(() => calls.slice(before).filter(r => r.place.lon < 92.91).length).toBe(3)
+    await expect(block(page, 'satellite')).toContainText('Без различий по NDVI')
+    expect(calls.slice(before)).toHaveLength(3)
+    expect(calls.slice(before).every(r => r.date === '2024-08-15')).toBe(true)
+})
+
+test('cancelled A POI can resume independently in comparison', async ({ page }) => {
+    const calls = await setup(page, { recommendDate: true })
+    let release
+    const pending = new Promise(resolve => { release = resolve })
+    let held = false
+    await page.route('**/api/v1/place-analysis', async route => {
+        if (held || route.request().postDataJSON().blocks[0] !== 'poi') return route.fallback()
+        held = true
+        await pending
+        await route.abort()
+    })
+    try {
+        await chooseA(page)
+        await expect.poll(() => held && calls.length === 2).toBe(true)
+        await page.getByRole('button', { name: 'Отменить загрузку' }).click()
+        await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+        await chooseBPoint(page, 92.92)
+        await page.getByRole('button', { name: 'Использовать точку для Б' }).press('Enter')
+        const poi = block(page, 'poi')
+        await expect(poi).toContainText('Загрузка отменена')
+        await expect.poll(() => calls.filter(r => r.place.lon > 92.91).length).toBe(3)
+        const before = calls.length
+        await poi.getByText('Повторить загрузку объектов').click()
+        await expect(poi).toContainText('Одинаково')
+        expect(calls.slice(before).map(r => [r.place.lon < 92.91, r.blocks])).toEqual([[true, ['poi']]])
+    } finally { release() }
+})
+
+test('zones survive a failed B POI request after changing radius', async ({ page }) => {
+    await openReadyPair(page)
+    const relation = compare(page).locator('.pa-comparison__relation')
+    await expect(relation).toContainText('Между точками')
+    const radii = []
+    await page.route('**/api/v1/place-analysis/comparison', route => {
+        radii.push(route.request().postDataJSON().b.radius_m)
+        return route.fallback()
+    })
+    let fail = true
+    await page.route('**/api/v1/place-analysis', route => {
+        if (!fail || route.request().postDataJSON().blocks[0] !== 'poi') return route.fallback()
+        fail = false
+        return route.fulfill({ status: 503, json: {} })
+    })
+    await zone(page).click()
+    await compare(page).getByRole('checkbox', { name: 'Отдельный радиус для каждого места' }).check()
+    const slider = compare(page).getByRole('slider', { name: 'Радиус Б', exact: true })
+    await slider.press('End')
+    await slider.press('Escape')
+    const retry = block(page, 'poi').getByText('Повторить загрузку объектов')
+    await expect(retry).toBeVisible()
+    await expect(block(page, 'satellite')).toContainText('разные радиусы')
+    await expect(relation).toContainText('Между точками')
+    expect(radii).toEqual([1000])
+    await retry.click()
+    await expect(retry).toBeHidden()
+    await expect(block(page, 'poi')).toContainText('Одинаково')
+    expect(radii).toEqual([1000])
+})

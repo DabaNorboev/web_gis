@@ -78,7 +78,7 @@ test('map frame keeps the previous A contour separate from pending B and current
         map: vue.shallowRef(null), displayedGeometry: vue.shallowRef(previous), stale: vue.ref(true),
         point: vue.ref({ lon: .9, lat: 1 }), radius: vue.ref(700), layers: vue.ref(null),
     }
-    comparison.state = { map: vue.shallowRef(null), input: vue.ref({ radius_m: 800 }) }
+    comparison.state = { comparisonMap: vue.shallowRef(null), input: vue.ref({ radius_m: 800 }) }
     const { mapFrame, comparisonOverlay, firstCenter } = useComparisonGeometry(first, comparison, view)
     const retained = {
         center: previous.place.point, radius: 500, area: previous.analysis_area, bounds: previous.analysis_bounds, stale: true,
@@ -92,7 +92,7 @@ test('map frame keeps the previous A contour separate from pending B and current
     assert.deepEqual(mapFrame.value, retained)
     view.showSide('b')
     const resolved = contour(2.1, 800)
-    comparison.state.map.value = resolved
+    comparison.state.comparisonMap.value = resolved
     view.comparisonLabels.swap()
     assert.deepEqual(mapFrame.value, {
         center: resolved.place.point, radius: 800, area: resolved.analysis_area, bounds: resolved.analysis_bounds, stale: false,
@@ -123,7 +123,7 @@ test('zone requests belong to the pair and radii, independent of labels, visibil
         radius: vue.ref(500), layers: vue.ref({ ndvi: 'first' }),
     }
     comparison.state = {
-        map: vue.shallowRef(area(2)), input: vue.shallowRef({ radius_m: 500 }),
+        comparisonMap: vue.shallowRef(area(2)), input: vue.shallowRef({ radius_m: 500 }),
         blocks: { satellite: { response: { radius_m: 500 } } },
     }
     comparison.satellite = vue.ref({ selected: { layers: { ndvi: 'second' } } })

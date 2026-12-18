@@ -101,11 +101,11 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         return { renewed, radiusChanged }
     }
 
-    function resetPlace() {
+    function resetPlace(keepSharedDate = false) {
         satelliteAwaitingConfirmation = false
         recheckDate = true
         mapData.clearPlace()
-        if (!satelliteDateSelectedManually) realDate.value = ''
+        if (!keepSharedDate && !satelliteDateSelectedManually) realDate.value = ''
     }
 
     function setSatelliteEnabled(enabled: boolean) {

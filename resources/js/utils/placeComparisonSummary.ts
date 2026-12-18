@@ -14,7 +14,8 @@ export interface PlaceComparisonSummary {
     satellite: { loading: boolean; text: string; value: number | null; date: string | null; dateMissing: boolean; coverage: string | null; version: string | null }
     air: { loading: boolean; text: string; value: number | null; stationId: string | null; station: string | null; distance: number | null; hour: string | null; version: string | null }
 }
-function phaseText(state: AnalysisBlockState): string | null {
+function phaseText(state: AnalysisBlockState, cancelled: boolean): string | null {
+    if (cancelled) return 'Загрузка отменена'
     if (state.phase === 'loading') return 'Загрузка…'
     if (state.phase === 'error') {
         if (state.error?.code === 'ADDRESS_POINT_CHANGED') return state.error.message
@@ -25,7 +26,7 @@ function phaseText(state: AnalysisBlockState): string | null {
     return state.phase === 'idle' ? 'Данные ещё не загружены' : null
 }
 export function placeComparisonSummary(
-    blocks: Record<AnalysisBlockKey, AnalysisBlockState>, radius: number,
+    blocks: Record<AnalysisBlockKey, AnalysisBlockState>, radius: number, cancelled: readonly AnalysisBlockKey[] = [],
 ): PlaceComparisonSummary {
     const poi = blocks.poi.response?.blocks.poi
     const poiData = blocks.poi.response?.radius_m === radius && poi?.status === 'READY' ? poi.data : null
@@ -54,7 +55,7 @@ export function placeComparisonSummary(
         poi: {
             loading: blocks.poi.phase === 'loading',
             hasErrors, reasons,
-            text: phaseText(blocks.poi) ?? (hasErrors ? 'Сбой части категорий' : ''),
+            text: phaseText(blocks.poi, cancelled.includes('poi')) ?? (hasErrors ? 'Сбой части категорий' : ''),
             finance: financeSummary(poiData),
             counts: poiData?.counts_by_category ?? {},
             condition: !poiData ? null : coverage === 'PARTIAL' ? 'Частичное покрытие'
@@ -64,18 +65,19 @@ export function placeComparisonSummary(
         satellite: {
             loading: blocks.satellite.phase === 'loading',
             value: ndvi,
-            text: phaseText(blocks.satellite) ?? (!selected ? 'Пересчитайте для текущего радиуса'
+            text: phaseText(blocks.satellite, cancelled.includes('satellite')) ?? (!selected ? 'Пересчитайте для текущего радиуса'
                 : selected.status === 'READY' && selected.mean_ndvi !== null ? formatMeanNdvi(selected.mean_ndvi)
                 : satelliteReasonLabel(selected.reason ?? selected.mean_ndvi_reason)),
             date: selected?.date ? formatObservationDate(selected.date) : null,
             dateMissing: selected?.reason === 'DATE_NOT_SELECTED',
             coverage: selected?.coverage ? formatCircleFraction(selected.coverage.usable_fraction) + ' пригодно' : null,
-            version: satData && selected?.release_id ? `${selected.release_id}:${satData.method_version}:${satData.mask_version}` : null,
+            version: satData && selected?.release_id && selected.manifest_sha256
+                ? JSON.stringify([selected.release_id, selected.manifest_sha256, satData.method_version, satData.mask_version]) : null,
         },
         air: {
             loading: blocks.air.phase === 'loading',
             value: airData ? station?.latest?.value ?? null : null,
-            text: phaseText(blocks.air) ?? (!station ? airData?.stations.length ? 'Расстояния до станций неизвестны' : 'Станции не найдены в справочнике'
+            text: phaseText(blocks.air, !airData && cancelled.includes('air')) ?? (!station ? airData?.stations.length ? 'Расстояния до станций неизвестны' : 'Станции не найдены в справочнике'
                 : !station.latest ? 'Нет наблюдения' : airReadingLabel(station.latest)),
             stationId: station?.id ?? null,
             station: airData ? station?.name ?? null : null,

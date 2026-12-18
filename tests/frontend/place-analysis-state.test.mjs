@@ -381,3 +381,33 @@ test('changing places rechecks A and B, drops an invalid pair and ignores a late
     assert.equal(swipe.dateB.value, '')
     assert.equal(swipe.overlay.value, null)
 })
+
+test('only comparison can use the current satellite circle when POI fails after resizing', async () => {
+    for (const satelliteFirst of [true, false]) {
+        const { state, pending, cleanup } = setup()
+        try {
+            const original = state.load('satellite')
+            finish(pending[0], { satellite: 'READY' })
+            await original
+            state.setInput({ ...input, radius_m: 800 })
+            assert.equal(state.comparisonMap.value, null)
+            const poi = state.load('poi')
+            const satellite = state.load('satellite')
+            if (satelliteFirst) {
+                finish(pending[2], { satellite: 'READY' })
+                await satellite
+            }
+            pending[1].reject(new errors.ApiRequestError('http', 503))
+            await poi
+            if (!satelliteFirst) {
+                assert.equal(state.comparisonMap.value, null)
+                finish(pending[2], { satellite: 'READY' })
+                await satellite
+            }
+            assert.equal(state.comparisonMap.value.radius_m, 800)
+            assert.equal(state.map.value, null)
+            state.setInput({ ...input, radius_m: 800, place: { kind: 'point', lon: .15, lat: .25 } })
+            assert.equal(state.comparisonMap.value, null)
+        } finally { cleanup() }
+    }
+})
