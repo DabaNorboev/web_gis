@@ -63,11 +63,13 @@ test('UI hides only excluded records; unknown records still warn and found count
         './SatelliteRecalculation.vue': loadComponent(new URL('place-analysis/SatelliteRecalculation.vue', components)),
         './SatelliteObservation.vue': loadComponent(new URL('place-analysis/SatelliteObservation.vue', components), {
             '@lucide/vue': icons, '@/utils/satellite': satellite,
+            '@/utils/observationDate': loadModule(new URL('../../resources/js/utils/observationDate.ts', import.meta.url)),
         }),
         './PoiCategoryChart.vue': poiCategoryChart,
         './PoiCategorySettings.vue': settings, '@/components/place-analysis/categoryIcons': categoryIcons,
         './AnalysisOverview.vue': loadComponent(new URL('place-analysis/AnalysisOverview.vue', components), {
             './AirNearestReading.vue': airNearestReading, './PoiCategoryChart.vue': poiCategoryChart,
+            '@/utils/satellite': satellite,
             '@lucide/vue': icons,
         }),
         '@lucide/vue': icons, '@/utils/satellite': satellite, '@/utils/airObservation': airObservation, '@/place-analysis': placeAnalysis,

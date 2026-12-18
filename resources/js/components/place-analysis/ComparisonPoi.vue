@@ -15,6 +15,10 @@ const emit = defineEmits<{ retry: [ComparisonSide]; category: [PoiCategory] }>()
 const poiColumns = computed(() => props.columns.flatMap((column, position) =>
     column.summary ? [{ ...column, position }] : []))
 const countsBySide = computed(() => comparePoiCounts(props.columns.map(column => column.summary?.poi)))
+const sharedCondition = computed(() => {
+    const [a, b] = props.columns.map(column => column.summary?.poi.condition)
+    return a && a === b ? a : null
+})
 const poiNotes = computed(() => {
     const [a, b] = props.columns.map(column => column.summary?.poi.version)
     return [
@@ -26,9 +30,10 @@ const poiNotes = computed(() => {
 
 <template>
     <p v-if="poiNotes" class="pa-comparison__note">{{ poiNotes }}</p>
+    <p v-if="sharedCondition" class="pa-comparison__note">Обе зоны · {{ sharedCondition }}</p>
     <div v-for="column in columns" :key="column.side" :data-side="column.side">
         <p v-if="column.summary?.poi.finance" class="pa-comparison__note">{{ column.letter }} · {{ column.summary.poi.finance }}</p>
-        <p v-if="column.summary?.poi.condition" class="pa-comparison__note">{{ column.letter }} · {{ column.summary.poi.condition }}</p>
+        <p v-if="!sharedCondition && column.summary?.poi.condition" class="pa-comparison__note">{{ column.letter }} · {{ column.summary.poi.condition }}</p>
         <p v-if="column.summary?.poi.loading || column.retryable.includes('poi')" class="pa-comparison__status" role="status">
             {{ column.letter }} · {{ column.summary?.poi.text }}
             <button v-if="column.retryable.includes('poi')" class="pa-comparison__link" type="button"

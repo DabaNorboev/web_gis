@@ -21,20 +21,11 @@
     text-align: center;
     pointer-events: none;
 }
-.pa-air-nearest {
-    display: grid;
-    gap: 3px;
-    margin-top: 8px;
-    padding: 9px 11px;
-    border-radius: 7px;
-    background: light-dark(#eef4ef, #203027);
-    color: var(--pa-muted);
-    font-size: 12px;
-    line-height: 1.45;
-}
-.pa-air-nearest p { margin: 0; overflow-wrap: anywhere; }
-.pa-air-nearest strong { color: var(--pa-ink); }
-.pa-air-nearest__reading strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.pa-overview-reading { display: grid; gap: 3px; margin-top: 6px; color: var(--pa-muted); font-size: 13px; line-height: 1.4; }
+.pa-overview-reading p { margin: 0; overflow-wrap: anywhere; }
+.pa-overview-reading__line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.pa-overview-reading__line strong { color: var(--pa-ink); font-size: 20px; font-variant-numeric: tabular-nums; }
+.pa-overview-reading__line time { font-variant-numeric: tabular-nums; }
 .pa-station__hour.is-missing { color: var(--pa-muted); font-weight: 400; }
 .pa-air-hour-panel { display: grid; gap: 4px; margin: 0 0 8px; color: var(--pa-muted); font-size: 13px; }
 .pa-air-hour-panel p, .pa-air-hour-panel button { margin: 0; }
@@ -90,19 +81,16 @@
 .pa-card__refresh,
 .pa-satellite-recalculate button { position: relative; z-index: 1; }
 .pa-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pa-card__open {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 32px;
-    margin-top: 6px;
-    padding: 0;
-    color: var(--pa-accent);
-    font-size: 12px;
-    font-weight: 650;
-}
+.pa-card__title { display: flex; align-items: center; gap: 3px; }
+.pa-card__title h2 { min-width: 0; overflow-wrap: anywhere; }
+.pa-card__open { display: inline-flex; flex: none; align-items: center; padding: 0; color: var(--pa-accent); }
+.pa-card--analysis.is-navigable .pa-card__glyph { width: 24px; height: 28px; background: transparent; }
+.pa-card--analysis.is-navigable .pa-card__refresh:not(.has-label) { border-color: transparent; background: transparent; }
+.pa-card--analysis.is-navigable .pa-card__refresh:not(.has-label):hover { background: var(--pa-control-fill); }
+.pa-card--analysis.is-navigable .pa-poi-overview { margin: 8px 0 0; }
+.pa-card--analysis.is-navigable .pa-note { margin: 6px 0 0; }
 .pa-card__open::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-.pa-card__open:hover { text-decoration: underline; }
+.pa-card__open:hover svg { transform: translateX(2px); }
 .pa-card__open:focus-visible::after { outline: 2px solid var(--pa-accent); outline-offset: 2px; }
 
 .pa-summary-icon--grocery { color: light-dark(#7c3aed, #c6a7fa); }

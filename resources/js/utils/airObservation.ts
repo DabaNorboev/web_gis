@@ -17,10 +17,15 @@ export function airStationMarkers(stations: readonly AnalysisStation[] = []) {
 const metres = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
 const kilometres = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
+export function airStationDistance(distance: number) {
+    if (distance > 0 && distance < 1) return '< 1\u00a0м'
+    return distance < 1000 ? `${metres.format(distance)}\u00a0м` : `${kilometres.format(distance / 1000)}\u00a0км`
+}
+
 export function airStationDistanceLabel(distance: number | null, kilometresOnly = false) {
     if (distance === null) return 'Расстояние неизвестно'
     if (kilometresOnly) return `${kilometres.format(distance / 1000)} км`
-    return distance < 1000 ? `${metres.format(distance)} м по прямой` : `${kilometres.format(distance / 1000)} км по прямой`
+    return `${airStationDistance(distance)} по прямой`
 }
 
 const number = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 15 })

@@ -14,7 +14,7 @@ import PoiSources from './PoiSources.vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
 import { categoryMeta, poiCategoryCount, poiTotal, type PoiPreset } from '@/place-analysis'
 import {
-    formatCircleFraction, formatMeanNdvi, formatObservationDate,
+    formatMeanNdvi, formatObservationDate,
     satelliteCatalogLabel, satelliteReasonLabel,
 } from '@/utils/satellite'
 import AnalysisOverview from './AnalysisOverview.vue'
@@ -131,6 +131,7 @@ const stations = computed(() => air.value?.status === 'READY' ? [...air.value.da
     (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity)) : [])
 const nearestStation = computed(() => nearestAirStation(stations.value))
 function showCardStatus(key: AnalysisBlockKey) {
+    if (props.blocks[key].phase === 'unavailable') return false
     if (props.blocks[key].phase !== 'ready') return true
     return key === 'satellite' && (props.satelliteNeedsRadius || selectedSatellite.value?.status !== 'READY' || satelliteImageUnavailable.value)
 }
@@ -157,7 +158,7 @@ function summary(key: AnalysisBlockKey): string {
     const state = props.blocks[key]
     if (state.phase === 'idle') return props.canLoad ? 'Данные ещё не загружены.' : 'Выберите место для анализа.'
     if (state.phase === 'loading') return 'Получаем данные…'
-    if (state.phase === 'error') return 'Не удалось загрузить данные. Попробуйте обновить.'
+    if (state.phase === 'error') return ''
     if (state.phase === 'unavailable') return key === 'satellite' ? 'Спутниковые снимки пока недоступны.' : key === 'air' ? 'Данные о станциях и наблюдениях пока недоступны.' : 'Данные об объектах недоступны.'
     if (key === 'poi') return partial(key) ? 'Данные загружены частично' : 'Данные загружены'
     if (key === 'satellite' && satelliteData.value) {
@@ -169,13 +170,7 @@ function summary(key: AnalysisBlockKey): string {
                 : 'В каталоге нет пригодных дат для этого круга.'
         }
         if (selected.reason === 'DATE_NOT_IN_CATALOG') return `${formatObservationDate(selected.date)} отсутствует в каталоге для этого круга.`
-        if (selected.status === 'READY') {
-            const head = formatObservationDate(selected.date)
-            if (!selected.layers) return `${head}. Изображения недоступны, аналитика по кругу сохранена.`
-            const value = selected.mean_ndvi !== null ? `NDVI ${formatMeanNdvi(selected.mean_ndvi)} · ` : ''
-            if (selectedCoverage.value) return `${value}Sentinel-2 · ${head}. Пригодно для NDVI: ${formatCircleFraction(selectedCoverage.value.usable_fraction)} круга.`
-            return head
-        }
+        if (selected.status === 'READY') return ''
         return `${formatObservationDate(selected.date)}: ${satelliteReasonLabel(selected.reason)}.`
     }
     if (key === 'air' && air.value?.status === 'READY') {
@@ -219,6 +214,9 @@ function reloadAirSummary() {
         :loading="blocks.satellite.phase === 'loading'" :failed="blocks.satellite.phase === 'error'"
         :disabled="!canLoad || !canLoadSatellite" @reload="emit('load', 'satellite')" />
     <div v-if="tab === 'satellite'" v-show="!satelliteNeedsRadius">
+        <SatelliteObservation v-if="satelliteData" :selected="satelliteData.selected" :radius="appliedRadius">
+            <slot name="satellite-legend" />
+        </SatelliteObservation>
         <slot name="satellite-controls" :catalog="satelliteInfo" :failed="satelliteLoadFailed" :disabled="!canLoad || !canLoadSatellite" />
         <p v-if="blocks.satellite.phase === 'loading'" class="pa-note" role="status">Загрузка спутниковых данных…</p>
         <button v-if="cancelledBlocks.includes('satellite') && !satelliteLoadFailed && !satelliteImageUnavailable"
@@ -236,13 +234,10 @@ function reloadAirSummary() {
                 @click="emit('load', 'satellite')">{{ satelliteImageUnavailable ? 'Повторить загрузку изображений' : retryLabels.satellite }}</button>
         </div>
         <p v-if="satelliteInfo && !satelliteDates.length" class="pa-note">В каталоге нет пригодных для этого круга дат.</p>
-        <SatelliteObservation v-if="satelliteData" :selected="satelliteData.selected">
-            <slot name="satellite-legend" />
-        </SatelliteObservation>
     </div>
     <AnalysisOverview v-if="keys.length" :cards="cards" :navigable="tab === 'overview'"
         :vegetation-enabled="vegetationEnabled" :poi="poi" :enabled-categories="enabledCategories"
-        :nearest-station="nearestStation" @open="emit('open', $event)" @load="emit('load', $event)"
+        :nearest-station="nearestStation" :observation="selectedSatellite" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)"
         @vegetation-settings="emit('vegetation-settings')">
         <template #recalculate>
             <SatelliteRecalculation compact :previous="oldSatelliteSummary" :radius="appliedRadius"

@@ -66,6 +66,9 @@ export function coverageReasons(coverage: SatelliteCoverage | null): CoverageRea
 export function satelliteWarnings(value: SatelliteSelected | SatelliteReleaseRef | null | undefined): SatelliteWarning[] {
     return Array.isArray(value?.warnings) ? value.warnings : []
 }
+export function satelliteWarningMessages(value: SatelliteSelected | SatelliteReleaseRef | undefined) {
+    return [...new Set(satelliteWarnings(value).map(item => item.message))]
+}
 export function satelliteLayerLabel(mode: 'snapshot' | 'ndvi', data: SatelliteData | null): string {
     const base = mode === 'ndvi' ? 'NDVI (Sentinel-2)' : 'Спутниковый снимок'
     const date = data?.selected.date

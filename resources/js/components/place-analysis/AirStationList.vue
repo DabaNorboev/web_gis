@@ -3,7 +3,8 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { RadioTower, ChevronRight } from '@lucide/vue'
 import type { AirSnapshotState } from '@/composables/useAirSnapshotRequest'
 import type { AnalysisStation, AirObservation } from '@/types/placeAnalysis'
-import { airHourLabel, airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
+import { observationHour } from '@/utils/observationDate'
+import { airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
 
 const props = defineProps<{
     stations: readonly AnalysisStation[]
@@ -14,7 +15,7 @@ const props = defineProps<{
     airHour: string | null
     chartOnly: boolean
     explicitHour: string | null
-    defaultAirHour: string | null
+    defaultAirHour: string | null | undefined
     hourPhase: AirSnapshotState<unknown>['phase']
 }>()
 const allStationsOpen = defineModel<boolean>('expanded', { required: true })
@@ -41,6 +42,11 @@ function closePicker() {
     allStationsOpen.value = false
     picker.value?.focus({ preventScroll: true })
 }
+function escapePicker(event: KeyboardEvent) {
+    if (!props.selectedStation) return
+    event.stopPropagation()
+    closePicker()
+}
 function choose(id: string) {
     closePicker()
     emit('station', id)
@@ -54,14 +60,13 @@ function stationHour(id: string) {
 <template>
     <section ref="hourSummary" tabindex="-1" class="pa-air-hour-panel"
         :aria-label="explicitHour ? 'Выбранный час PM2,5' : 'Показания станций'">
-        <p><strong>{{ chartOnly ? 'Этот час доступен только на графике' : 'Общий час карты' }}</strong><template v-if="airHour">
-            · <time :datetime="airHour.replace(' ', 'T')">{{ airHourLabel(airHour) }}</time> · время источника
-            <template v-if="explicitHour && explicitHour !== defaultAirHour"> · архивный час</template>
+        <p><strong>{{ chartOnly ? 'Этот час доступен только на графике'
+            : explicitHour && explicitHour !== defaultAirHour ? 'Архив PM₂.₅ на карте' : 'PM₂.₅ на карте' }}</strong><template v-if="airHour">
+            · <time :datetime="airHour.replace(' ', 'T')">{{ observationHour(airHour) }}</time>
         </template></p>
-        <p>PM₂.₅ — концентрация мелких частиц в микрограммах на кубометр (мкг/м³).</p>
-        <p v-if="airHour && !chartOnly">Актуальность измерений неизвестна.</p>
+        <p v-if="airHour && !chartOnly">Актуальность неизвестна.</p>
         <div v-if="!chartOnly" role="status">
-            <span v-if="!airHour">В выпуске нет числовых наблюдений.</span>
+            <span v-if="!airHour">{{ defaultAirHour === null ? 'В выпуске нет числовых наблюдений.' : 'Общий час не указан.' }}</span>
             <span v-else-if="hourPhase === 'loading'">Загрузка значений за час…</span>
             <span v-else-if="hourPhase === 'snapshot-changed'">Выпуск изменился. Нажмите «Обновить» у списка станций.</span>
             <span v-else-if="hourPhase === 'error'">Не удалось загрузить значения за час.</span>
@@ -74,11 +79,11 @@ function stationHour(id: string) {
                 @click="changeHour('retry-hour')">Повторить</button>
         </div>
     </section>
-    <button v-if="selectedStation" ref="picker" type="button" class="pa-outline" :aria-expanded="choosing"
+    <button v-if="selectedStation" ref="picker" type="button" class="pa-outline pa-station-picker-toggle" :aria-expanded="choosing"
         aria-controls="pa-air-station-list" @click="choosing ? closePicker() : (allStationsOpen = true)">
         {{ choosing ? 'Закрыть выбор' : 'Сменить станцию' }}
     </button>
-    <div class="pa-station-picker" @keydown.esc="selectedStation && closePicker()">
+    <div class="pa-station-picker" @keydown.esc="escapePicker">
         <input v-if="choosing" v-model="query" type="search" class="pa-outline" aria-label="Поиск станции" placeholder="Найти станцию">
         <p v-if="!listedStations.length" role="status">Станций с таким названием нет.</p>
         <ul id="pa-air-station-list" class="pa-stations" aria-label="Станции мониторинга воздуха">
@@ -92,7 +97,7 @@ function stationHour(id: string) {
                     <span class="pa-station__body">
                         <strong>{{ item.name }}</strong>
                         <small :id="`pa-station-distance-${item.id}`"><span v-if="item.id === nearestStation?.id">Ближайшая · </span>{{ airStationDistanceLabel(item.distance_m) }}</small>
-                        <span class="pa-note">{{ item.history.status === 'AVAILABLE' ? 'Есть история выпуска' : 'Нет истории в выпуске' }}</span>
+                        <span v-if="choosing || item.history.status !== 'AVAILABLE'" class="pa-note">{{ item.history.status === 'AVAILABLE' ? 'Есть история выпуска' : 'Нет истории в выпуске' }}</span>
                     </span>
                     <span v-if="airHourRows?.has(item.id)" :id="`pa-station-hour-${item.id}`" class="pa-station__hour" :class="{ 'is-missing': airHourRows.get(item.id)?.value === null }">{{ stationHour(item.id) }}</span>
                     <ChevronRight class="pa-station__chevron" :size="15" aria-hidden="true" />

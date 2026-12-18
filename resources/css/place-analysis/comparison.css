@@ -148,7 +148,9 @@ p.pa-comparison__measure { font-size: 13px; }
 .pa-comparison__shared-air p { margin: 0; }
 .pa-comparison__station-distances { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .pa-comparison__station-distance { display: inline-flex; align-items: center; gap: 5px; }
-.pa-comparison__snapshot { padding-bottom: 8px; }
+.pa-comparison__air-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; }
+.pa-comparison__block-body > div:empty { display: none; }
+.pa-comparison__measure { font-variant-numeric: tabular-nums; }
 .pa-comparison__ndvi { display: grid; gap: 5px; }
 .pa-comparison__dates { display: flex; flex-wrap: wrap; gap: 6px; }
 .pa-comparison__dates button {

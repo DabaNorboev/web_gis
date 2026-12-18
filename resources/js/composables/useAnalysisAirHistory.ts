@@ -34,14 +34,14 @@ export function useAnalysisAirHistory(
         const hour = pickedHour.value
         return window && hour && hour >= window.begin_inclusive && hour < window.end_exclusive ? hour : null
     })
-    const defaultHour = computed(() => airData.value?.last_numeric_observed_at_raw ?? null)
+    const defaultHour = computed(() => airData.value?.last_numeric_observed_at_raw)
     const chartOnly = computed(() => {
         if (!monthly.value || !pickedHour.value || explicitHour.value || monthState.value.phase !== 'ready') return false
         const archive = monthState.value.data
         return archive.snapshot_version === airSnapshotVersion.value && archive.station_id === historyStation.value?.id
             && pickedHour.value >= archive.window_raw.begin_inclusive && pickedHour.value < archive.window_raw.end_exclusive
     })
-    const selectedHour = computed(() => chartOnly.value ? pickedHour.value : explicitHour.value ?? defaultHour.value)
+    const selectedHour = computed(() => chartOnly.value ? pickedHour.value : explicitHour.value ?? defaultHour.value ?? null)
     const mapHour = computed(() => chartOnly.value ? null : selectedHour.value)
     watch([monthly, historyStation, airSnapshotVersion], () => {
         if (!explicitHour.value && !chartOnly.value) pickedHour.value = null

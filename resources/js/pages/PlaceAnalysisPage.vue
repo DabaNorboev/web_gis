@@ -619,6 +619,9 @@ onMounted(() => {
                                         :selected-station="selectedStationId" :air-hour-rows="hourRows" :air-hour="selectedHour"
                                         :chart-only="chartOnly" :explicit-hour="explicitHour" :default-air-hour="defaultHour" :hour-phase="hourState.phase"
                                         @station="selectStation" @clear-air-hour="pickedHour = null" @retry-hour="loadHour" />
+                                    <p v-if="expanded && historyStation && !desktopChartDocked" class="pa-note" data-history-station>
+                                        График станции «{{ historyStation.name }}»
+                                    </p>
                                     <div ref="inlineAirHistory"></div>
                                 </template>
                                 <template #satellite-controls="{ catalog, failed, disabled }">

@@ -5,6 +5,14 @@ import { satelliteDataFor, satelliteLegend } from './fixtures/place-analysis.mjs
 
 const presentation = loadModule(new URL('../../resources/js/utils/satellite.ts', import.meta.url))
 
+test('observation dates preserve the source day and hour across the year boundary', () => {
+    const { observationDate, observationHour } = loadModule(new URL('../../resources/js/utils/observationDate.ts', import.meta.url))
+    assert.equal(observationDate(null), '—')
+    assert.equal(observationDate('2024-08-15'), '15 августа 2024')
+    assert.equal(observationHour('2025-12-31 23:00:00'), '31 декабря 2025 · 23:00')
+    assert.equal(observationHour('2026-01-01 00:00:00'), '1 января 2026 · 00:00')
+})
+
 test('date and circle fractions are presentation-only and never re-derive coverage', () => {
     assert.equal(presentation.formatObservationDate('2024-05-07'), '07.05.2024')
     assert.equal(presentation.formatObservationDate(null), '—')
@@ -29,6 +37,8 @@ test('selected observation wording stays distinct from a catalog and from low ND
     assert.equal(presentation.satelliteReasonLabel('DATE_NOT_SELECTED'), 'Дата не выбрана')
     assert.equal(presentation.satelliteReasonLabel('NO_USABLE_NDVI'), 'Нет пригодных пикселей NDVI')
     assert.equal(presentation.satelliteReasonLabel(null), 'Данные недоступны')
+    const [warning] = data.selected.warnings
+    assert.deepEqual(presentation.satelliteWarningMessages({ warnings: [warning, warning] }), [warning.message])
     assert.deepEqual(presentation.satelliteWarnings(data.selected).map(warning => warning.code), ['EARLY_SPRING_SNOW'])
     assert.equal(satelliteLegend.unknown.label, 'Неизвестно / исключено маской')
 })

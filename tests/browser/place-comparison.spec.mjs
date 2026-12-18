@@ -419,7 +419,9 @@ test('reuses A, inherits its eligible date, switches map side, and edits B indep
     await expect(detail(page, 'satellite', 'a')).toContainText('0,31')
     expect(calls.slice(beforeDate).map(call => [call.place.lon > 92.91, call.date, call.blocks[0]]).sort())
         .toEqual([[false, '2024-05-07', 'satellite'], [true, '2024-05-07', 'satellite']])
-    await expect(block(page, 'satellite')).toContainText('Условия NDVI различаются')
+    await expect(block(page, 'satellite')).toContainText('Разница NDVI недоступна — разные радиусы')
+    await expect(detail(page, 'satellite', 'a')).toContainText('Радиус 500 м')
+    await expect(detail(page, 'satellite', 'b')).toContainText('Радиус 1000 м')
     await mapSide(page, 'Б').click()
     await expect.poll(() => page.evaluate(() => {
         const map = window.__smokeMapIn('.pa-map')
@@ -619,7 +621,7 @@ test('comparison shows one map layer independently of sections and keeps A visib
             poi.data.dataset_by_category = Object.fromEntries(Object.keys(counts).map(key => [key, 1]))
         }
         if (data.blocks.air) {
-            data.blocks.air.data.stations = [comparisonStation('1001','Дальняя станция',2200,20), comparisonStation('1002','Ближайшая станция',isB ? 1400 : 640,12.8)]
+            data.blocks.air.data.stations = [comparisonStation('1001','Дальняя станция',2200,20), comparisonStation('1002','Ближайшая станция',isB ? 1430 : 640,12.8)]
             data.blocks.air.data.counts.unlocated = 2
             data.blocks.air.data.last_observed_at_raw = '2026-08-09 00:00:00'
         }
@@ -724,7 +726,7 @@ test('comparison shows one map layer independently of sections and keeps A visib
     await expect(block(page, 'air').getByText('12,8', { exact: true })).toHaveCount(1)
     await expect(block(page, 'air').locator('.pa-comparison-bar')).toHaveCount(0)
     await expect(block(page, 'air').getByText('Ближайшая станция', { exact: false })).toHaveCount(1)
-    await expect(detail(page, 'air', 'b')).toContainText('1,4')
+    await expect(detail(page, 'air', 'b')).toContainText('1,43 км')
     const wind = block(page, 'air').getByRole('region', { name: 'Ветер в Красноярске' })
     await expect(wind).toContainText('4 м/с')
     await expect(page.getByRole('region', { name: 'Ветер в Красноярске' })).toHaveCount(1)
@@ -895,6 +897,8 @@ test('nearly coincident zones expose the radius control and preserve unknown sta
     await expect(unusable).toHaveAttribute('aria-pressed', 'true')
     await expect(unusable).toHaveAccessibleDescription(/А · Пригодно\s+Б · Нет пригодных данных/)
     await expect(alternative).toBeEnabled()
+    await expect(alternative.locator('.pa-comparison__date-status')).toHaveCount(0)
+    await expect(unusable.locator('.pa-comparison__date-status')).toBeVisible()
     await expect(alternative).toHaveAccessibleDescription(/А · Пригодно\s+Б · Пригодно/)
     const beforeDate = calls.length
     await block(page, 'satellite').getByRole('button', { name: 'Выбрать другую общую дату' }).press('Enter')
@@ -922,7 +926,7 @@ test('comparison reports station observations and NDVI differences without bars'
         const result = responseFor(input, { poi: 'READY', satellite: 'READY', air: 'READY' })
         if (result.blocks.air) {
             const air = result.blocks.air.data
-            air.stations = [comparisonStation(isB ? '1002' : '1001', isB ? 'Станция Бета' : 'Станция Альфа', 640, isB ? 5 : 8)]
+            air.stations = [comparisonStation(isB ? '1002' : '1001', isB ? 'Станция Бета' : 'Станция Альфа', isB ? 640 : 3893, isB ? 5 : 8)]
             air.counts.unlocated = 1
             air.last_observed_at_raw = '2026-08-09 00:00:00'
         }
@@ -962,9 +966,11 @@ test('comparison reports station observations and NDVI differences without bars'
     await openBlock(page, 'air')
     await expect(block(page, 'air')).toContainText('Оценки PM₂.₅ для выбранных мест нет')
     await expect(detail(page, 'air', 'a')).toContainText(/8.*Станция Альфа/)
+    await expect(detail(page, 'air', 'a')).toContainText('3,89 км по прямой')
     await expect(detail(page, 'air', 'b')).toContainText(/5.*Станция Бета/)
     await expect(block(page, 'air').locator('.pa-comparison-bar')).toHaveCount(0)
     await expect(block(page, 'air')).not.toContainText('показание выше')
+    await expect(block(page, 'air').getByText(/09.08.2026, 00:00/)).toHaveCount(1)
     const wind = block(page, 'air').getByRole('region', { name: 'Ветер в Красноярске' })
     await expect(wind).toContainText('Погодный источник отключён')
     await wind.getByRole('button', { name: 'Роза ветров', exact: true }).click()

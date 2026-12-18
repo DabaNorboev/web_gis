@@ -37,7 +37,7 @@ PlaceLens — исследовательская веб-ГИС для дипло
 - Размещение и перенос поведения между страницей, компонентом Vue, картой и API — [placelens-vue-boundaries](.agents/skills/placelens-vue-boundaries/SKILL.md).
 - Общее состояние, производные значения, выбор владельца и момента сброса — [placelens-state-ownership](.agents/skills/placelens-state-ownership/SKILL.md).
 - Гонки ответов, отмена, тайм-аут, повтор и зависимости запросов — [placelens-async-state](.agents/skills/placelens-async-state/SKILL.md).
-- Выбор HTML, общего UI-примитива или взаимодействия с клавиатуры — [placelens-design-system](.agents/skills/placelens-design-system/SKILL.md).
+- Выбор HTML, общего UI-примитива, работа с клавиатурой, текстовый шум, даты и подписи графиков — [placelens-design-system](.agents/skills/placelens-design-system/SKILL.md).
 - Каскад, токены, темы, адаптивность и перенос стилей — [placelens-css-architecture](.agents/skills/placelens-css-architecture/SKILL.md).
 - Границы Laravel, валидация и совместимость JSON с TypeScript — [placelens-backend-contract](.agents/skills/placelens-backend-contract/SKILL.md).
 - Контроль доступа, приватность, ключи, внешние получатели, хранение, Nginx и содержимое логов — [placelens-security](.agents/skills/placelens-security/SKILL.md).

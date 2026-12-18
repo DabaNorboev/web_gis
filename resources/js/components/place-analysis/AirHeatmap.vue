@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { observationHour } from '@/utils/observationDate'
 import { computed, ref, watch } from 'vue'
-import { airDateLabel, airHourLabel, airReadingLabel } from '@/utils/airObservation'
+import { airDateLabel, airReadingLabel } from '@/utils/airObservation'
 import type { AirObservation } from '@/types/placeAnalysis'
 
 const props = defineProps<{ rows: AirObservation[]; selectedHour: string | null; label: string }>()
 const emit = defineEmits<{ hour: [literal: string]; day: [date: string] }>()
+const scaleNumber = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 15 })
 const days = computed(() => {
     const groups = new Map<string, (AirObservation | null)[]>()
     for (const row of props.rows) {
@@ -26,7 +28,7 @@ function intensity(row: AirObservation) {
     return { '--strength': (15 + 85 * fraction) + '%' }
 }
 function describe(row: AirObservation) {
-    return airHourLabel(row.observed_at_raw) + ' · ' + props.label + ' ' + airReadingLabel(row) + (row.value === null ? '' : ' мкг/м³')
+    return observationHour(row.observed_at_raw) + ' · ' + props.label + ' ' + airReadingLabel(row) + (row.value === null ? '' : ' мкг/м³')
 }
 const preview = ref<AirObservation | null>(null)
 const chosen = computed(() => props.rows.find(row => row.observed_at_raw === props.selectedHour))
@@ -48,10 +50,16 @@ function navigate(event: KeyboardEvent, row: AirObservation) {
     <div class="pa-heat">
         <p v-if="!scale" class="pa-note">В этом периоде нет числовых значений. Проверьте другой период или откройте таблицу пропусков.</p>
         <div v-else class="pa-heat__legend">
-            <span>{{ scale.low }}</span><span v-if="scale.low !== scale.high" class="pa-heat__gradient"></span>
-            <span v-if="scale.low !== scale.high">{{ scale.high }}</span> мкг/м³ · штриховка — пропуск
+            <span>
+                {{ scaleNumber.format(scale.low) }}
+                <template v-if="scale.low !== scale.high">
+                    <span class="pa-heat__gradient" aria-hidden="true"></span>{{ scaleNumber.format(scale.high) }}
+                </template>
+                мкг/м³
+            </span>
+            <span><span class="pa-heat__missing" aria-hidden="true"></span>Пропуск</span>
         </div>
-        <p role="status">{{ active ? describe(active) : 'Выберите час для точного значения или дату для графика дня.' }}</p>
+        <p class="pa-heat__reading" role="status">{{ active ? describe(active) : 'Выберите час или дату' }}</p>
         <div class="pa-heat__scroll" @pointerleave="preview = null" @focusout="preview = null">
             <table>
                 <caption class="sr-only">{{ label }} по дням и часам источника</caption>

@@ -92,12 +92,10 @@
     .pa-air-dock .pa-history__main { gap: 5px; }
     .pa-air-dock .pa-air-metrics { margin-bottom: 0; }
     .pa-air-dock .pa-air-metrics .pa-outline { min-height: 28px; padding-block: 2px; }
-    .pa-air-dock .pa-air-series-key { margin-bottom: 0; }
 }
 @container air-dock (min-width: 800px) {
     .pa-air-dock .pa-history__overview {
-        /* Give the summary the extra width beyond the original chart layout. */
-        grid-template: 'chart summary' / minmax(0, 1fr) calc(224px + max(0px, 100cqw - 1440px));
+        grid-template: 'chart summary' / minmax(0, 1fr) 224px;
         column-gap: clamp(16px, 2cqw, 28px);
     }
     .pa-air-dock .pa-history__main { --pa-dock-controls-height: 188px; }
@@ -105,13 +103,5 @@
     .pa-air-dock .pa-history__summary { grid-area: summary; display: grid; align-content: start; gap: 10px; }
     .pa-air-dock .pa-air-latest { grid-area: auto; display: grid; gap: 4px; padding: 10px 12px; }
     .pa-air-dock .pa-air-latest strong { font-size: 22px; }
-    .pa-air-dock .pa-air-meta { grid-area: auto; display: grid; gap: 4px; padding-inline: 12px; }
-}
-@container air-dock (min-width: 1640px) {
-    .pa-air-dock .pa-history__summary {
-        grid-template-columns: clamp(224px, 14cqw, 256px) minmax(0, 1fr);
-        gap: 14px;
-        align-items: start;
-    }
-    .pa-air-dock .pa-air-meta { padding: 10px 0; }
+    .pa-air-dock .pa-history__overview:not(:has(.pa-history__summary)) { grid-template: 'chart' / minmax(0, 1fr); }
 }

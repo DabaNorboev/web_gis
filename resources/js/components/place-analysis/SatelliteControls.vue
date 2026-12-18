@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { observationDate } from '@/utils/observationDate'
 import { computed } from 'vue'
 import { CalendarDays, Map as MapIcon, Scan } from '@lucide/vue'
 import type { SatelliteMode } from '@/place-analysis'
 import type { SatelliteData } from '@/types/placeAnalysis'
 import type { useSatelliteDateSwipe } from '@/composables/useSatelliteDateSwipe'
-import { formatCircleFraction, formatMeanNdvi, formatObservationDate } from '@/utils/satellite'
+import { formatCircleFraction, formatMeanNdvi, formatObservationDate, satelliteWarningMessages } from '@/utils/satellite'
 
 const props = defineProps<{
     catalog: SatelliteData | null
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 }>()
 const opacity = defineModel<number>('opacity', { required: true })
 const satelliteDates = computed(() => props.catalog?.available_dates ?? [])
+const warningsB = computed(() => satelliteWarningMessages(satelliteDates.value.find(item => item.date === props.swipe.dateB)))
 function deltaLabel(delta: number | null) {
     if (delta === null) return '—'
     const digits = delta !== 0 && Math.abs(delta) < 0.01 ? 3 : 2
@@ -45,6 +47,30 @@ const comparableSatelliteDates = computed(() => {
 </script>
 
 <template>
+    <section v-if="swipe.dateB && comparableSatelliteDates.length > 1" class="pa-ndvi-pair" aria-label="Сравнение NDVI">
+        <h3>Сравнение NDVI в круге {{ appliedRadius }} м</h3>
+        <div v-if="swipe.pair && !disabled" class="pa-ndvi-pair__result">
+            <template v-if="swipe.pair.common_pixels">
+                <div class="pa-ndvi-delta">Разница NDVI (Б − А) <strong>{{ deltaLabel(swipe.pair.delta_ndvi) }}</strong></div>
+                <p>Средние по общим пикселям · {{ formatCircleFraction(swipe.pair.common_fraction) }} круга</p>
+                <dl class="pa-ndvi-dates" aria-label="Средний NDVI по общим пикселям">
+                    <div><dt>А · {{ observationDate(date) }}</dt><dd>{{ formatMeanNdvi(swipe.pair.meanA) }}</dd></div>
+                    <div><dt>Б · {{ observationDate(swipe.dateB) }}</dt><dd>{{ formatMeanNdvi(swipe.pair.meanB) }}</dd></div>
+                </dl>
+            </template>
+            <p v-else>В этом круге нет пикселей, пригодных на обеих датах. Разница NDVI неизвестна.</p>
+        </div>
+        <p v-else-if="!disabled">Разница по общим пикселям недоступна.</p>
+        <div v-if="!disabled && warningsB.length" class="pa-alert pa-alert--warning" role="status">
+            <div>
+                <strong>Б · {{ observationDate(swipe.dateB) }}</strong>
+                <p v-for="message in warningsB" :key="message">{{ message }}</p>
+            </div>
+        </div>
+        <slot />
+        <p v-if="!classMode && !disabled && !swipe.available">Для шторки нужны слои обеих дат.</p>
+        <p v-if="swipe.pair?.common_pixels && !disabled">На разницу влияют сезон и условия съёмки.</p>
+    </section>
     <div class="pa-sat-mode" role="group" aria-label="Вид спутниковых данных">
         <button class="pa-sat-mode__button" :class="{ 'is-active': satelliteMode === 'snapshot' }" type="button"
             :aria-pressed="satelliteMode === 'snapshot'" @click="emit('satellite-mode', 'snapshot')">Снимок</button>
@@ -119,16 +145,4 @@ const comparableSatelliteDates = computed(() => {
         </table>
         <p class="pa-note">Процент показывает, для какой части круга есть пригодные данные снимка.</p>
     </details>
-    <section v-if="swipe.dateB && comparableSatelliteDates.length > 1" class="pa-ndvi-pair" aria-label="Сравнение NDVI">
-        <h3>Сравнение NDVI в круге {{ appliedRadius }} м</h3>
-        <p v-if="swipe.pair && !disabled" class="pa-ndvi-pair__result">
-            <strong>Разница NDVI (Б − А) · {{ deltaLabel(swipe.pair.delta_ndvi) }}</strong>
-            <span v-if="swipe.pair.common_pixels">{{ formatObservationDate(date) }}: {{ formatMeanNdvi(swipe.pair.meanA) }} → {{ formatObservationDate(swipe.dateB) }}: {{ formatMeanNdvi(swipe.pair.meanB) }}. Общие пригодные пиксели: {{ formatCircleFraction(swipe.pair.common_fraction) }} круга. Разница рассчитана до округления.</span>
-            <span v-else>В этом круге нет пикселей, пригодных на обеих датах.</span>
-        </p>
-        <p v-else-if="!disabled">Разница по общим пикселям недоступна.</p>
-        <slot />
-        <p v-if="!classMode && !disabled && !swipe.available">Для шторки нужны слои обеих дат.</p>
-        <p v-if="swipe.pair?.common_pixels && !disabled">Сезон и условия съёмки тоже влияют на NDVI. Разница сама по себе не доказывает изменение растительности.</p>
-    </section>
 </template>

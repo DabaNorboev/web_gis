@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { observationHour } from '@/utils/observationDate'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { ArrowLeft, ArrowRight } from '@lucide/vue'
 import type { AirSnapshotState } from '@/composables/useAirSnapshotRequest'
@@ -122,6 +123,23 @@ watch([rows, view], () => { pointer.value = null; focusedIndex.value = null })
 
 const archivePeriod = computed(() => formatPeriod(archiveRows.value, false))
 const selectedPeriod = computed(() => formatPeriod(rows.value, true))
+const plurals = new Intl.PluralRules('ru')
+const coverage = computed(() => {
+    const count = rows.value.length
+    const expected = day.value ? 24 : range.value === 'recent' ? 48 : range.value === 'month' ? 720 : 168
+    const notes: string[] = []
+    if (count < expected) notes.push(`Доступно ${count} из ${expected} ч`)
+    function gaps(values: number, label: string) {
+        const missing = count - values
+        if (!missing) return
+        const form = plurals.select(missing)
+        const noun = form === 'one' ? 'пропуск' : form === 'few' ? 'пропуска' : 'пропусков'
+        notes.push(`${comparisons.value ? label + ' ' : ''}${missing} ${noun}`)
+    }
+    gaps(chart.value.valueCount, metricLabel.value)
+    if (comparisons.value) gaps(chart.value.comparisonCount, 'PM₁₀')
+    return notes.join(' · ')
+})
 const timeTicks = computed(() => {
     if (rows.value.length < 8) return []
     return [0.25, 0.5, 0.75].map(fraction => {
@@ -155,6 +173,12 @@ function readHour(event: PointerEvent) {
     const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height))
     pointer.value = { index: Math.min(rows.value.length - 1, Math.floor((vertical.value ? 1 - y : x) * rows.value.length)), x, y }
 }
+function focusHour(event: FocusEvent, index: number) {
+    focusedIndex.value = index
+    if (!(event.currentTarget as HTMLElement).matches(':focus-visible')) return
+    const position = (index + 0.5) / rows.value.length
+    pointer.value = { index, x: vertical.value ? 0.5 : position, y: vertical.value ? 1 - position : 0.5 }
+}
 function moveHourFocus(event: KeyboardEvent) {
     const index = tabIndex.value
     const last = rows.value.length - 1
@@ -180,7 +204,7 @@ function retry() {
 <template>
     <section class="pa-station-detail" aria-labelledby="pa-air-station">
         <div class="pa-station-detail__header">
-            <div class="pa-station-detail__identity">
+            <div class="pa-station-detail__identity" :class="{ 'sr-only': !docked }">
                 <h2 id="pa-air-station" ref="stationHeading" tabindex="-1">Станция «{{ station.name }}»</h2>
                 <p class="pa-note" data-station-distance>{{ station.distance_m === null ? 'Расстояние до выбранного места неизвестно' : '· ' + airStationDistanceLabel(station.distance_m, true) + ' от выбранной точки' }}</p>
             </div>
@@ -203,36 +227,24 @@ function retry() {
             </div>
             <section v-if="state.phase === 'ready' || range === 'daily'" class="pa-history" aria-labelledby="pa-air-history">
                 <div class="pa-history__overview">
-                    <div v-if="state.phase === 'ready'" class="pa-history__summary">
+                    <div v-if="state.phase === 'ready' && range !== 'daily'" class="pa-history__summary">
                         <div class="pa-air-latest">
-                            <p>Последнее измерение {{ metricLabel }} на станции:</p>
+                            <p>Последнее измерение станции · {{ metricLabel }}</p>
                             <template v-if="latest">
                                 <strong>{{ rowLabel(latest) }} мкг/м³</strong>
                                 <time class="pa-air-hour" :datetime="latest.observed_at_raw.replace(' ', 'T')">
-                                    <span class="sr-only">Время по источнику: </span>{{ observationLabel(latest.observed_at_raw) }}
+                                    <span class="sr-only">Время по источнику: </span>{{ observationHour(latest.observed_at_raw) }}
                                 </time>
                             </template>
                             <p v-else>У станции нет числовых значений в архиве.</p>
                         </div>
-                        <div class="pa-air-meta">
-                            <p v-if="range === 'recent' && selectedPeriod" class="pa-note">График: {{ selectedPeriod }}</p>
-                            <p v-if="range !== 'daily' && archivePeriod" class="pa-note">Архив: {{ archivePeriod }}</p>
-                            <p class="pa-note">
-                                Обновлено:
-                                <time :datetime="state.data.last_success_at" :title="`${releaseUtc.format(new Date(state.data.last_success_at))} UTC`">
-                                    {{ releaseTime.format(new Date(state.data.last_success_at)) }} (Красноярск)
-                                </time>
-                            </p>
-                        </div>
                     </div>
                     <div ref="main" class="pa-history__main">
                         <div class="pa-history__heading">
-                            <div>
+                            <div class="pa-history__title">
                                 <h3 id="pa-air-history">{{ range === 'daily' ? 'История по дням' : comparisons ? 'История PM2,5 и PM₁₀' : currentMetric === 'pm10' ? 'История PM₁₀' : 'История PM2,5' }}</h3>
-                                <p v-if="range !== 'daily'" class="pa-note pa-air-coverage" role="status">
-                                    <template v-if="comparisons">PM2,5 </template>{{ chart.valueCount }} из {{ rows.length }} часов со значениями
-                                    <template v-if="comparisons"> · PM₁₀ {{ chart.comparisonCount }} из {{ rows.length }}</template>
-                                </p>
+                                <p v-if="range !== 'daily' && selectedPeriod" class="pa-note">{{ selectedPeriod }}</p>
+                                <p v-if="range !== 'daily' && coverage" class="pa-note pa-air-coverage" role="status">{{ coverage }}</p>
                             </div>
                             <select v-model="range" class="pa-outline"
                                 :aria-label="comparisons ? 'Период общего графика' : currentMetric === 'pm10' ? 'Период графика PM₁₀' : 'Период графика PM2,5'">
@@ -250,14 +262,14 @@ function retry() {
                         </div>
                         <PlaceAnalysisDailyAir v-if="range === 'daily'" :state="dailyState" @retry="emit('retry-daily')" />
                         <template v-else>
-                            <button v-if="day" type="button" class="pa-outline" @click="day = ''">К тепловой карте · {{ day }}</button>
+                            <button v-if="day" type="button" class="pa-outline" @click="day = ''">К тепловой карте · {{ dateLabel(day) }}</button>
                             <div v-if="hasPm10" class="pa-air-metrics" role="group" aria-label="Показатель графика">
                                 <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm25'" @click="chooseMetric('pm25')">PM2,5</button>
                                 <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm10'" @click="chooseMetric('pm10')">PM₁₀</button>
                                 <button v-if="view !== 'heat'" type="button" class="pa-outline" :aria-pressed="comparisons" @click="metric = 'both'">Вместе</button>
-                            </div>
-                            <div v-if="comparisons" class="pa-air-series-key" aria-label="Цвета рядов">
-                                <span>PM2,5</span><span>PM₁₀</span>
+                                <div v-if="comparisons" class="pa-air-series-key" aria-label="Цвета рядов">
+                                    <span>PM2,5</span><span>PM₁₀</span>
+                                </div>
                             </div>
                             <p v-if="range === 'month' && !hasPm10" class="pa-note">За эти даты нет числовых измерений PM₁₀.</p>
                             <AirHeatmap v-if="heat" :rows="rows" :selected-hour="selectedHour" :label="metricLabel"
@@ -265,7 +277,7 @@ function retry() {
                             <div v-if="!heat && mobile && rows.length" class="pa-air-hour-picker" role="group" aria-label="Почасовые показания станции">
                                 <div class="pa-chart__reading" role="status">
                                     <template v-if="panelRow">
-                                        <time :datetime="panelRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(panelRow.observed_at_raw) }}</time>
+                                        <time :datetime="panelRow.observed_at_raw.replace(' ', 'T')">{{ observationHour(panelRow.observed_at_raw) }}</time>
                                         <strong><template v-if="comparisons">PM2,5 </template>{{ reading(panelRow) }}</strong>
                                         <strong v-if="panelComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(panelComparison) }}</strong>
                                     </template>
@@ -303,7 +315,7 @@ function retry() {
                                                 :style="vertical ? { gridRow: rows.length - index } : undefined" :class="{ 'is-active': pointer?.index === index }" :data-missing-reason="row.missing_reason"
                                                 :tabindex="tabIndex === index ? 0 : -1" :aria-pressed="selectedHour === row.observed_at_raw"
                                                 :aria-label="hourButtonLabel(row, comparedRows[index])"
-                                                @focus="focusedIndex = index" @click="emit('hour', row.observed_at_raw)">
+                                                @focus="focusHour($event, index)" @blur="pointer = null" @click="emit('hour', row.observed_at_raw)">
                                                 <span v-for="(point, series) in [chart.primary.points[index], chart.secondary.points[index]]" :key="series"
                                                     v-show="point" class="pa-air-dot" :class="{ 'is-pm10': series || currentMetric === 'pm10' }"
                                                     :style="vertical ? { left: (point?.x ?? 0) + '%' } : { top: (point?.y ?? 0) + '%' }"></span>
@@ -312,9 +324,9 @@ function retry() {
                                         <div v-if="!mobile && activeRow && pointer" ref="tooltip" class="pa-chart__reading" aria-hidden="true"
                                             :class="{ 'is-left': pointer.x > 0.5, 'is-above': pointer.y > 0.5, 'is-comparing': comparisons }"
                                             :style="{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` }">
-                                            <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationLabel(activeRow.observed_at_raw) }}</time>
                                             <strong><template v-if="comparisons">PM2,5 </template>{{ reading(activeRow) }}</strong>
                                             <strong v-if="activeComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(activeComparison) }}</strong>
+                                            <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationHour(activeRow.observed_at_raw) }}</time>
                                         </div>
                                     </div>
                                     <div class="pa-chart__labels" aria-hidden="true">
@@ -347,7 +359,16 @@ function retry() {
                 </details>
             </section>
             <p class="pa-note">Источник: <a href="https://air.krasn.ru/" target="_blank" rel="noopener noreferrer">{{ station.source }}</a></p>
-            <p class="pa-note">Измерения на станции. Значение в выбранной точке неизвестно. Часовой пояс исходных меток и контроль качества неизвестны.</p>
+            <div v-if="state.phase === 'ready' && range !== 'daily'" class="pa-air-meta">
+                <p v-if="archivePeriod" class="pa-note">Архив: {{ archivePeriod }}</p>
+                <p class="pa-note">
+                    Обновлено:
+                    <time :datetime="state.data.last_success_at" :title="`${releaseUtc.format(new Date(state.data.last_success_at))} UTC`">
+                        {{ releaseTime.format(new Date(state.data.last_success_at)) }} (Красноярск)
+                    </time>
+                </p>
+            </div>
+            <p class="pa-note">Значение в выбранной точке неизвестно. Часовой пояс исходных меток и контроль качества неизвестны.</p>
             <p class="pa-note">{{ station.crs === 'EPSG:4326' ? 'Местоположение по данным источника' : 'Для этого выпуска положение станции неизвестно.' }}</p>
         </div>
     </section>
