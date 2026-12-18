@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { observationDate } from '@/utils/observationDate'
-import { computed } from 'vue'
+import { computed, useTemplateRef, watch } from 'vue'
 import { CalendarDays, Map as MapIcon, Scan } from '@lucide/vue'
 import type { SatelliteMode } from '@/place-analysis'
 import type { SatelliteData } from '@/types/placeAnalysis'
@@ -11,6 +11,7 @@ const props = defineProps<{
     catalog: SatelliteData | null
     swipe: { dateB: string; pair: ReturnType<typeof useSatelliteDateSwipe>['pair']['value']; available: boolean }
     failed: boolean
+    loading: boolean
     disabled: boolean
     satelliteMode: SatelliteMode
     satelliteScope: 'territory' | 'circle'
@@ -29,6 +30,16 @@ const emit = defineEmits<{
     swap: []
 }>()
 const opacity = defineModel<number>('opacity', { required: true })
+const comparisonHeading = useTemplateRef('comparisonHeading')
+const swapButton = useTemplateRef('swapButton')
+watch(() => props.loading ? '' : props.swipe.dateB, date => {
+    // Keep an unrelated focus change during loading, including focus on the map divider.
+    if (!date || !comparisonHeading.value) return
+    if (document.activeElement?.id === 'pa-sat-date-b' || document.activeElement === swapButton.value) {
+        comparisonHeading.value.focus({ preventScroll: true })
+        comparisonHeading.value.scrollIntoView({ block: 'start' })
+    }
+}, { flush: 'post' })
 const satelliteDates = computed(() => props.catalog?.available_dates ?? [])
 const warningsB = computed(() => satelliteWarningMessages(satelliteDates.value.find(item => item.date === props.swipe.dateB)))
 function deltaLabel(delta: number | null) {
@@ -48,8 +59,17 @@ const comparableSatelliteDates = computed(() => {
 
 <template>
     <section v-if="swipe.dateB && comparableSatelliteDates.length > 1" class="pa-ndvi-pair" aria-label="Сравнение NDVI">
-        <h3>Сравнение NDVI в круге {{ appliedRadius }} м</h3>
-        <div v-if="swipe.pair && !disabled" class="pa-ndvi-pair__result">
+        <h3 ref="comparisonHeading" tabindex="-1">Сравнение NDVI в круге {{ appliedRadius }} м</h3>
+        <p class="pa-ndvi-direction">
+            А · {{ formatObservationDate(date) }} → Б · {{ formatObservationDate(swipe.dateB) }}
+            <strong v-if="date > swipe.dateB">Обратный порядок дат</strong>
+        </p>
+        <p v-if="date.slice(5, 7) !== swipe.dateB.slice(5, 7)" class="pa-ndvi-season">
+            <strong>Снимки за разные месяцы.</strong> Разница NDVI может быть связана с сезонностью и условиями съёмки.
+        </p>
+        <p v-else>На разницу влияют сезон и условия съёмки.</p>
+        <p v-if="loading" role="status">Загружаем данные для сравнения…</p>
+        <div v-else-if="swipe.pair && !disabled" class="pa-ndvi-pair__result">
             <template v-if="swipe.pair.common_pixels">
                 <div class="pa-ndvi-delta">Разница NDVI (Б − А) <strong>{{ deltaLabel(swipe.pair.delta_ndvi) }}</strong></div>
                 <p>Средние по общим пикселям · {{ formatCircleFraction(swipe.pair.common_fraction) }} круга</p>
@@ -68,8 +88,7 @@ const comparableSatelliteDates = computed(() => {
             </div>
         </div>
         <slot />
-        <p v-if="!classMode && !disabled && !swipe.available">Для шторки нужны слои обеих дат.</p>
-        <p v-if="swipe.pair?.common_pixels && !disabled">На разницу влияют сезон и условия съёмки.</p>
+        <p v-if="!loading && !classMode && !disabled && !swipe.available">Для шторки нужны слои обеих дат.</p>
     </section>
     <div class="pa-sat-mode" role="group" aria-label="Вид спутниковых данных">
         <button class="pa-sat-mode__button" :class="{ 'is-active': satelliteMode === 'snapshot' }" type="button"
@@ -120,7 +139,7 @@ const comparableSatelliteDates = computed(() => {
                 : (satelliteMode === 'ndvi' ? 'Показать NDVI на карте' : 'Показать снимок на карте') }}
         </button>
         <template v-if="swipe.dateB">
-            <button type="button" class="pa-outline" :disabled="disabled" @click="emit('swap')">Поменять А и Б</button>
+            <button ref="swapButton" type="button" class="pa-outline" :disabled="disabled" @click="emit('swap')">Поменять А и Б</button>
             <button type="button" class="pa-outline" @click="emit('date-b', '')">Убрать Б</button>
         </template>
     </div>

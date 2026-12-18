@@ -68,6 +68,12 @@
 .pa-ndvi-pair .pa-alert { margin: 0; }
 .pa-ndvi-pair h3 { font-size: 13px; font-weight: 650; color: var(--pa-ink); }
 .pa-ndvi-pair p { font-size: 12px; color: var(--pa-muted); }
+.pa-ndvi-pair .pa-ndvi-direction { font-size: 14px; font-weight: 600; color: var(--pa-ink); }
+.pa-ndvi-direction strong { display: block; color: var(--pa-accent); }
+.pa-ndvi-pair .pa-ndvi-season {
+    padding: 8px 10px; border-left: 3px solid var(--pa-accent); border-radius: 4px;
+    background: var(--pa-accent-soft); color: var(--pa-ink); font-size: 13px;
+}
 .pa-ndvi-pair p + p { margin-top: 2px; }
 .pa-ndvi-pair__result { display: grid; width: 100%; gap: 5px; font-size: 13px; }
 .pa-ndvi-delta, .pa-ndvi-dates > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }

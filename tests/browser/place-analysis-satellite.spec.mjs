@@ -102,7 +102,7 @@ test('NDVI class layers share the circle counts and switch without another reque
             earlier_mean_ndvi: 0.3, later_mean_ndvi: 0.45, delta_ndvi: 0.15 }]
         if (!request.ndvi_pair) return
         const empty = { area_m2: 0, fraction: 0 }, full = { area_m2: 120000, fraction: 1 }
-        data.ndvi_pair = { ...request.ndvi_pair, date_a: later, width: 40, height: 40, common_pixels: 1200,
+        data.ndvi_pair = { ...request.ndvi_pair, date_a: earlier, width: 40, height: 40, common_pixels: 1200,
             coordinates: [[92.89, 56.01], [92.91, 56.01], [92.91, 55.99], [92.89, 55.99]],
             changes: { cells: '3'.repeat(1200) + '0'.repeat(400), groups: [empty, empty, full] },
             zones: { cells: '2'.repeat(1200) + '0'.repeat(400), groups: [empty, full, empty, empty] } }
@@ -120,7 +120,7 @@ test('NDVI class layers share the circle counts and switch without another reque
     await onlyA.click()
     await expect(onlyA).toHaveAttribute('aria-pressed', 'false')
     expect(state.calls.filter(call => call.ndvi_pair)).toHaveLength(1)
-    options.holdDate = later
+    options.holdDate = earlier
     const threshold = page.getByLabel('Порог T для NDVI ≥ T')
     await threshold.fill('0.42')
     await threshold.press('Tab')
@@ -155,6 +155,12 @@ test('one place compares two NDVI dates through a keyboard-operated map swipe', 
     await expect(page.locator('.pa-ndvi-pair__result')).toHaveCount(0)
     await second.selectOption(earlier)
     await showAnalysisSheet(page)
+    const pair = page.locator('.pa-ndvi-pair')
+    await expect(pair.locator('.pa-ndvi-direction')).toContainText('07.05.2024 → Б · 15.08.2024')
+    await expect(pair.getByText('Снимки за разные месяцы.')).toBeVisible()
+    await expect(page.locator('.pa-ndvi-delta strong')).toHaveText('+0,15')
+    await page.getByRole('button', { name: 'Поменять А и Б' }).click()
+    await expect(pair.getByText('Обратный порядок дат')).toBeVisible()
     await expect(page.locator('.pa-ndvi-pair__result')).toContainText('− А) -0,15')
     const warning = page.getByText(/Synthetic early-spring snow/)
     await expect(page.locator('.pa-ndvi-pair [role=status]').filter({ has: warning })).toContainText('Б · 7 мая 2024')
@@ -496,6 +502,8 @@ test('date B chosen while A loads survives the response without showing stale co
     await second.selectOption(later)
     await expect(second).toHaveValue(later)
     await expect(page.locator('.pa-ndvi-pair__result')).toHaveCount(0)
+    await expect(page.getByText('Загружаем данные для сравнения…')).toBeVisible()
+    await expect(page.getByText('Разница по общим пикселям недоступна.')).toHaveCount(0)
     const response = responseFor(state.held().request().postDataJSON(), { satellite: 'READY' })
     response.blocks.satellite.data.date_comparisons = [{ earlier, later, common_pixels: 1200, common_fraction: 0.75,
         earlier_mean_ndvi: 0.3, later_mean_ndvi: 0.45, delta_ndvi: 0.15 }]

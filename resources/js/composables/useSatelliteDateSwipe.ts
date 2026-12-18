@@ -30,7 +30,9 @@ export function useSatelliteDateSwipe(
 
     function setDateB(date: string) {
         if (date && (!days.value.includes(date) || !days.value.includes(dateA.value) || date === dateA.value)) return
+        const startChronologically = !dateB.value && date !== '' && date < dateA.value
         dateB.value = date
+        if (startChronologically) swap()
         position.value = 50
     }
     function swap() {
