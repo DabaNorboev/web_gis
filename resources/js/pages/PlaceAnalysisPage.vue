@@ -20,7 +20,7 @@ import LocalAddressSearch from '@/components/place-analysis/LocalAddressSearch.v
 import PointAddressReference from '@/components/place-analysis/PointAddressReference.vue'
 import { useAnalysisSearch } from '@/composables/useAnalysisSearch'
 import { useMapPointSelection } from '@/composables/useMapPointSelection'
-import { usePrimarySelection } from '@/composables/usePrimarySelection'
+import { cityCenter, usePrimarySelection } from '@/composables/usePrimarySelection'
 import { ndviBands } from '@/utils/satellite'
 import PlaceNdviLegend from '@/components/place-analysis/PlaceNdviLegend.vue'
 import { useAnalysisAirHistory } from '@/composables/useAnalysisAirHistory'
@@ -340,6 +340,14 @@ const {
     preferencesOpen, radiusOpen, closeHeaderPopovers,
 } = header
 
+function analyzeExample() {
+    search.clearSearchDraft()
+    void primary.draft.validateSelection(cityCenter, () => {
+        primary.commitPoint(cityCenter)
+        void nextTick(focusPlaceControl)
+    })
+}
+
 function activatePlaceControl() {
     if (pickMode.value || moveMode.value) cancelPoint()
     else if (hasSelection.value) togglePlaceMenu()
@@ -571,7 +579,9 @@ onMounted(() => {
                             </section>
                         </div>
                     </div>
-                    <AnalysisStart v-else-if="!hasSelection" :drafting="pickMode || !!pendingPoint">
+                    <AnalysisStart v-else-if="!hasSelection" :drafting="pickMode || !!pendingPoint" :checking="checkingSelection"
+                        :vegetation="vegetationEnabled" :comparison="placeComparisonEnabled"
+                        @search="search.focusAddressSearch" @point="activatePlaceControl" @example="analyzeExample">
                         <PlaceBuildingStats v-if="mapRef?.viewportBuildingStats" class="pa-card pa-card--analysis is-ready"
                             v-bind="mapRef.viewportBuildingStats" @retry="mapRef?.retryBuildings()" />
                     </AnalysisStart>
@@ -625,7 +635,7 @@ onMounted(() => {
                                     <div ref="inlineAirHistory"></div>
                                 </template>
                                 <template #satellite-controls="{ catalog, failed, disabled }">
-                                    <SatelliteControls :catalog="catalog" :failed="failed" :disabled="disabled"
+                                    <SatelliteControls :catalog="catalog" :failed="failed" :disabled="disabled" :loading="analysis.blocks.satellite.phase === 'loading'"
                                         :swipe="{ dateB, pair: swipePair, available: swipeAvailable }" v-model:opacity="satelliteOpacity"
                                         @date-b="changeDateB" @swap="swapDates"
                                         :date="realDate" :satellite-mode="satelliteMode" :satellite-scope="satelliteScope" :applied-radius="appliedRadius"

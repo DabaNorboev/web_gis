@@ -52,6 +52,27 @@ test('root is the only screen; retired URLs redirect, demo is gone and stored re
     await expect(page.locator('.pa-objects > li')).toHaveCount(1)
 })
 
+test('city centre example checks coverage and requests actual point analysis', async ({ page }) => {
+    const calls = []
+    await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
+    await page.route('**/api/v1/place-analysis/selection', route => {
+        calls.push(route.request().postDataJSON())
+        return route.fulfill({ json: { status: 'INSIDE' } })
+    })
+    await page.route('**/api/v1/place-analysis', route => {
+        const request = route.request().postDataJSON()
+        calls.push(request.place)
+        return route.fulfill({ json: responseFor(request, { poi: 'READY' }) })
+    })
+    await page.goto('/')
+    await showAnalysisSheet(page)
+    await page.getByRole('button', { name: /Посмотреть пример/ }).click()
+    await expect(page.getByRole('tab', { name: 'Обзор' })).toBeVisible()
+    await expect.poll(() => calls.length).toBeGreaterThan(1)
+    expect(calls[0]).toEqual({ lon: 92.85, lat: 56.01 })
+    for (const point of calls.slice(1)) expect(point).toEqual({ kind: 'point', ...calls[0] })
+})
+
 test('initial state explains selection and unlocks tabs only after a point is confirmed', async ({ page }) => {
     const requests = []
     await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
@@ -62,13 +83,14 @@ test('initial state explains selection and unlocks tabs only after a point is co
     await page.goto('/')
     await showAnalysisSheet(page)
     await expect(page.getByRole('heading', { name: 'Анализ территории' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Анализ территории' }).getByRole('button')).toHaveCount(0)
-    await expect(page.getByText('Выберите адрес или точку на карте.', { exact: true })).toBeVisible()
+    const start = page.getByRole('region', { name: 'Анализ территории' })
+    await expect(start.getByRole('button', { name: 'Выбрать точку' })).toBeVisible()
+    await expect(start.getByText('Выберите адрес или точку на карте.')).toBeVisible()
     const radius = page.getByRole('banner').getByRole('button', { name: 'Радиус 500 м', exact: true })
     await expect(radius).toHaveCount(0)
     await expect(page.getByRole('tablist')).toHaveCount(0)
     await expect(page.getByRole('tabpanel')).toHaveCount(0)
-    await page.getByRole('banner').getByRole('combobox', { name: 'Поиск адреса' }).focus()
+    await start.getByRole('button', { name: 'Найти адрес' }).click()
     await expect(page.getByRole('combobox', { name: 'Поиск адреса', exact: true })).toBeFocused()
     await expect(page.getByRole('button', { name: 'Анализировать место', exact: true })).toHaveCount(0)
     await expect(page.locator('[data-analysis-block]')).toHaveCount(0)
