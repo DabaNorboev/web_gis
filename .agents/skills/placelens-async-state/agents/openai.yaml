@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Асинхронное состояние"
+  short_description: "Проверяет отмену, повторы и запоздалые ответы"

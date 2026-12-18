@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createSSRApp, reactive } from 'vue'
-import { renderToString } from 'vue/server-renderer'
+import { reactive } from 'vue'
 import { facts, topics } from './support/overview-dependencies.mjs'
 import { profile, places } from '../browser/fixtures.mjs'
 const pair = () => Object.fromEntries(['left','right'].map((side,index) => {

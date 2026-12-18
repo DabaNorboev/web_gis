@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Общие элементы интерфейса"
+  short_description: "Выбирает UI-компоненты и проверяет читаемость подписей"

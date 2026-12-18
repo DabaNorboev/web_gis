@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Контракт Laravel и API"
+  short_description: "Разделяет слои Laravel и сверяет JSON с TypeScript"

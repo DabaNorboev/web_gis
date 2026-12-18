@@ -29,7 +29,6 @@ export function useHomeWorkspace(onChange: (selection: HomeSelection) => void) {
     function activate(next: HomeMapContext) {
         context.value = next
         if (next.kind === 'profile') activeSide.value = next.side
-        else if ((next.kind === 'trip' || next.kind === 'pick-street') && next.trip.scenario === 'addresses') activeSide.value = next.trip.side
     }
     function showSide(side: SideKey) {
         clearSearch(); searching.value = !sides[side].id

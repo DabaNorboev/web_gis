@@ -1,3 +1,4 @@
+import { mapLibreWorker } from '../../scripts/maplibre-worker.mjs'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -32,7 +33,7 @@ try {
         resolve: { alias: { '@': join(root, 'resources/js') } },
         plugins: [
             { name: 'smoke-offline-style', enforce: 'pre', load(id) { if (id.split('?')[0] === basemapPath) return JSON.stringify(offlineStyle) } },
-            vue(), tailwindcss(),
+            mapLibreWorker(), vue(), tailwindcss(),
         ],
         build: { outDir: output, emptyOutDir: true, manifest: 'manifest.json', rollupOptions: { input: join(root, 'tests/browser/entry.mjs') } },
     })

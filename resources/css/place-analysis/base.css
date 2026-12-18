@@ -1,0 +1,35 @@
+.pa-page {
+    height: 100dvh;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: clip;
+    background: var(--pa-canvas);
+    color: var(--pa-ink);
+    font-family: 'Instrument Sans', 'Segoe UI', sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.pa-page *,
+.pa-page *::before,
+.pa-page *::after { box-sizing: border-box; }
+.pa-page button,
+.pa-page input,
+.pa-page select { font: inherit; }
+.pa-page button { cursor: pointer; }
+.pa-page button:disabled { cursor: default; opacity: .62; }
+.pa-page :focus-visible { outline: 3px solid var(--pa-focus); outline-offset: 2px; }
+
+.pa-skip {
+    position: fixed;
+    left: 12px;
+    top: 12px;
+    z-index: 60;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--pa-accent);
+    color: var(--pa-on-accent);
+    transform: translateY(-160%);
+}
+.pa-skip:focus { transform: translateY(0); }

@@ -11,7 +11,7 @@ class AirDailyHistory
 {
     public const MINIMUM_HOURS = 18;
 
-    public function read(string $version, string $station, string $source, string $endRaw): ?array
+    public function read(string $version, string $station, string $source, string $endRaw, bool $hourly): ?array
     {
         $path = config('air.root').'/hourly-history.sqlite3';
         if (! in_array('sqlite', PDO::getAvailableDrivers(), true) || is_link($path) || ! is_file($path) || ! is_readable($path)) {
@@ -31,6 +31,28 @@ class AirDailyHistory
             if ($pin === false || $pin['snapshot_version'] !== $version || $pin['end_exclusive'] !== $endRaw) {
                 return null;
             }
+            $params = ['source' => $source, 'station' => $station,
+                'start' => $start->format('Y-m-d H:i:s'), 'end' => $end->format('Y-m-d H:i:s')];
+            if ($hourly) {
+                $query = $archive->prepare(<<<'SQL'
+                    SELECT observed_at_raw, indicator, value, field_present FROM observations
+                    WHERE source = :source AND station_id = :station
+                      AND observed_at_raw >= :start AND observed_at_raw < :end
+                    SQL);
+                $query->execute($params);
+                $series = [];
+                foreach ($query as $row) {
+                    $value = $row['value'];
+                    if ($value !== null && (! is_numeric($value) || ! is_finite((float) $value)
+                        || ! $row['field_present'] || ($row['indicator'] === 'pm10' && $value < 0))) {
+                        return null;
+                    }
+                    $series[$row['indicator']][$row['observed_at_raw']] = $row;
+                }
+                $archive->commit();
+
+                return ['begin' => $start, 'end' => $end, 'series' => $series];
+            }
             $query = $archive->prepare(<<<'SQL'
                 SELECT substr(observed_at_raw, 1, 10) AS day, indicator, count(value) AS hours, avg(value) AS mean
                 FROM observations
@@ -38,8 +60,7 @@ class AirDailyHistory
                   AND observed_at_raw >= :start AND observed_at_raw < :end
                 GROUP BY day, indicator
                 SQL);
-            $query->execute(['source' => $source, 'station' => $station,
-                'start' => $start->format('Y-m-d H:i:s'), 'end' => $end->format('Y-m-d H:i:s')]);
+            $query->execute($params);
             $readings = [];
             foreach ($query->fetchAll(PDO::FETCH_ASSOC) as $row) {
                 $hours = (int) $row['hours'];

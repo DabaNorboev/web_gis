@@ -15,7 +15,15 @@ use Tests\PostgisTestCase;
 
 class PharmacyPoiTest extends PostgisTestCase
 {
+    use \Tests\Support\ExportsPoiContracts;
+
     private string $directory;
+
+    public function test_synthetic_poi_api_contract(): void
+    {
+        $this->import($this->document([$this->node(1)]));
+        $this->exportPoiContract('pharmacy');
+    }
 
     protected function setUp(): void
     {

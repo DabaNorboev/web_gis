@@ -4,13 +4,27 @@ import type { Point, Polygon, MultiPolygon } from 'geojson'
 
 export type AnalysisBlockKey = 'poi' | 'satellite' | 'air'
 type CorePoiCategory = 'grocery' | 'pharmacy' | 'official_stop' | 'park'
-type EducationPoiCategory = 'school' | 'kindergarten'
-export type PoiCategory = CorePoiCategory | EducationPoiCategory
-type PoiCategories<T> = Record<CorePoiCategory, T> & Partial<Record<EducationPoiCategory, T>>
+type OptionalPoiCategory = 'school' | 'kindergarten' | 'post_office' | 'library' | 'playground'
+    | 'food' | 'finance' | 'medical' | 'sport' | 'culture'
+export type PoiCategory = CorePoiCategory | OptionalPoiCategory
+type PoiCategories<T> = Record<CorePoiCategory, T> & Partial<Record<OptionalPoiCategory, T>>
 export interface AnalysisPoint { lon: number; lat: number }
 export type AnalysisPlace = { kind: 'address'; address_id: string } | ({ kind: 'point' } & AnalysisPoint) | { kind: 'address'; selection_token: string }
 export interface StationSelection { selected_ids: string[]; radius_m: number }
+export interface NdviOptions { date_b: string; catalog_sha256: string; epsilon: number; threshold: number }
+export interface NdviClasses { cells: string; groups: { area_m2: number | null; fraction: number | null }[] }
+export type NdviCorners = [[number, number], [number, number], [number, number], [number, number]]
+export interface NdviPair extends NdviOptions {
+    date_a: string
+    width: number
+    height: number
+    coordinates: NdviCorners
+    common_pixels: number
+    changes: NdviClasses
+    zones: NdviClasses
+}
 export interface PlaceAnalysisInput {
+    ndvi_pair?: NdviOptions
     analysis_version?: 2
     expected_place?: GeocodedPlace
     place: AnalysisPlace
@@ -20,6 +34,7 @@ export interface PlaceAnalysisInput {
     blocks?: AnalysisBlockKey[]
 }
 export interface AnalysisRequest {
+    ndvi_pair?: NdviOptions
     analysis_version?: 2
     expected_place?: GeocodedPlace
     place: AnalysisPlace
@@ -47,6 +62,8 @@ export interface AnalysisPoi {
     source_version?: string | null
     source_url?: string | null
     limitations?: string | null
+    subtype?: string
+    container_id?: string | null
     identity_note?: string | null
     id: string; category: PoiCategory; name: string | null; address: string | null
     geometry: Point | Polygon | MultiPolygon; point: AnalysisPoint; distance_m: number
@@ -70,6 +87,7 @@ export interface SatelliteReleaseRef {
     scenes: SatelliteScene[]; warnings: SatelliteWarning[]; limitations: string[]
 }
 export interface SatelliteCoverage {
+    ndvi_band_pixels?: number[]
     circle_pixels: number; source_footprint_pixels: number; prepared_pixels: number
     outside_rectangle_pixels: number; inside_rectangle_outside_target_pixels: number
     geographic_pixels: number; usable_pixels: number
@@ -115,7 +133,17 @@ export interface SatelliteSelected {
     warnings?: SatelliteWarning[]
     limitations?: string[]
 }
+export interface SatelliteDateComparison {
+    earlier: string
+    later: string
+    common_pixels: number
+    common_fraction: number
+    earlier_mean_ndvi: number | null
+    later_mean_ndvi: number | null
+    delta_ndvi: number | null
+}
 export interface SatelliteData {
+    ndvi_pair?: NdviPair
     status: 'READY'
     reason: null
     catalog_sha256: string
@@ -124,6 +152,9 @@ export interface SatelliteData {
     mask_version: string
     legend_version: string
     available_dates: SatelliteReleaseRef[]
+    recommended?: { date: string; layers: SatelliteSelected['layers'] }
+    date_comparisons?: SatelliteDateComparison[]
+    ndvi_rasters?: { date: string; raster: SatelliteRasterSource }[]
     releases: SatelliteRelease[]
     delivery_status: 'READY' | 'UNAVAILABLE'
     legend: SatelliteLegend
@@ -134,7 +165,7 @@ export interface AirObservation {
     observed_at_utc: null
     value: number | null
     row_present: boolean
-    missing_reason: 'SOURCE_ROW_MISSING' | 'SOURCE_VALUE_NULL_OR_ABSENT' | null
+    missing_reason: 'SOURCE_ROW_MISSING' | 'SOURCE_VALUE_NULL_OR_ABSENT' | 'SOURCE_FIELD_MISSING' | 'SOURCE_VALUE_NULL' | null
     qc: 'UNKNOWN'
     qc_reason: 'SOURCE_QC_NOT_PROVIDED' | 'SOURCE_ROW_MISSING'
 }
@@ -191,6 +222,8 @@ export interface AirStationHistoryRequest {
     snapshot_version: string
     station_id: string
 }
+export type AirRange = 'recent' | 'archive' | 'month' | 'daily'
+export type AirHourlyRequest = AirStationHistoryRequest & { archiveEnd?: string }
 export interface AirStationHistory extends AirSnapshotRef {
     station_id: string
     source: 'air.krasn.ru/project/9'

@@ -12,7 +12,16 @@ use Tests\PostgisTestCase;
 
 class GroceryPoiTest extends PostgisTestCase
 {
+    use \Tests\Support\ExportsPoiContracts;
+
     private string $directory;
+
+    public function test_synthetic_poi_api_contract(): void
+    {
+        DB::table('dataset_imports')->where('dataset_key', 'pharmacy')->update(['is_active' => false]);
+        $this->import([$this->node(1)]);
+        $this->exportPoiContract('grocery');
+    }
 
     protected function setUp(): void
     {

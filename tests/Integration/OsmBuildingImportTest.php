@@ -283,6 +283,80 @@ class OsmBuildingImportTest extends TestCase
         $this->assertNotNull(DB::selectOne("SELECT to_regclass('building_migration_test.osm_buildings') name")->name);
     }
 
+    public function test_building_statistics_count_independent_footprints_by_category_and_scope(): void
+    {
+        $footprint = $this->ring(92.9999, 55.9999, 93.0001, 56.0001);
+        $this->import([
+            $this->way(21, ['building' => 'residential', 'height' => '12.5 m', 'building:levels' => '9', 'min_height' => '2'], $footprint),
+            $this->way(22, ['building:part' => 'yes'], $footprint),
+            $this->way(23, ['amenity' => 'cafe', 'building:levels' => '2'], $footprint),
+            $this->way(24, coordinates: $this->ring(93.0199, 55.9999, 93.0201, 56.0001)),
+        ]);
+        $provider = app(\App\Services\Analysis\BuildingMap::class);
+        $circle = $provider->read(['lon' => 93, 'lat' => 56, 'radius_m' => 200]);
+        $this->assertSame('COVERED', $circle['coverage']);
+        $this->assertSame(2, $circle['total']);
+        $this->assertSame(1, $circle['counts']->residential);
+        $this->assertSame(1, $circle['counts']->business);
+        $this->assertCount(2, $circle['geometry']['features']);
+        $this->assertEquals(['category' => 'residential', 'height_m' => 12.5, 'base_m' => 2, 'height_source' => 'height'],
+            $circle['geometry']['features'][0]['properties']);
+        $this->assertEquals(['category' => 'business', 'height_m' => 6, 'base_m' => 0, 'height_source' => 'levels'],
+            $circle['geometry']['features'][1]['properties']);
+
+        $viewport = $provider->read(['west' => 92.99, 'south' => 55.99, 'east' => 93.03, 'north' => 56.01]);
+        $this->assertSame(3, $viewport['total']);
+        $this->assertSame(1, $viewport['counts']->unknown);
+        $this->assertEquals(['category' => 'unknown', 'height_m' => null, 'base_m' => null, 'height_source' => 'unavailable'],
+            $viewport['geometry']['features'][2]['properties']);
+    }
+
+    public function test_building_radius_includes_the_edge_between_display_polygon_vertices(): void
+    {
+        $ways = [];
+        foreach ([999, 1000, 1001] as $metres) {
+            $point = DB::selectOne(<<<'SQL'
+                SELECT ST_X(p) AS lon, ST_Y(p) AS lat FROM (
+                    SELECT ST_Project(ST_SetSRID(ST_Point(93,56),4326)::geography, ?::float8, radians(5.625))::geometry AS p
+                ) projected
+                SQL, [$metres]);
+            $ways[] = $this->way($metres, coordinates: $this->ring($point->lon, $point->lat,
+                $point->lon + .00001, $point->lat + .00001));
+        }
+        $this->import($ways);
+        $circle = app(\App\Services\Analysis\BuildingMap::class)->read(['lon' => 93, 'lat' => 56, 'radius_m' => 1000]);
+        $this->assertSame(2, $circle['total']);
+    }
+
+    public function test_building_scope_uses_screen_corners_and_snapshot_boundary(): void
+    {
+        $this->import([
+            $this->way(1, coordinates: $this->ring(92.9999, 55.9999, 93.0001, 56.0001)),
+            $this->way(2, coordinates: $this->ring(93.008, 56.008, 93.009, 56.009)),
+        ]);
+        $path = '/api/v1/place-analysis/buildings';
+        $viewport = ['scope' => 'viewport', 'west' => 92.99, 'south' => 55.99, 'east' => 93.01, 'north' => 56.01];
+        $this->postJson($path, $viewport)->assertOk()->assertJsonPath('total', 2);
+        $corners = [[92.99, 56], [93, 56.01], [93.01, 56], [93, 55.99]];
+        $this->postJson($path, $viewport + ['corners' => $corners])->assertOk()->assertJsonPath('total', 1);
+        $corners[0][0] = 90;
+        $this->postJson($path, $viewport + ['corners' => $corners])->assertUnprocessable();
+
+        $provider = app(\App\Services\Analysis\BuildingMap::class);
+        $edge = $provider->read(['lon' => 92, 'lat' => 56, 'radius_m' => 500]);
+        $this->assertSame('PARTIAL', $edge['coverage']);
+        $this->assertNull($edge['total']);
+        $this->assertSame(0, $edge['found']);
+        $outside = $provider->read(['west' => 91, 'south' => 56, 'east' => 91.1, 'north' => 56.1]);
+        $this->assertSame('OUTSIDE', $outside['coverage']);
+        $this->assertNull($outside['total']);
+        DB::table('dataset_imports')->where('id', $edge['snapshot_id'])->update(['configuration' => '{}']);
+        $unknown = $provider->read($viewport);
+        $this->assertSame('UNKNOWN', $unknown['coverage']);
+        $this->assertNull($unknown['total']);
+        $this->assertSame(2, $unknown['found']);
+    }
+
     private function import(array $elements, array $options = []): array
     {
         $this->write($elements);

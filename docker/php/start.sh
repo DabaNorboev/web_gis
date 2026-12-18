@@ -14,4 +14,8 @@ if [ -n "${SATELLITE_RUNTIME:-}${SATELLITE_RUNTIME_SHA256:-}${SATELLITE_DELIVERY
         printf '%s\n' "$value" | LC_ALL=C grep -Eq '^[a-f0-9]{64}$' || { echo "$key must be a trusted lowercase SHA-256." >&2; exit 1; }
     done
 fi
-exec docker-php-entrypoint php-fpm
+case "${PHP_FPM_PROFILE:-default}" in
+    default) exec docker-php-entrypoint php-fpm ;;
+    parallel) exec docker-php-entrypoint php-fpm -y /var/www/html/docker/php/parallel.conf ;;
+    *) echo 'PHP_FPM_PROFILE must be default or parallel.' >&2; exit 1 ;;
+esac

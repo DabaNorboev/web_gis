@@ -1,0 +1,12 @@
+name: placelens-prepare
+services:
+  prepare:
+    build: .
+    user: "${LOCAL_UID:-1000}:${LOCAL_GID:-1000}"
+    volumes:
+      - ../../scripts:/work/scripts:ro
+      - ../../resources/gis:/work/resources/gis:ro
+      - ../../config/satellite:/work/config/satellite:ro
+      - ../../data:/work/data
+    entrypoint: ["python"]
+    command: ["scripts/prepare-local.py"]

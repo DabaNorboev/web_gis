@@ -66,6 +66,11 @@ class AirSnapshotApiTest extends TestCase
             ->assertJsonPath('blocks.air.data.counts', ['selected' => 1, 'unlocated' => 2])
             ->assertJsonPath('blocks.air.data.freshness', 'UNKNOWN')
             ->assertJsonCount(3, 'blocks.air.data.stations')->json();
+        $narrow = $request;
+        $narrow['stations']['radius_m'] = 1000;
+        $this->postJson('/api/v1/place-analysis', $narrow)->assertOk()
+            ->assertJsonPath('station_selection.radius_m', 1000)
+            ->assertJsonPath('blocks.air.data.stations', $summary['blocks']['air']['data']['stations']);
         $raw = json_decode(File::get($input.'/raw/air-2026-week.json'), true, flags: JSON_THROW_ON_ERROR)['data'];
         $catalog = array_column(json_decode(File::get($input.'/raw/air-project9-api.json'), true, flags: JSON_THROW_ON_ERROR)['data']['sites'], null, 'id');
         $histories = [];
@@ -127,6 +132,21 @@ class AirSnapshotApiTest extends TestCase
             ->assertJsonPath('blocks.poi.status', 'READY')->assertJsonPath('blocks.satellite.status', 'READY');
 
         $this->python('tests/air/test_refresh.py', 'publish-fixture', $this->root);
+        // A separate process releases the lock even if a blocking read regresses.
+        $publisher = new Process([PHP_BINARY, '-r',
+            '$f = fopen($argv[1], "rb"); if (flock($f, LOCK_EX)) { echo "locked"; sleep(3); }',
+            $this->root.'/.publish.lock']);
+        $publisher->start();
+        try {
+            $this->assertTrue($publisher->waitUntil(fn ($type, $output) => $output === 'locked'));
+            $this->postJson('/api/v1/place-analysis', self::POINT)->assertOk()
+                ->assertJsonPath('blocks.air.code', 'AIR_SOURCE_UNAVAILABLE')
+                ->assertJsonPath('blocks.poi.status', 'READY')->assertJsonPath('blocks.satellite.status', 'READY');
+            $this->assertTrue($publisher->isRunning());
+        } finally {
+            $publisher->stop(0);
+        }
+
         $request = self::POINT + ['blocks' => ['air'], 'stations' => ['selected_ids' => ['1001']]];
         $summary = $this->postJson('/api/v1/place-analysis', $request)->assertOk()
             ->assertJsonPath('blocks.air.data.stations.0.lon', null)
@@ -260,10 +280,28 @@ class AirSnapshotApiTest extends TestCase
             ->assertJsonPath('days.29.day', '2026-08-08')
             ->assertJsonPath('days.29.pm2_5.hours', 18)->assertJsonPath('days.29.pm2_5.value', 0)
             ->assertJsonPath('days.29.pm10.hours', 24)->assertJsonPath('days.29.pm10.value', 12);
+        $insert->execute(['air.krasn.ru/project/9', '1001', '2026-07-10 00:00:00', 'pm2_5', 7, $version, '[]']);
+        $db->exec("UPDATE observations SET field_present=0 WHERE observed_at_raw='2026-08-08 19:00:00' AND indicator='pm2_5'");
+        $monthly = $url.'?period=30d-hourly';
+        $this->getJson($monthly)->assertOk()->assertJsonCount(720, 'rows')->assertJsonCount(720, 'pm10_rows')
+            ->assertJsonPath('window_raw.begin_inclusive', '2026-07-10 00:00:00')
+            ->assertJsonPath('window_raw.end_exclusive', '2026-08-09 00:00:00')
+            ->assertJsonPath('rows.0.value', 7)->assertJsonPath('pm10_rows.0.missing_reason', 'SOURCE_ROW_MISSING')
+            ->assertJsonPath('rows.672.value', 9)->assertJsonPath('rows.696.value', 0)
+            ->assertJsonPath('rows.714.missing_reason', 'SOURCE_VALUE_NULL')
+            ->assertJsonPath('rows.715.missing_reason', 'SOURCE_FIELD_MISSING')
+            ->assertJsonPath('rows.719.observed_at_raw', '2026-08-08 23:00:00')
+            ->assertJsonPath('pm10_rows.719.value', 12);
+        $this->getJson($this->historyPath(str_repeat('0', 64), '1001').'?period=30d-hourly')->assertConflict();
+        $db->exec("UPDATE archive_state SET end_exclusive='2026-08-09 00:00:00'");
+        $this->getJson($monthly)->assertServiceUnavailable();
+        $db->exec("UPDATE archive_state SET end_exclusive='2026-08-09 04:00:00', snapshot_version='obsolete'");
+        $this->getJson($monthly)->assertServiceUnavailable();
         $this->getJson($url.'?period%5B%5D=30d')->assertUnprocessable();
         $this->getJson($this->historyPath($version, '999').'?period=30d')->assertNotFound();
         $this->getJson($this->historyPath(str_repeat('0', 64), '1001').'?period=30d')->assertConflict();
         $db->exec('DELETE FROM archive_state');
+        $this->getJson($monthly)->assertServiceUnavailable()->assertJsonPath('code', 'AIR_ARCHIVE_UNAVAILABLE');
         $this->getJson($url.'?period=30d')->assertServiceUnavailable()->assertJsonPath('code', 'AIR_ARCHIVE_UNAVAILABLE');
         $this->getJson($url)->assertOk()->assertJsonCount(4, 'rows');
         Http::assertNothingSent();

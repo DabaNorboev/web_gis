@@ -1,8 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadModule, loadComponent } from './support/vue-component.mjs'
+import { loadModule } from './support/vue-component.mjs'
 import * as vue from 'vue'
-import * as ssr from 'vue/server-renderer'
 
 const build = (ref, shallowRef, onBeforeUnmount, fetchAddressProfile) => loadModule(new URL('../../resources/js/composables/useAddressProfile.ts', import.meta.url), {
     vue: { ...vue, ref, shallowRef, onBeforeUnmount }, '@/api/profiles': { fetchAddressProfile },
@@ -50,7 +49,3 @@ test('unknown ID, unavailable address source and network failure remain distinct
         code = 0; await state.load(); assert.equal(state.status.value, 'ready')
     } finally { dispose() }
 })
-
-const display = loadModule(new URL('../../resources/js/utils/metricDisplay.ts', import.meta.url))
-const metric = (value, availability = 'AVAILABLE', unit = '%') => ({ key: 'example', value, unit, source: 'OpenStreetMap', dataset_import_id: 1,
-    observed_at: null, source_updated_at: '2026-10-18T20:25:06Z', calculated_at: '2026-10-19T18:00:00Z', quality: { method: value === null ? null : 'DERIVED', availability, freshness: 'UNKNOWN', reason: 'Ограничения источника.' } })

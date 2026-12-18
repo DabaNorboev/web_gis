@@ -1,4 +1,4 @@
-import { startPointSelection } from './support/map-controls.mjs'
+import { showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
@@ -28,6 +28,22 @@ for(const mode of ['ready','zero','partial','limited','error'])test(`official st
     await page.getByRole('button',{name:'Использовать точку',exact:true}).click()
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
     await page.getByRole('tab',{name:'Что рядом',exact:true}).click()
+    if (mode === 'ready') {
+        const sources = page.locator('.pa-sources')
+        await sources.locator(':scope > summary').click()
+        const osm = sources.locator('.pa-source-group').filter({ hasText: 'OpenStreetMap' })
+        const heading = osm.locator('summary')
+        await expect(heading).toHaveCount(1)
+        await expect(heading).toContainText('Продукты, Аптеки')
+        await expect(heading).toContainText('Версия от 31.05.2025')
+        await expect(osm.locator('li').first()).toBeHidden()
+        await heading.press('Enter')
+        await expect(osm.locator('li')).toHaveText([
+            /Продукты · снимок №14/, /Аптеки · снимок №15/,
+        ])
+        await expect(osm.locator('li').first()).toBeVisible()
+        await sources.locator(':scope > summary').click()
+    }
     await page.getByRole('button',{name:`Остановки (${mode==='error'?'—':mode==='zero'?'0':mode==='limited'?'7':'2'})`,exact:true}).click()
     if(mode==='ready'||mode==='partial'||mode==='limited'){
         await expect(page.locator('.pa-objects > li')).toHaveCount(2)
@@ -37,20 +53,23 @@ for(const mode of ['ready','zero','partial','limited','error'])test(`official st
         const row=page.locator('.pa-objects [data-poi-id="official-stop:3965"] > button');await row.click()
         await expect(page.locator('.pa-map-marker[data-poi-id="official-stop:3965"]')).toHaveAttribute('aria-pressed','true')
         await page.getByText('Источники данных', { exact: true }).click()
-        await expect(page.getByText('Дата источника: 31.05.2025', { exact: true })).toBeVisible()
-        const fullVersion = page.getByText('20250531T1612', { exact: true })
+        const official = page.locator('.pa-source-group').filter({ hasText: 'Официальные остановки' })
+        await expect(official.getByText('Версия от 31.05.2025', { exact: true })).toBeVisible()
+        const fullVersion = official.getByText('Версия: 20250531T1612', { exact: true })
         await expect(fullVersion).toBeHidden()
-        await page.getByText('Полная версия источника', { exact: true }).click()
+        await official.locator('summary').click()
         await expect(fullVersion).toBeVisible()
-        await expect(page.getByText(/Официальный набор остановок \(24bpd\)/)).toBeVisible()
-        await expect(page.getByRole('link',{name:'Паспорт набора'})).toHaveAttribute('href','https://www.24bpd.ru/opendata/2466231215-stoppingpoints/')
+        await expect(official.getByText('24bpd', { exact: true })).toBeVisible()
+        await expect(official.getByRole('link',{name:'Паспорт набора'})).toHaveAttribute('href','https://www.24bpd.ru/opendata/2466231215-stoppingpoints/')
         await expect(page.locator('.pa-object-details')).toHaveCount(0)
         await page.getByRole('tab',{name:'Обзор',exact:true}).click()
+        await showAnalysisSheet(page, 'collapsed')
+        await page.evaluate(() => window.__smokeMapIn('.pa-map').setZoom(17))
         const marker=page.locator('.pa-map-marker[data-poi-id="official-stop:3966"]');await marker.focus();await marker.press('Enter')
         await expect(page.locator('.pa-objects [data-poi-id="official-stop:3966"] > button')).toHaveAttribute('aria-pressed','true')
     }else{
         await expect(page.locator('.pa-map-marker')).toHaveCount(0)
-        if(mode==='zero')await expect(page.getByText('Остановки · 0 в круге',{exact:true})).toBeVisible()
+        if(mode==='zero')await expect(page.locator('.pa-stop-found')).toHaveText('В используемых источниках объекты в круге не найдены.')
         else {await expect(page.getByRole('status').filter({hasText:'Ошибка категории:'})).toBeVisible();await expect(page.locator('.pa-stop-found')).toHaveCount(0)}
     }
     for(const [label,id] of [['Продукты','osm:node:1'],['Аптеки','osm:node:2']]){
@@ -73,7 +92,7 @@ test('official found count follows radius and place; failed category never becom
     await expect(page.locator('.pa-objects > li')).toHaveCount(2) // A limited list must not redefine found_count.
     // Pan after entering pick mode: focusing the map can resize/refit its viewport.
     await choose([93.1,56.1]);await page.getByRole('button',{name:'Остановки (0)',exact:true}).click()
-    await expect(page.locator('.pa-stop-found')).toHaveText('Остановки · 0 в круге');await expect(page.locator('.pa-map-marker')).toHaveCount(0)
+    await expect(page.locator('.pa-stop-found')).toHaveText('В используемых источниках объекты в круге не найдены.');await expect(page.locator('.pa-map-marker')).toHaveCount(0)
     fail=true;await page.getByRole('button',{name:'Обновить объекты',exact:true}).click()
     await expect(page.getByRole('status').filter({hasText:'Ошибка категории:'})).toBeVisible();await expect(page.locator('.pa-stop-found')).toHaveCount(0)
 })

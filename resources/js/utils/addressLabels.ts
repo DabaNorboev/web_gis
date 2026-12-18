@@ -34,3 +34,17 @@ export function distinguishAddressLabels(labels: string[], noun: string | readon
         return `${label} · ${typeof noun === 'string' ? noun : noun[position]} ${index}`
     })
 }
+
+const levelLabels = { house: 'Дом', street: 'Улица', locality: 'Местность' }
+export function geocodingSuggestionDetail(candidate: GeocodingCandidate, duplicate: boolean) {
+    const level = candidate.precision.level
+    const type = level ? levelLabels[level] : 'Тип адреса не подтверждён'
+    const { locality } = candidate.components
+    const settlement = locality && (duplicate || locality.trim().toLocaleLowerCase('ru') !== 'красноярск') ? locality : null
+    const note = level === 'house'
+        ? candidate.number_match === 'MISMATCH' ? 'Номер отличается' : !candidate.can_confirm ? 'Требуется уточнение' : null
+        : level === 'street' && candidate.number_match !== 'NOT_REQUESTED' ? 'Без номера дома' : null
+    const position = duplicate && candidate.point
+        ? `${candidate.point.lat.toFixed(4)}, ${candidate.point.lon.toFixed(4)}` : null
+    return [type, settlement, note, position].filter(Boolean).join(' · ')
+}

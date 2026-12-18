@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { AirSnapshotState } from '@/composables/useAirSnapshotRequest'
 import type { AirDailyHistory } from '@/types/placeAnalysis'
+import { observationDate } from '@/utils/observationDate'
 import { airDateLabel } from '@/utils/airObservation'
 
 const props = defineProps<{ state: AirSnapshotState<AirDailyHistory> }>()
@@ -11,12 +12,15 @@ const days = computed(() => props.state.phase === 'ready' ? props.state.data.day
 const hasPm10 = computed(() => days.value.some(day => day.pm10.hours > 0))
 const readings = computed(() => days.value.map(day => day[hasPm10.value ? metric.value : 'pm2_5']))
 const index = ref(29)
+const preview = ref<number | null>(null)
+const displayed = computed(() => preview.value ?? index.value)
 watch(days, () => {
+    preview.value = null
     index.value = Math.max(0, days.value.length - 1)
     metric.value = 'pm2_5'
 })
-const selected = computed(() => readings.value[index.value])
-const selectedDay = computed(() => days.value[index.value]?.day)
+const selected = computed(() => readings.value[displayed.value])
+const selectedDay = computed(() => days.value[displayed.value]?.day)
 const values = computed(() => readings.value.flatMap(reading => reading.value === null ? [] : [reading.value]))
 const number = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 3 })
 const plot = computed(() => {
@@ -35,9 +39,9 @@ const plot = computed(() => {
     }
 })
 
-function selectDay(event: MouseEvent) {
+function dayAt(event: MouseEvent) {
     const { left, width } = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    index.value = Math.min(days.value.length - 1, Math.max(0, Math.floor((event.clientX - left) * days.value.length / width)))
+    return Math.min(days.value.length - 1, Math.max(0, Math.floor((event.clientX - left) * days.value.length / width)))
 }
 </script>
 
@@ -61,9 +65,10 @@ function selectDay(event: MouseEvent) {
         <p class="pa-note">{{ airDateLabel(days[0]!.day) }} — {{ airDateLabel(days.at(-1)!.day) }} · среднее за сутки</p>
         <div class="pa-daily-air__chart" aria-hidden="true" :class="{ 'is-pm10': metric === 'pm10' }">
             <div class="pa-daily-air__scale"><span>{{ number.format(plot.max) }}</span><span v-if="plot.max !== plot.min">{{ number.format(plot.min) }}</span></div>
-            <div class="pa-daily-air__plot" @click="selectDay">
+            <div class="pa-daily-air__plot" @pointermove="event => { if (event.pointerType !== 'touch') preview = dayAt(event) }"
+                @pointerleave="preview = null" @pointercancel="preview = null" @click="index = dayAt($event); preview = null">
                 <div class="pa-daily-air__baseline" :style="{ bottom: `${plot.baseline}%` }"></div>
-                <div class="pa-daily-air__column" v-for="(day, i) in days" :key="day.day" :class="{ 'is-current': i === index }">
+                <div class="pa-daily-air__column" v-for="(day, i) in days" :key="day.day" :class="{ 'is-current': i === displayed }">
                     <span v-if="plot.bars[i]" class="pa-daily-air__bar" :style="plot.bars[i]"></span>
                     <span v-else class="pa-daily-air__gap"></span>
                 </div>
@@ -75,15 +80,15 @@ function selectDay(event: MouseEvent) {
             </div>
         </div>
         <p v-if="selected && selectedDay" class="pa-daily-air__detail" role="status">
-            {{ airDateLabel(selectedDay) }} ·
+            {{ observationDate(selectedDay) }} ·
             <strong>{{ selected.value !== null ? `${number.format(selected.value)} мкг/м³` : selected.hours ? 'Недостаточно данных' : 'Нет данных' }}</strong>
-            · {{ selected.hours }} из 24 числовых часов
+            <span v-if="selected.hours < 24"> · {{ selected.hours }} из 24 ч</span>
         </p>
         <label class="pa-daily-air__slider">Посмотреть день
-            <input v-model.number="index" type="range" min="0" :max="days.length - 1"
-                :aria-valuetext="selectedDay ? airDateLabel(selectedDay) : undefined">
+            <input v-model.number="index" @focus="preview = null" @keydown="preview = null" type="range" min="0" :max="days.length - 1"
+                :aria-valuetext="days[index] ? observationDate(days[index].day) : undefined">
         </label>
-        <p class="pa-note">{{ values.length }} из 30 дней со средним. Для расчёта нужно не менее {{ state.data.minimum_hours }} числовых часов.</p>
+        <p class="pa-note"><template v-if="values.length < days.length">Дней без среднего — {{ days.length - values.length }}. </template>Для среднего нужно не менее {{ state.data.minimum_hours }} ч с данными.</p>
     </section>
 </template>
 

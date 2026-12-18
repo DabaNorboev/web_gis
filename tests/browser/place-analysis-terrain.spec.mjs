@@ -1,4 +1,4 @@
-import { enableVegetation, openMapLayers, openMapSettings } from './support/map-controls.mjs'
+import { enableVegetation, openMapLayers, openMapSettings, showSatelliteInLayers } from './support/map-controls.mjs'
 import { expect, test } from '@playwright/test'
 import { GeoJSONVT } from '@maplibre/geojson-vt'
 import { fromGeojsonVt } from '@maplibre/vt-pbf'
@@ -62,8 +62,18 @@ async function openAnalysis(page, withStation = false) {
     await page.getByRole('button', { name: 'Использовать точку', exact: true }).press('Enter')
     const marker = page.locator('.pa-map-marker[data-poi-id="osm:node:1"]')
     await expect(marker).toBeVisible()
+    await expect.poll(() => analysisRequests.length).toBe(4)
+    expect(analysisRequests.at(-1)).toMatchObject({ blocks: ['satellite'], date: '2024-08-15' })
     await openMapSettings(page)
     return { mode, flat, relief, marker, analysisRequests }
+}
+
+async function openVegetationWithMarkers(page, withStation = false) {
+    await openMapLayers(page)
+    await page.getByRole('button', { name: 'Закрепить — Объекты рядом' }).press('Enter')
+    if (withStation) await page.getByRole('button', { name: 'Закрепить — Станции воздуха' }).press('Enter')
+    await openMapSettings(page)
+    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).press('Enter')
 }
 
 test('3D loads terrain on demand and fits the selected place while preserving analysis', async ({ page }) => {
@@ -73,12 +83,13 @@ test('3D loads terrain on demand and fits the selected place while preserving an
         return route.fulfill(terrainReply)
     })
     const { mode, flat, relief, marker, analysisRequests } = await openAnalysis(page)
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+    await openVegetationWithMarkers(page)
     const date = page.getByLabel('Дата снимка', { exact: true })
     await date.selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
-    const scope = page.getByLabel('Где показать слой на карте')
+    const scope = page.getByLabel('Область на карте')
     await scope.selectOption('circle')
+    await showSatelliteInLayers(page)
     await page.evaluate(() => {
         const map = window.__smokeMapIn('.pa-map')
         const { lng, lat } = map.getCenter()
@@ -146,12 +157,13 @@ test('satellite basemap refreshes attribution and preserves terrain and analysis
     await page.route('**/api/v1/basemap/imagery/*/*/*', route => route.fulfill({ contentType: 'image/png', body: imageryPng }))
     await page.route(terrainTiles, route => route.fulfill(terrainReply))
     const { relief, marker, analysisRequests } = await openAnalysis(page)
-    await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+    await openVegetationWithMarkers(page)
     const date = page.getByLabel('Дата снимка', { exact: true })
     await date.selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
-    const scope = page.getByLabel('Где показать слой на карте')
+    const scope = page.getByLabel('Область на карте')
     await scope.selectOption('circle')
+    await showSatelliteInLayers(page)
     const requestCount = analysisRequests.length
 
     const basemap = page.getByRole('group', { name: 'Подложка карты' })
@@ -262,7 +274,7 @@ test('satellite basemap restores the vector map after a failure and retries with
     await page.evaluate(zoom => window.__smokeMapIn('.pa-map').jumpTo({ zoom }), before.zoom)
     expect(await readMap(page)).toEqual(before)
     await expect(marker).toBeAttached()
-    expect(analysisRequests).toHaveLength(3)
+    expect(analysisRequests).toHaveLength(4)
 })
 
 for (const [mode, failure] of [['2D', '503'], ['3D', '503'], ['2D', 'stall']]) {
@@ -283,12 +295,13 @@ for (const [mode, failure] of [['2D', '503'], ['3D', '503'], ['2D', 'stall']]) {
         const { relief, marker, analysisRequests } = await openAnalysis(page, true)
         const station = page.locator('.pa-map-station[data-station-id="1001"]')
         await expect(station).toBeAttached()
-        await page.getByRole('tab', { name: 'Растительность', exact: true }).press('Enter')
+        await openVegetationWithMarkers(page, true)
         const date = page.getByLabel('Дата снимка', { exact: true })
         await date.selectOption('2024-05-07')
         await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
-        const scope = page.getByLabel('Где показать слой на карте')
+        const scope = page.getByLabel('Область на карте')
         await scope.selectOption('circle')
+        await showSatelliteInLayers(page)
         if (mode === '3D') {
             await relief.press('Enter')
             await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
@@ -370,7 +383,7 @@ test('individual imagery tile errors preserve satellite during startup and movem
     await expect(page.locator('.pa-imagery-credit')).toBeVisible()
     await expect(page.getByRole('alert').filter({ hasText: 'Спутниковая подложка недоступна' })).toHaveCount(0)
     expect(await readMap(page)).toEqual(moved)
-    expect(analysisRequests).toHaveLength(3)
+    expect(analysisRequests).toHaveLength(4)
 })
 
 test('initial imagery tile failure restores vector and retries', async ({ page }) => {
@@ -390,7 +403,69 @@ test('initial imagery tile failure restores vector and retries', async ({ page }
     await alert.getByRole('button', { name: 'Повторить' }).press('Enter')
     await expect(page.locator('.pa-imagery-credit')).toBeVisible()
     expect(await readMap(page)).toEqual(before)
-    expect(analysisRequests).toHaveLength(3)
+    expect(analysisRequests).toHaveLength(4)
+})
+
+test('building categories color 3D roofs and walls and keep unknown heights flat', async ({ page }) => {
+    const footprint = (category, west, height) => ({
+        type: 'Feature',
+        properties: { category, height_m: height, base_m: height === null ? null : 0 },
+        geometry: { type: 'Polygon', coordinates: [[[west, 56.0108], [west + .0002, 56.0108],
+            [west + .0002, 56.0111], [west, 56.0111], [west, 56.0108]]] },
+    })
+    const features = [footprint('residential', 92.851, 18), footprint('institutions', 92.8515, null)]
+    await page.route(terrainTiles, route => route.fulfill(terrainReply))
+    await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: { provider: 'google_direct' } }))
+    await page.route(/^https:\/\/mt1\.google\.com\/vt\//, route =>
+        route.fulfill({ ...terrainReply, body: imageryPng }))
+    await page.route('**/api/v1/place-analysis/buildings', route => route.fulfill({ json: {
+        scope: route.request().postDataJSON().scope, snapshot_id: 7, total: 2, found: 2, coverage: 'COVERED',
+        counts: { residential: 1, institutions: 1 }, map_limited: false,
+        geometry: { type: 'FeatureCollection', features },
+    } }))
+    const { flat, relief } = await openAnalysis(page)
+    await openMapLayers(page)
+    const checkbox = page.getByRole('checkbox', { name: 'Категории и статистика зданий' })
+    await checkbox.check()
+    const buildingDetails = page.getByRole('button', { name: 'Статистика зданий в радиусе' })
+    await buildingDetails.press('Enter')
+    await expect(page.getByRole('region', { name: 'Статистика по зданиям' })).toContainText('Всего в наборе: 2')
+    await buildingDetails.press('Space')
+    await expect(checkbox).toBeChecked()
+    await openMapSettings(page)
+    const layer = 'pa-categorized-buildings-3d'
+    const categories = id => page.evaluate(id => {
+        const map = window.__smokeMapIn('.pa-map')
+        return [...new Set(map.queryRenderedFeatures({ layers: [id] }).map(item => item.properties.category))].sort()
+    }, id)
+    const zoomToFootprints = () => page.evaluate(() => {
+        window.__smokeMapIn('.pa-map').jumpTo({ center: [92.8513, 56.011], zoom: 16 })
+    })
+    await zoomToFootprints()
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['institutions', 'residential'])
+    await expect.poll(() => categories(layer)).toEqual([])
+    await relief.click()
+    await zoomToFootprints()
+    await expect.poll(() => categories(layer)).toEqual(['residential'])
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['institutions'])
+    const color = await page.evaluate(id => window.__smokeMapIn('.pa-map').getPaintProperty(id, 'fill-extrusion-color'), layer)
+    expect(color).toEqual(expect.arrayContaining(['residential', '#88715c']))
+    await page.getByRole('button', { name: 'Спутниковый фон', exact: true }).click()
+    await expect(page.locator('.pa-imagery-credit')).toBeVisible()
+    await expect.poll(() => categories(layer)).toEqual(['residential'])
+    expect(await page.evaluate(id => {
+        const ids = window.__smokeMapIn('.pa-map').getStyle().layers.map(layer => layer.id)
+        return ids.indexOf('pa-imagery-basemap') < ids.indexOf(id)
+    }, layer)).toBe(true)
+    await openMapLayers(page)
+    await checkbox.uncheck()
+    await expect.poll(() => categories(layer)).toEqual([])
+    await checkbox.check()
+    await expect.poll(() => categories(layer)).toEqual(['residential'])
+    await openMapSettings(page)
+    await flat.click()
+    await expect.poll(() => categories(layer)).toEqual([])
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['institutions', 'residential'])
 })
 
 test('3D buildings follow the map theme and render on both basemaps', async ({ page }) => {
@@ -523,7 +598,7 @@ test('3D buildings follow the map theme and render on both basemaps', async ({ p
     expect(await layer()).toBeNull()
     await expect(note).toHaveCount(0)
     expect((await readMap(page)).circle).toEqual(initial.circle)
-    expect(analysisRequests).toHaveLength(3)
+    expect(analysisRequests).toHaveLength(4)
 })
 
 test('individual terrain tile failures keep 3D during startup and camera movement', async ({ page }) => {
@@ -571,7 +646,7 @@ test('individual terrain tile failures keep 3D during startup and camera movemen
     expect(afterMove.pitch).toBeCloseTo(55, 8)
     expect(await page.evaluate(() => window.__smokeMapIn('.pa-map').getBearing())).toBeCloseTo(75, 8)
     await expect(marker).toBeAttached()
-    expect(analysisRequests).toHaveLength(3)
+    expect(analysisRequests).toHaveLength(4)
 })
 
 for (const status of [404, 503]) {
@@ -585,7 +660,6 @@ for (const status of [404, 503]) {
             })
         })
         const { flat, relief, marker, analysisRequests } = await openAnalysis(page)
-        await expect.poll(() => analysisRequests.length).toBe(3)
         const initial = await readMap(page)
         await relief.click()
         const message = page.getByText('Рельеф недоступен. Карта переключена в 2D.', { exact: true })
@@ -603,6 +677,82 @@ for (const status of [404, 503]) {
         await expect(message).toHaveCount(0)
         await expect(relief).toHaveAttribute('aria-pressed', 'true')
         await expect.poll(async () => (await readMap(page)).elevation).toBeCloseTo(240, 6)
-        expect(analysisRequests).toHaveLength(3)
+        expect(analysisRequests).toHaveLength(4)
     })
 }
+
+test('building shadows render on the regular 3D map by day only', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-06-21T05:00:00Z'))
+    await page.route(terrainTiles, route => route.fulfill(terrainReply))
+    await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: {
+        provider: 'google', max_zoom: 19, tile_size: 256, attribution: 'Map data © Google',
+    } }))
+    await page.route('**/api/v1/basemap/imagery/*/*/*', route => route.fulfill({ contentType: 'image/png', body: imageryPng }))
+    await page.route('**/api/v1/place-analysis/buildings', route => route.fulfill({ json: {
+        scope: 'viewport', snapshot_id: 7, total: 2, found: 2, coverage: 'COVERED', counts: { residential: 2 }, map_limited: false,
+        geometry: { type: 'FeatureCollection', features: [18, null].map(height => ({
+            type: 'Feature', properties: { category: 'residential', height_m: height, base_m: height === null ? null : 0 },
+            geometry: { type: 'Polygon', coordinates: [[[92.86, 56.01], [92.8602, 56.01],
+                [92.8602, 56.0102], [92.86, 56.0102], [92.86, 56.01]]] },
+        })) },
+    } }))
+    await page.goto('/')
+    await expect.poll(() => page.evaluate(() => !!window.__smokeMapIn('.pa-map')?.getSource('pa-building-shadows'))).toBe(true)
+    await page.evaluate(() => {
+        const map = window.__smokeMapIn('.pa-map')
+        const query = map.querySourceFeatures.bind(map)
+        map.addSource('openmaptiles', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+        map.querySourceFeatures = (id, opts) => id === 'openmaptiles' && opts?.sourceLayer === 'building'
+            ? [{ render_height: 60, render_min_height: 0 }, { render_height: 30, render_min_height: 0, hide_3d: 1 },
+                { render_height: 30 }].map(properties => ({
+                type: 'Feature', properties, geometry: { type: 'Polygon',
+                    coordinates: [[[92.85,56.01],[92.8502,56.01],[92.8502,56.0102],[92.85,56.0102],[92.85,56.01]]] },
+            })) : query(id, opts)
+        map.jumpTo({ zoom: 16 })
+    })
+    await page.getByRole('button', { name: 'Вид карты', exact: true }).press('Enter')
+    const shadows = page.getByRole('checkbox', { name: 'Тени от зданий' })
+    const projected = () => page.evaluate(async () =>
+        (await window.__smokeMapIn('.pa-map').getSource('pa-building-shadows').getData()).features)
+    const count = async () => (await projected()).length
+    await expect.poll(count).toBe(0)
+    await expect(shadows).toHaveCount(0)
+    await page.getByRole('button', { name: '3D', exact: true }).press('Enter')
+    await shadows.check()
+    await expect.poll(count).toBe(5)
+    expect(await page.evaluate(() => window.__smokeMapIn('.pa-map').getPaintProperty('pa-building-shadows', 'fill-layer-opacity'))).toBe(.28)
+    const summer = await projected()
+    const date = page.getByLabel('Дата моделирования теней')
+    await expect(date).toHaveValue('2026-06-21')
+    await expect(page.getByText('Восход ≈', { exact: false })).toBeVisible()
+    await date.fill('2026-12-11')
+    await expect.poll(projected).not.toEqual(summer)
+    await page.getByLabel('Время моделирования теней').fill('15:00')
+    await expect.poll(count).toBe(5)
+    await page.getByRole('slider', { name: 'Шкала времени теней' }).press('End')
+    await expect(page.getByLabel('Время моделирования теней')).toHaveValue('23:59')
+    await expect(page.getByText('В это время солнце за горизонтом.')).toBeVisible()
+    await expect.poll(count).toBe(0)
+    await page.getByLabel('Время моделирования теней').fill('12:00')
+    await expect.poll(count).toBe(5)
+    await openMapLayers(page)
+    const categories = page.getByRole('checkbox', { name: 'Категории и статистика зданий' })
+    await categories.check()
+    await expect.poll(async () => (await projected())[0]?.geometry.coordinates[0][0][0]).toBeGreaterThan(92.855)
+    await expect.poll(count).toBe(5)
+    await categories.uncheck()
+    await expect.poll(async () => (await projected())[0]?.geometry.coordinates[0][0][0]).toBeLessThan(92.855)
+
+    await openMapSettings(page)
+    await page.getByRole('button', { name: 'Спутниковый фон', exact: true }).press('Enter')
+    await expect(page.locator('.pa-imagery-credit')).toContainText('Map data © Google')
+    await expect(shadows).toHaveCount(0)
+    await expect.poll(count).toBe(0)
+    await page.getByRole('button', { name: 'Карта', exact: true }).press('Enter')
+    await expect(shadows).toBeChecked()
+    await expect.poll(count).toBeGreaterThan(0)
+
+    await page.getByRole('button', { name: '2D', exact: true }).press('Enter')
+    await expect(shadows).toHaveCount(0)
+    await expect.poll(count).toBe(0)
+})

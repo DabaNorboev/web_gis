@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { Search } from '@lucide/vue'
 import { useAddressSearch } from '@/composables/useAddressSearch'
 import { localAddressLabel, localAddressType } from '@/utils/addressLabels'
 import { resolveAddress } from '@/api/searchProfiles'
@@ -141,7 +142,8 @@ function key(event: KeyboardEvent) {
 <template>
     <div v-show="enabled" class="pa-geocoding">
         <form class="pa-search" role="search" @submit.prevent="submit" @focusout="leaveList" @keydown.esc.prevent="clearDraft">
-            <input :id="`${idPrefix}-query`" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" :aria-label="label" aria-autocomplete="list" :aria-controls="`${idPrefix}-options`" :aria-expanded="open && !!options.length" :aria-activedescendant="open && activeIndex >= 0 ? `${idPrefix}-${activeIndex}` : undefined" placeholder="Поиск адреса в Красноярске" @keydown="key" @focus="open = true">
+            <Search class="pa-search__icon" :size="16" aria-hidden="true" />
+            <input :id="`${idPrefix}-query`" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" :aria-label="label" aria-autocomplete="list" :aria-controls="`${idPrefix}-options`" :aria-expanded="open && !!options.length" :aria-activedescendant="open && activeIndex >= 0 ? `${idPrefix}-${activeIndex}` : undefined" placeholder="Поиск адреса" @keydown="key" @focus="open = true">
             <button v-if="query" class="pa-search__clear" type="button" aria-label="Очистить поиск" @click="query = ''; clearDraft()">×</button>
             <div v-if="open && options.length" :id="`${idPrefix}-options`" class="pa-suggestions" role="listbox" aria-label="Локальные адреса">
                 <div v-for="group in groups" :key="group.result.id" class="pa-address-group" role="group" :aria-label="group.title">

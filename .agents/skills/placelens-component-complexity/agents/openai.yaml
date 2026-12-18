@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Сложность компонентов"
+  short_description: "Выявляет независимые обязанности и связи Vue"

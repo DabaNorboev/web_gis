@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as vue from 'vue'
 import { loadModule } from './support/vue-component.mjs'
-import { candidate, selection, envelope } from './fixtures/geocoding.mjs'
+import { candidate, selection } from './fixtures/geocoding.mjs'
 const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url))
 const pause = ms => new Promise(r => setTimeout(r, ms))
 function setup(enabled = vue.ref(true)) {

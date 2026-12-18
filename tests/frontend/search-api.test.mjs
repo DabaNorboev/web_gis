@@ -32,8 +32,7 @@ function selected(keys = ['parks']) {
 function client(fetch) {
     const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url), {}, { fetch })
     return { ...errors, ...loadModule(new URL('../../resources/js/api/searchProfiles.ts', import.meta.url), { './errors': errors }),
-        ...loadModule(new URL('../../resources/js/api/profiles.ts', import.meta.url), { './errors': errors }),
-        ...loadModule(new URL('../../resources/js/api/trips.ts', import.meta.url), { './errors': errors }) }
+        ...loadModule(new URL('../../resources/js/api/profiles.ts', import.meta.url), { './errors': errors }) }
 }
 const ok = value => ({ ok: true, json: async () => value })
 const signal = () => new AbortController().signal
@@ -49,17 +48,8 @@ test('every authoritative backend code has an explicit explanation and action, i
         assert.equal(value.action === 'none' ? value.actionLabel === null : typeof value.actionLabel === 'string', true, key)
     }
     // A runtime fallback must not make a newly added known backend code pass coverage.
-    assert.equal(Object.hasOwn(reasonRegistry, 'routing.NEW_BACKEND_CODE'), false)
-    assert.equal(explainReason('routing', 'NEW_BACKEND_CODE').action, 'inspect')
-})
-
-test('UNKNOWN, unknown location, and CHOOSE remain distinct without guessing an endpoint', () => {
-    assert.equal(explainReason('road_choice_status', 'UNKNOWN', 'target').action, 'inspect')
-    assert.equal(explainReason('road_choice_status', 'CHOOSE', 'target').action, 'refine')
-    assert.equal(explainReason('road_choice_status', 'CHOOSE', 'unknown').action, 'inspect')
-    assert.equal(explainReason('routing', 'SNAP_THROUGH_BUILDING', 'route').action, 'inspect')
-    assert.equal(explainReason('routing', 'OUTSIDE_CONFIRMED_COVERAGE', 'target').action, 'none')
-    assert.equal(explainReason('routing', 'ROUTER_UNAVAILABLE').action, 'retry')
+    assert.equal(Object.hasOwn(reasonRegistry, 'resolver.NEW_BACKEND_CODE'), false)
+    assert.equal(explainReason('resolver', 'NEW_BACKEND_CODE').action, 'inspect')
 })
 
 test('resolver validates exact identity and exposes capabilities without asking for a profile', async () => {
@@ -125,7 +115,6 @@ test('HTTP errors retain status/code/Retry-After without raw response text and p
         const api = client(async () => ({ ok: false, status, headers: { get: () => '12' }, json: async () => ({ code, message: 'Synthetic private body' }) }))
         await assert.rejects(api.resolveAddress('osm:node:1', signal()), e => e.kind === 'http' && e.status === status && e.code === code && e.retryAfter === '12' && !e.message.includes('private'))
         await assert.rejects(api.fetchAddressProfile('osm:node:1', 300, signal()), e => e instanceof api.ProfileRequestError && e.status === status)
-        await assert.rejects(api.fetchTrips({ mode: 'driving', start: { lon: .12, lat: .23 }, places: [] }, signal()), e => e.kind === 'http' && e.status === status && e.retryAfter === '12')
     }
 })
 
@@ -139,10 +128,10 @@ test('network, timeout, cancellation and malformed JSON remain separate failures
 
 test('request explanation uses status/code and transport kind, never a guessed message', () => {
     const failure = { kind: 'http', status: 429, code: null }
-    assert.equal(explainRequestFailure('routing', failure), reasonRegistry['http.RATE_LIMITED'])
+    assert.equal(explainRequestFailure('resolver', failure), reasonRegistry['http.RATE_LIMITED'])
     assert.equal(explainRequestFailure('resolver', { ...failure, status: 404, code: 'ADDRESS_NOT_FOUND' }).action, 'refine')
-    assert.equal(explainRequestFailure('routing', { ...failure, code: 'FUTURE_UNKNOWN_CODE' }).action, 'inspect')
-    assert.equal(explainRequestFailure('routing', { kind: 'cancelled', status: null, code: null }).action, 'none')
-    assert.notEqual(explainRequestFailure('routing', { kind: 'network', status: null, code: null }).explanation,
-        explainRequestFailure('routing', { kind: 'timeout', status: null, code: null }).explanation)
+    assert.equal(explainRequestFailure('resolver', { ...failure, code: 'FUTURE_UNKNOWN_CODE' }).action, 'inspect')
+    assert.equal(explainRequestFailure('resolver', { kind: 'cancelled', status: null, code: null }).action, 'none')
+    assert.notEqual(explainRequestFailure('resolver', { kind: 'network', status: null, code: null }).explanation,
+        explainRequestFailure('resolver', { kind: 'timeout', status: null, code: null }).explanation)
 })

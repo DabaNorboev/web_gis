@@ -4,7 +4,6 @@ namespace App\Services\Weather;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 class WindRoseProvider
@@ -19,7 +18,7 @@ class WindRoseProvider
     {
         $end = now(self::TIMEZONE)->startOfDay()->subDay();
 
-        return Cache::remember('weather:wind-rose:ifs:v1:'.$end->toDateString(), 3600, fn () => $this->fetch($end));
+        return WeatherCache::remember('weather:wind-rose:ifs:v1:'.$end->toDateString(), 3600, fn () => $this->fetch($end));
     }
 
     private function fetch(Carbon $end): ?array

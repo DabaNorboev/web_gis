@@ -11,7 +11,9 @@
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body>
-        <div id="app"></div>
+        <div id="app">
+            <p class="p-4 [@media(scripting:none)]:hidden" role="status">Загружаем PlaceLens…</p>
+        </div>
         <noscript>Для просмотра интерактивной карты PlaceLens включите JavaScript.</noscript>
     </body>
 </html>

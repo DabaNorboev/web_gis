@@ -16,6 +16,27 @@ class OsmGroceryReader
 
     public function __construct(private OsmSnapshotReader $snapshot, private OsmAddressGeometry $geometry) {}
 
+    public function dataset(): string
+    {
+        return static::DATASET;
+    }
+
+    public function rules(): array
+    {
+        return [static::TAG => static::SHOPS];
+    }
+
+    public static function matches(array $tags, array $rules): bool
+    {
+        foreach ($rules as $key => $values) {
+            if (in_array($tags[$key] ?? null, $values, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function read(string $contents): array
     {
         return $this->snapshot->read($contents);
@@ -30,7 +51,7 @@ class OsmGroceryReader
             if (! is_array($tags) || array_filter($tags, fn ($v) => ! is_string($v))) {
                 throw new RuntimeException('Invalid grocery tags.');
             }
-            if (! in_array($tags[static::TAG] ?? null, static::SHOPS, true)) {
+            if (! self::matches($tags, $this->rules())) {
                 continue;
             }
             $inactive = false;

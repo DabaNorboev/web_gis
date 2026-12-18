@@ -4,7 +4,6 @@ namespace App\Services\Analysis;
 
 use App\Services\Geocoding\GeocodingScope;
 use App\Services\Gis\AnalysisArea;
-use Illuminate\Http\Exceptions\HttpResponseException;
 use Throwable;
 
 class PlaceServiceArea
@@ -22,8 +21,9 @@ class PlaceServiceArea
         try {
             return $result + ['point' => $point, 'radius_m' => $radius]
                 + $this->area->forPoint($point['lon'], $point['lat'], $radius);
-        } catch (Throwable) {
-            $this->reject('SELECTION_PREVIEW_UNAVAILABLE', 'Не удалось построить круг предпросмотра. Попробуйте ещё раз.', 503);
+        } catch (Throwable $error) {
+            AnalysisFailure::record('SELECTION_PREVIEW_UNAVAILABLE', $error);
+            throw new PlaceAreaException('SELECTION_PREVIEW_UNAVAILABLE');
         }
     }
 
@@ -31,19 +31,26 @@ class PlaceServiceArea
     {
         try {
             $covered = $this->scope->covers($point);
-        } catch (Throwable) {
-            $this->reject('SERVICE_AREA_UNAVAILABLE', 'Не удалось проверить границу Красноярска. Попробуйте ещё раз.', 503);
+        } catch (Throwable $error) {
+            AnalysisFailure::record('SERVICE_AREA_UNAVAILABLE', $error);
+            throw new PlaceAreaException('SERVICE_AREA_UNAVAILABLE');
         }
 
         if (! $covered) {
-            $this->reject('OUTSIDE_SERVICE_AREA', 'Точку для анализа можно выбрать только в пределах Красноярска.', 422);
+            throw new PlaceAreaException('OUTSIDE_SERVICE_AREA');
         }
     }
 
-    private function reject(string $code, string $message, int $status): never
+    public function compare(array $a, array $b): array
     {
-        throw new HttpResponseException(response()->json(['code' => $code, 'message' => $message], $status)
-            ->header('Cache-Control', 'no-store')
-            ->header('Referrer-Policy', 'no-referrer'));
+        $this->requireCovered(['lon' => $a['lon'], 'lat' => $a['lat']]);
+        $this->requireCovered(['lon' => $b['lon'], 'lat' => $b['lat']]);
+
+        try {
+            return $this->area->compare($a, $b);
+        } catch (Throwable $error) {
+            AnalysisFailure::record('COMPARISON_ZONES_UNAVAILABLE', $error);
+            throw new PlaceAreaException('COMPARISON_ZONES_UNAVAILABLE');
+        }
     }
 }

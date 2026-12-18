@@ -59,6 +59,11 @@ export function satelliteRaster(date, layer) {
         attribution: 'Synthetic satellite fixture',
     }
 }
+export function recommendLatest(data) {
+    const date = data.available_dates.map(r => r.date).sort().at(-1)
+    if (date) data.recommended = { date, layers: data.delivery_status === 'READY'
+        ? { 'true-color': satelliteRaster(date, 'true-color'), ndvi: satelliteRaster(date, 'ndvi') } : null }
+}
 export function satelliteDataFor(date) {
     const dates = ['2024-05-07', '2024-08-15']
     const releases = dates.map(satelliteRelease)
@@ -74,7 +79,7 @@ export function satelliteDataFor(date) {
         releases, delivery_status: 'READY', legend: structuredClone(satelliteLegend), selected,
     }
 }
-export function markSelectedSatelliteUnusable(data) {
+export function markSelectedSatelliteUnusable(data, date = data.selected.date) {
     const coverage = satelliteCoverage(1600, 0)
     coverage.reason_counts.nodata = 0
     coverage.reason_counts.cloud_or_cirrus = coverage.circle_pixels
@@ -82,8 +87,7 @@ export function markSelectedSatelliteUnusable(data) {
         status: 'UNAVAILABLE', reason: 'NO_USABLE_NDVI', mean_ndvi: null, mean_ndvi_reason: 'NO_USABLE_NDVI',
         coverage,
     }
-    const date = data.selected.date
-    Object.assign(data.selected, unavailable)
+    if (date === data.selected.date) Object.assign(data.selected, unavailable)
     Object.assign(data.releases.find(release => release.date === date), unavailable)
     data.available_dates = data.available_dates.filter(release => release.date !== date)
 }
@@ -126,4 +130,36 @@ export function responseFor(request = input, statuses = {}) {
     return { analysis_version: 1, place: { kind: r.place.kind, address, label: address?.label ?? null, point }, radius_m: r.radius_m, date: r.date,
         station_selection: r.stations, calculated_at: timestamp, analysis_bounds: [west, south, east, north],
         analysis_area: { type: 'Polygon', coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]] }, blocks }
+}
+
+// One OSM point has two purposes and two independent snapshot references.
+export function infrastructureResponse(request = input) {
+    const response = responseFor(request, { poi: 'READY' })
+    const block = response.blocks.poi
+    if (!block) return response
+    block.method_version = 'poi-v5-infrastructure'
+    const data = block.data
+    data.dataset_by_category = {}
+    block.availability_by_category = {}
+    const keys = [...categories, 'school', 'kindergarten', 'post_office', 'library', 'playground', 'food', 'finance', 'medical', 'sport', 'culture']
+    for (const [i, key] of keys.entries()) {
+        block.coverage.by_category[key] = coverage()
+        block.completeness.by_category[key] = completeness()
+        block.availability_by_category[key] = { status: 'READY', code: null, message: 'Synthetic coverage' }
+        data.dataset_by_category[key] = i + 1
+        data.counts_by_category[key] = 0
+    }
+    const example = data.items[0]
+    data.items = [
+        ['food', 'cafe', 11], ['sport', 'sports_centre', 11], ['finance', 'bank', 12],
+        ['finance', 'atm', 13], ['playground', 'playground', 14],
+    ].map(([category, subtype, id]) => {
+        data.counts_by_category[category]++
+        return { ...example, category, subtype, id: 'osm:node:' + id, name: null, container_id: null,
+            dataset_import_id: data.dataset_by_category[category], source: 'OpenStreetMap',
+            access: category === 'playground' ? 'private' : null }
+    })
+    data.count = 4
+    data.official_stop_summary = { found_count: 0, source_without_coordinates: 0 }
+    return response
 }

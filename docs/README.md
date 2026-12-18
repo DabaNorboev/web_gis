@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-05
+updated: 2026-12-17
 verified: not verified
 ---
 
@@ -11,8 +11,8 @@ verified: not verified
 | Вопрос | Документ |
 |---|---|
 | Что делает проект и что ещё разрабатывается | [Продукт](product.md) |
-| Что делать дальше | [Roadmap](plans/roadmap.md#ближайшая-очередь) |
-| Как запустить | [Локальное окружение](runbook-local.md) |
+| Что делать дальше | [Читаемость результатов](plans/roadmap.md#читаемость-результатов) и [проверки в целевом окружении](plans/roadmap.md#vii-приёмка) |
+| Как запустить | [Локальное окружение](runbook-local.md), [данные после клонирования](data/README.md#данные-после-клонирования) |
 | По каким макетам создавать UI | [Визуальный референс владельца](plans/place-analysis-ui-reference.md) |
 | Как устроен код | [Архитектура](architecture.md), [frontend](frontend-structure.md) |
 | Как устроены данные | [Схема](data-schema.md), [подготовка и импорт](data/README.md) |

@@ -1,3 +1,4 @@
+import { mapLibreWorker } from '../../scripts/maplibre-worker.mjs'
 // Opt-in browser stand for the accepted A10.2 test HTTP environment.
 // It serves the real entry with real basemap resources and proxies /api to a
 // separately started test server (default http://i2-satellite-http:18766).
@@ -21,7 +22,7 @@ try {
     await build({
         root, configFile: false, envDir: false, base: '/', publicDir: false,
         resolve: { alias: { '@': join(root, 'resources/js') } },
-        plugins: [vue(), tailwindcss()],
+        plugins: [mapLibreWorker(), vue(), tailwindcss()],
         build: { outDir: output, emptyOutDir: true, manifest: 'manifest.json', rollupOptions: { input: join(root, 'tests/browser/entry.mjs') } },
     })
     const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'))

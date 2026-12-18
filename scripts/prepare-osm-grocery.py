@@ -35,12 +35,13 @@ def metadata(obj, kind):
 
 
 class Relations(osmium.SimpleHandler):
-    def __init__(self, db):
+    def __init__(self, db, matches=None):
         super().__init__()
         self.db = db
+        self.matches = matches or selected
 
     def relation(self, rel):
-        if not selected(dict(rel.tags)):
+        if not self.matches(rel.tags):
             return
         row = metadata(rel, 'relation')
         row['members'] = [{'type': {'w': 'way', 'n': 'node', 'r': 'relation'}[m.type], 'ref': m.ref, 'role': m.role} for m in rel.members]
@@ -49,13 +50,17 @@ class Relations(osmium.SimpleHandler):
 
 
 class Ways(osmium.SimpleHandler):
-    def __init__(self, db):
+    def __init__(self, db, matches=None):
         super().__init__()
         self.db = db
+        self.matches = matches or self.single_category
         self.required_ways = {row[0] for row in db.execute('SELECT DISTINCT way FROM members')}
 
+    def single_category(self, tags):
+        return tags.get(TAG_KEY) in RULES[DATASET_KEY][TAG_KEY]
+
     def node(self, node):
-        if node.tags.get(TAG_KEY) in RULES[DATASET_KEY][TAG_KEY]:
+        if self.matches(node.tags):
             if not node.location.valid():
                 raise ValueError(f'node/{node.id}: selected node has no location; publication refused')
             row = metadata(node, 'node')
@@ -64,7 +69,7 @@ class Ways(osmium.SimpleHandler):
                             (node.id, node.lon, node.lat, json.dumps(row, ensure_ascii=False), 1))
 
     def way(self, way):
-        chosen = way.tags.get(TAG_KEY) in RULES[DATASET_KEY][TAG_KEY]
+        chosen = self.matches(way.tags)
         if not chosen and way.id not in self.required_ways:
             return
         if any(not n.location.valid() for n in way.nodes):
@@ -123,7 +128,7 @@ def audit_relations(db, bbox):
     return outcomes, emitted
 
 
-def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
+def prepare(pbf, boundary, output, expected_checksum=None, source_url=None, *, batch=None):
     started = time.monotonic()
     digest = sha256(pbf)
     if expected_checksum and expected_checksum != digest:
@@ -143,7 +148,6 @@ def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
                    'rules': RULES}
     if DATASET_KEY != 'grocery':
         preparation['retail_script_sha256'] = sha256(pathlib.Path(__file__))
-    counts = {'node': 0, 'way': 0, 'relation': 0}
     db = sqlite3.connect(dbfile)
     try:
         db.executescript('PRAGMA journal_mode=OFF; PRAGMA cache_size=-16384; '
@@ -152,56 +156,100 @@ def prepare(pbf, boundary, output, expected_checksum=None, source_url=None):
                          'CREATE TABLE members(relation INTEGER,way INTEGER); CREATE INDEX member_way ON members(way); '
                          'CREATE INDEX member_relation ON members(relation); '
                          'CREATE TABLE ways(id INTEGER PRIMARY KEY,chosen INTEGER,west REAL,south REAL,east REAL,north REAL,doc TEXT);')
-        Relations(db).apply_file(str(pbf))
+        matches = None
+        if batch:
+            values = {}
+            for rules in batch.values():
+                for key, allowed in rules.items():
+                    values.setdefault(key, set()).update(allowed)
+
+            def matches(tags):
+                return bool(tags) and any(tags.get(key) in allowed for key, allowed in values.items())
+
+        Relations(db, matches).apply_file(str(pbf))
         db.commit()
         print('Selected relation metadata staged; reading ways and coordinates.', flush=True)
-        Ways(db).apply_file(str(pbf), locations=True, idx=f'sparse_file_array,{index}')
+        Ways(db, matches).apply_file(str(pbf), locations=True, idx=f'sparse_file_array,{index}')
         db.commit()
         db.executescript('CREATE TABLE bounds AS SELECT m.relation,min(w.west) west,min(w.south) south,max(w.east) east,max(w.north) north FROM members m JOIN ways w ON m.way=w.id GROUP BY m.relation;')
-        predicate = 'NOT(east<? OR west>? OR north<? OR south>?)'
-        west, south, east, north = bbox
-        bindings = (west, east, south, north)
-        outcomes, emitted_relations = audit_relations(db, bbox)
-        preparation['relation_audit'] = {'selected_count': len(outcomes), 'outcomes': outcomes}
-        diagnostics = {'status': 'rejected' if any(r['status'] == 'rejected' for r in outcomes) else 'accounted',
-                       'relation_audit': preparation['relation_audit']}
-        (output / 'diagnostics.json').write_text(json.dumps(diagnostics, ensure_ascii=False, indent=2) + '\n')
-        if diagnostics['status'] == 'rejected':
-            raise ValueError('Selected relations have unresolved geometry; publication refused; see diagnostics.json')
-        preparation['emitted_counts'] = {
-            'node': db.execute('SELECT count(*) FROM nodes WHERE lon>=? AND lon<=? AND lat>=? AND lat<=?', bindings).fetchone()[0],
-            'way': db.execute('SELECT count(*) FROM ways WHERE chosen=1 AND ' + predicate, bindings).fetchone()[0],
-            'relation': len(emitted_relations),
-        }
-        partial = output / (DATASET_KEY + '.json.partial')
-        with partial.open('x') as stream:
-            prefix = {'generator': 'PlaceLens offline ' + DATASET_KEY + ' preparation v2', 'osm3s': {'timestamp_osm_base': timestamp}, 'preparation': preparation}
-            stream.write(json.dumps(prefix, ensure_ascii=False)[:-1] + ',"elements":[\n')
-
-            def emit(row):
-                if sum(counts.values()):
-                    stream.write(',\n')
-                stream.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')))
-                counts[row['type']] += 1
-
-            for (doc,) in db.execute('SELECT doc FROM nodes WHERE lon>=? AND lon<=? AND lat>=? AND lat<=? ORDER BY id', bindings):
-                emit(json.loads(doc))
-            for (doc,) in db.execute('SELECT doc FROM ways WHERE chosen=1 AND ' + predicate + ' ORDER BY id', bindings):
-                emit(json.loads(doc))
-            for row in emitted_relations:
-                emit(row)
-            if counts != preparation['emitted_counts']:
-                raise ValueError('Prepared object counts do not reconcile; publication refused')
-            if not sum(counts.values()):
-                raise ValueError('No candidates; preparation refused')
-            stream.write('\n]}\n')
-        partial.rename(output / (DATASET_KEY + '.json'))
+        if batch:
+            return publish_batch(db, preparation, output, timestamp, started, source_url, batch)
+        return publish(db, preparation, output, timestamp, started, source_url)
     finally:
         db.close()
         index.unlink(missing_ok=True)
         dbfile.unlink(missing_ok=True)
-    manifest = {'status': 'prepared_not_imported', 'source_url': source_url, 'file': DATASET_KEY + '.json',
-                'sha256': sha256(output / (DATASET_KEY + '.json')), 'bytes': (output / (DATASET_KEY + '.json')).stat().st_size,
+
+
+def publish_batch(db, preparation, output, timestamp, started, source_url, batch):
+    # Keep every member way available to assemble relations, regardless of its own tags.
+    db.executescript("""
+        CREATE TEMP VIEW nodes AS SELECT * FROM main.nodes WHERE belongs(doc);
+        CREATE TEMP VIEW relations AS SELECT * FROM main.relations WHERE belongs(doc);
+        CREATE TEMP VIEW ways AS SELECT id, chosen AND belongs(doc) AS chosen,
+            west,south,east,north,doc FROM main.ways;
+    """)
+    results = {}
+    for key, rules in batch.items():
+        def belongs(doc):
+            tags = json.loads(doc)['tags']
+            return any(tags.get(tag) in allowed for tag, allowed in rules.items())
+
+        db.create_function('belongs', 1, belongs)
+        scope = preparation | {'dataset_key': key, 'categories': [key], 'rules': {key: rules}}
+        target = output / key
+        target.mkdir()
+        try:
+            results[key] = publish(db, scope, target, timestamp, started, source_url)
+        except ValueError as error:
+            results[key] = {'status': 'rejected', 'reason': str(error)}
+    return results
+
+
+def publish(db, preparation, output, timestamp, started, source_url):
+    dataset = preparation['dataset_key']
+    bbox = preparation['bbox']
+    counts = {'node': 0, 'way': 0, 'relation': 0}
+    predicate = 'NOT(east<? OR west>? OR north<? OR south>?)'
+    west, south, east, north = bbox
+    bindings = (west, east, south, north)
+    outcomes, emitted_relations = audit_relations(db, bbox)
+    preparation['relation_audit'] = {'selected_count': len(outcomes), 'outcomes': outcomes}
+    diagnostics = {'status': 'rejected' if any(r['status'] == 'rejected' for r in outcomes) else 'accounted',
+                   'relation_audit': preparation['relation_audit']}
+    (output / 'diagnostics.json').write_text(json.dumps(diagnostics, ensure_ascii=False, indent=2) + '\n')
+    if diagnostics['status'] == 'rejected':
+        raise ValueError('Selected relations have unresolved geometry; publication refused; see diagnostics.json')
+    preparation['emitted_counts'] = {
+        'node': db.execute('SELECT count(*) FROM nodes WHERE lon>=? AND lon<=? AND lat>=? AND lat<=?', bindings).fetchone()[0],
+        'way': db.execute('SELECT count(*) FROM ways WHERE chosen=1 AND ' + predicate, bindings).fetchone()[0],
+        'relation': len(emitted_relations),
+    }
+    partial = output / (dataset + '.json.partial')
+    with partial.open('x') as stream:
+        prefix = {'generator': 'PlaceLens offline ' + dataset + ' preparation v2', 'osm3s': {'timestamp_osm_base': timestamp}, 'preparation': preparation}
+        stream.write(json.dumps(prefix, ensure_ascii=False)[:-1] + ',"elements":[\n')
+
+        def emit(row):
+            if sum(counts.values()):
+                stream.write(',\n')
+            stream.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')))
+            counts[row['type']] += 1
+
+        for (doc,) in db.execute('SELECT doc FROM nodes WHERE lon>=? AND lon<=? AND lat>=? AND lat<=? ORDER BY id', bindings):
+            emit(json.loads(doc))
+        for (doc,) in db.execute('SELECT doc FROM ways WHERE chosen=1 AND ' + predicate + ' ORDER BY id', bindings):
+            emit(json.loads(doc))
+        for row in emitted_relations:
+            emit(row)
+        if counts != preparation['emitted_counts']:
+            raise ValueError('Prepared object counts do not reconcile; publication refused')
+        if not sum(counts.values()):
+            raise ValueError('No candidates; preparation refused')
+        stream.write('\n]}\n')
+    partial.rename(output / (dataset + '.json'))
+    manifest = {'status': 'prepared_not_imported', 'source_url': source_url, 'file': dataset + '.json',
+                'sha256': sha256(output / (dataset + '.json')), 'bytes': (output / (dataset + '.json')).stat().st_size,
                 'osm_base_timestamp': timestamp, 'observed_at': None, 'counts': counts, 'preparation': preparation,
                 'prepared_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'duration_seconds': round(time.monotonic() - started, 2),

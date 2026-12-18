@@ -1,4 +1,4 @@
-import { enableVegetation, openMapLayers, openMapSettings } from './support/map-controls.mjs'
+import { enableVegetation, openMapLayers, openMapSettings, showAnalysisSheet } from './support/map-controls.mjs'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { addressObject, places, searchResponse } from './fixtures.mjs'
@@ -26,6 +26,18 @@ async function setup(page) {
     await openMapSettings(page)
     await expect(page.getByRole('button', { name: '3D', exact: true })).toBeEnabled()
     return analyses
+}
+
+async function mockAddress(page, address) {
+    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({
+        json: searchResponse(new URL(route.request().url()).searchParams.get('q')),
+    }))
+    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => route.fulfill({ json: {
+        address: { id: address.id, label: address.label, object: addressObject(address),
+            bounds: [address.lon, address.lat, address.lon, address.lat], source: 'OpenStreetMap',
+            dataset_import_id: 1, observed_at: null, source_updated_at: null, reason: 'Synthetic' },
+        capabilities: { resolver_version: 1, selected_profile_version: 1 },
+    } }))
 }
 
 function jump(page, center) {
@@ -149,6 +161,72 @@ test('a transient basemap tile failure retries without moving the camera outside
     expect(await mapState(page)).toEqual(before)
 })
 
+test('missing vector tiles allow address search, fresh analysis and retry without losing results', async ({ page, viewport }) => {
+    const analyses = await setup(page)
+    await pick(page).press('Enter')
+    await page.locator('.pa-map').press('Enter')
+    await draft(page).getByRole('button', { name: 'Использовать точку', exact: true }).click()
+    await expect(ready(page)).toHaveText('Готово')
+    const initial = await mapState(page)
+    const initialCalls = analyses.length
+    // A valid vector tile can have an empty road layer.
+    const tile = Buffer.from([0x1a, 0x0b, 0x78, 0x02, 0x0a, 0x04, 0x72, 0x6f, 0x61, 0x64, 0x28, 0x80, 0x20])
+    let metadataRequests = 0
+    await page.route('**/smoke-vector.json', route => {
+        metadataRequests++
+        const { origin } = new URL(route.request().url())
+        return route.fulfill({ json: { tilejson: '3.0.0', tiles: [`${origin}/smoke-vector/{z}-{x}-{y}.pbf`] } })
+    })
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    await page.route('**/smoke-vector/*.pbf', async route => {
+        await held
+        return metadataRequests > 1 ? route.fulfill({ contentType: 'application/vnd.mapbox-vector-tile', body: tile })
+            : route.fulfill({ status: 404 })
+    })
+    const notice = page.locator('.pa-map-status')
+    try {
+        await page.evaluate(() => {
+            const map = window.__smokeMapIn('.pa-map')
+            map.addSource('openmaptiles', { type: 'vector', url: location.origin + '/smoke-vector.json' })
+            map.addLayer({ id: 'smoke-vector-road', type: 'line', source: 'openmaptiles', 'source-layer': 'road' })
+        })
+        await expect(notice.getByRole('status')).toHaveText('Загрузка подложки…')
+    } finally { release() }
+    await expect(notice.getByRole('status')).toHaveText('Подложка карты недоступна.', { timeout: 11_000 })
+    await expect(ready(page)).toHaveText('Готово')
+    expect(await mapState(page)).toEqual(initial)
+    expect(analyses).toHaveLength(initialCalls)
+    // Match the resolver point in the synthetic analysis response.
+    await mockAddress(page, { ...places.a, lon: .4, lat: .5 })
+    await page.getByRole('combobox', { name: 'Поиск адреса' }).fill(places.a.label)
+    await page.getByRole('button', { name: places.a.label, exact: true }).click()
+    await expect.poll(() => analyses.filter(input => input.place.address_id === places.a.id).length).toBe(3)
+    await expect(ready(page)).toHaveText('Готово')
+    await expect(notice.getByRole('status')).toHaveText('Подложка карты недоступна.')
+    await showAnalysisSheet(page, 'full')
+    const retry = notice.getByRole('button', { name: 'Повторить загрузку карты' })
+    if (viewport.width <= 820) {
+        await expect(page.locator('#pa-panel')).toHaveAttribute('data-position', 'full')
+        const zoom = await page.getByRole('group', { name: 'Масштаб карты' }).boundingBox()
+        const attribution = page.locator('.maplibregl-ctrl-attrib a[href*="openstreetmap.org/copyright"]').first()
+        await expect.poll(async () => {
+            const box = await notice.boundingBox()
+            return box.y >= zoom.y + zoom.height && box.y + box.height <= (await attribution.boundingBox()).y
+        }).toBe(true)
+    }
+    const before = await mapState(page)
+    const calls = analyses.length
+    expect(metadataRequests).toBe(1)
+    if (viewport.width <= 820) await retry.tap()
+    else await retry.click()
+    await expect(notice).toHaveCount(0)
+    await expect(ready(page)).toHaveText('Готово')
+    expect(await mapState(page)).toEqual(before)
+    expect(analyses).toHaveLength(calls)
+    expect(metadataRequests).toBe(2)
+})
+
 test('late boundary checks and unavailable results cannot confirm an obsolete keyboard choice', async ({ page }) => {
     const analyses = await setup(page)
     let stale
@@ -179,18 +257,44 @@ test('late boundary checks and unavailable results cannot confirm an obsolete ke
     expect(analyses).toHaveLength(0)
 })
 
+test('a slow boundary check shows a neutral status and times out without applying the point', async ({ page }) => {
+    const analyses = await setup(page)
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1_000))
+    let pending
+    let recover = false
+    await page.route(selectionUrl, route => {
+        if (recover) return route.fulfill({ json: { status: 'INSIDE' } })
+        pending = route
+    })
+
+    const progress = page.getByText('Проверяем, входит ли место в зону анализа…', { exact: true })
+    const map = page.locator('.pa-map')
+    await pick(page).press('Enter')
+    await map.press('Enter')
+    await expect.poll(() => !!pending).toBe(true)
+    await expect(progress).toHaveCount(0)
+    await page.clock.fastForward(401)
+    await expect(progress).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await page.clock.fastForward(8_000)
+    await expect(progress).toHaveCount(0)
+    await expect(page.getByRole('alert').filter({ hasText: 'Сервер не ответил вовремя' })).toBeVisible()
+    await expect(draft(page)).toHaveCount(0)
+
+    await pending.fulfill({ json: { status: 'INSIDE' } }).catch(() => {})
+    recover = true
+    await map.press('Enter')
+    await expect(draft(page)).toBeVisible()
+    await expect(progress).toHaveCount(0)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(analyses).toHaveLength(0)
+})
+
 test('outside local resolver coordinates stay unselected', async ({ page }) => {
     const analyses = await setup(page)
     const address = { ...places.a, lon: 93.4, lat: 56.1 }
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({
-        json: searchResponse(new URL(route.request().url()).searchParams.get('q')),
-    }))
-    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => route.fulfill({ json: {
-        address: { id: address.id, label: address.label, object: addressObject(address),
-            bounds: [address.lon, address.lat, address.lon, address.lat], source: 'OpenStreetMap',
-            dataset_import_id: 1, observed_at: null, source_updated_at: null, reason: 'Synthetic' },
-        capabilities: { resolver_version: 1, selected_profile_version: 1 },
-    } }))
+    await mockAddress(page, address)
     await page.route(selectionUrl, route => {
         expect(route.request().postDataJSON()).toEqual({ lon: address.lon, lat: address.lat })
         return route.fulfill({ status: 422, json: { code: 'OUTSIDE_SERVICE_AREA' } })

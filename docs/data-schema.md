@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-30
+updated: 2026-12-17
 verified: not verified
 ---
 
@@ -61,6 +61,8 @@ verified: not verified
 
 `osm_buildings`: уникальность `(dataset_import_id, osm_type, osm_id)`, FK на журнал, валидная непустая 2D Polygon/MultiPolygon `geom` в EPSG:4326, GiST по geometry. `feature_kind` разделяет building/part; `crosses_boundary` отмечает сохранённый целиком контур на границе. `parent_relations` сохраняет OSM-ссылки; `count_exclusion` отмечает way, покрываемую валидным зданием-relation с явной ролью outer. Объект при этом не удаляется. Отдельный dataset_key=`buildings`, без переключения адресов/остановок. [Команда и правила](data/osm-buildings.md). География/проекция и соответствующие индексы для будущих расчётов выбираются при реализации показателей.
 
+В ответе `POST /api/v1/place-analysis/buildings` свойства отображаемого контура включают `category`, `height_m`, `base_m` и `height_source`. Высота берётся из числового тега `height` в метрах или оценивается по `building:levels` из расчёта 3 м за этаж. Для основания используются `min_height` и `building:min_level`. Без тегов основания модель ставит его на поверхность. Отсутствующая или несогласованная пара высот возвращается как `null` с `height_source: unavailable`. Для остальных контуров источник обозначен `height` или `levels`. Отбор, контуры и счётчики прежние.
+
 ## Линейные снимки OSM
 
 `osm_roads` / `osm_railways`: независимые dataset_key roads/railways, уникальность `(dataset_import_id, osm_type, osm_id)`, FK на журнал, тип только way, валидная непустая 2D LineString EPSG:4326. `feature_type`, `name`, `ref`, `crosses_boundary`, исходные теги/узлы/метаданные в `raw_data`. GiST отдельно по `geom` и `geom::geography`; индексы OSM ID и типа в снимке. Ограничения сверяют допустимый тип с исходным тегом. Линии не обрезаются/не сливаются; топология и маршрутизация отсутствуют. [Отбор, воспроизведение и ограничения](data/osm-linear.md).
@@ -82,3 +84,7 @@ verified: not verified
 ## Park-снимки OSM
 
 `osm_park` — отдельный dataset_key=park, та же snapshot/source_id Point/Polygon/MultiPolygon4326 схема и GiST, что у grocery/pharmacy. Новая миграция от 05.11.2026 применена локально; активен park snapshot №16 (271 объект). [Категория, aliases и покрытие](data/osm-parks.md). Старый `osm_green_areas` не изменяется.
+
+## Снимки инфраструктуры
+
+[Миграция](../database/migrations/2026_12_17_000001_create_osm_infrastructure_table.php) создаёт общую таблицу `osm_infrastructure` с геометрией, проверками, ключом и индексами по образцу `osm_grocery`. Внешний ключ `dataset_import_id` указывает на конкретный выпуск одной [категории](data/osm-infrastructure.md). `raw_data.subtype` хранит подтип, `raw_data.container` при наличии указывает на ближайший включающий контур того же набора. Один `source_id` может встречаться в разных выпусках и категориях.

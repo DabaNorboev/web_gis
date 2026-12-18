@@ -1,9 +1,11 @@
 ---
-status: current
-updated: 2026-11-04
+status: history
+updated: 2026-12-11
 verified: not verified
 replaces: local-routing-privacy-access-fixes-2026-10-21.md
 ---
+
+> Исторический документ. Маршрутизация снята; описанные API и команды не действуют.
 
 # Приватность и доступ в поездках
 

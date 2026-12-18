@@ -17,18 +17,21 @@ function setup(initial, stored = null, brokenStorage = false, page = 'profile') 
 }
 const key = (state, value) => state.keydown({ key: value, preventDefault() {} })
 
-test('analysis starts at 500 px and keeps an existing preferred width until reset', () => {
+test('analysis defaults to one third of the workspace within bounds and respects a saved width', () => {
     const check = setup(1440, '420', false, 'analysis')
     try {
         assert.equal(check.state.width.value, 420)
         check.state.reset()
-        assert.equal(check.state.width.value, 500)
+        assert.equal(check.state.width.value, 475)
         check.resize(821)
-        assert.equal(check.state.width.value, 399)
+        assert.equal(check.state.width.value, 320)
         check.resize(820)
         assert.deepEqual(check.state.style.value, {})
         check.resize(1440)
+        assert.equal(check.state.width.value, 475)
+        check.resize(1920)
         assert.equal(check.state.width.value, 500)
+        assert.equal(check.writes.at(-1)[1], null)
     } finally { check.dispose() }
 })
 

@@ -32,8 +32,9 @@ class GeoJsonBoundary
             throw new RuntimeException('Use standard longitude/latitude GeoJSON without a custom CRS.');
         }
         $geometry = json_encode($json, JSON_THROW_ON_ERROR);
+        // Parse the boundary once, even when the planner can inline the CTE.
         $check = DB::selectOne(<<<'SQL'
-            WITH b AS (SELECT ST_GeomFromGeoJSON(?) AS geom)
+            WITH b AS MATERIALIZED (SELECT ST_GeomFromGeoJSON(?) AS geom)
             SELECT ST_IsValid(geom) AND NOT ST_IsEmpty(geom) AND ST_SRID(geom) = 4326
                 AND ST_NDims(geom) = 2
                 AND ST_XMin(Box3D(geom)) >= -180 AND ST_XMax(Box3D(geom)) <= 180

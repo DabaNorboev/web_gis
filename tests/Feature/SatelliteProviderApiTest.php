@@ -48,7 +48,14 @@ class SatelliteProviderApiTest extends TestCase
         {
             protected function read(array $point, int $radius): array
             {
-                return (new SatelliteCatalogReader(config('satellite.runtime'), config('satellite.sha256')))->forProjectedPoint(494640, 6213360, $radius);
+                $reader = new SatelliteCatalogReader(config('satellite.runtime'), config('satellite.sha256'));
+                $result = $reader->forProjectedPoint(494640, 6213360, $radius, $point['ndvi_pair'] ?? null);
+                if (isset($result['ndvi_pair'])) {
+                    unset($result['ndvi_pair']['extent']);
+                    $result['ndvi_pair']['coordinates'] = [[92.89, 56.01], [92.91, 56.01], [92.91, 55.99], [92.89, 55.99]];
+                }
+
+                return $result;
             }
         });
     }
@@ -74,6 +81,21 @@ class SatelliteProviderApiTest extends TestCase
         return $this->postJson('/api/v1/place-analysis', ['place' => ['kind' => 'point', 'lon' => 92.9, 'lat' => 56], 'radius_m' => 1000] + ($date === null ? [] : ['date' => $date]));
     }
 
+    public function test_pair_requires_distinct_dates_numbers_and_an_isolated_satellite_request(): void
+    {
+        $body = ['place' => ['kind' => 'point', 'lon' => 92.9, 'lat' => 56], 'date' => '2024-05-07',
+            'blocks' => ['satellite'], 'ndvi_pair' => ['date_b' => '2026-06-06', 'epsilon' => 0.1,
+                'threshold' => 0.4, 'catalog_sha256' => config('satellite.sha256')]];
+        foreach ([['date_b' => $body['date']], ['epsilon' => -1], ['threshold' => '0.4'], ['threshold' => 2], ['extra' => 1]] as $invalid) {
+            $this->postJson('/api/v1/place-analysis', ['ndvi_pair' => $invalid + $body['ndvi_pair']] + $body)->assertStatus(422);
+        }
+        $this->postJson('/api/v1/place-analysis', ['blocks' => ['satellite', 'air']] + $body)->assertStatus(422);
+        $this->postJson('/api/v1/place-analysis', $body)->assertOk()->assertJsonPath('blocks.satellite.status', 'READY')
+            ->assertJsonPath('blocks.satellite.data.ndvi_pair.date_a', $body['date'])
+            ->assertJsonPath('blocks.satellite.data.ndvi_pair.changes.groups.0.fraction', 1)
+            ->assertJsonPath('blocks.satellite.data.ndvi_pair.zones.groups.1.area_m2', 0);
+    }
+
     public function test_catalog_selection_warning_null_and_independent_blocks(): void
     {
         $r = $this->requestDate('2024-05-07')->assertOk()->assertJsonPath('blocks.satellite.status', 'READY')
@@ -83,8 +105,13 @@ class SatelliteProviderApiTest extends TestCase
             ->assertJsonPath('blocks.satellite.data.delivery_status', 'UNAVAILABLE')->assertJsonPath('blocks.satellite.coverage', null)
             ->assertJsonPath('blocks.poi.status', 'UNAVAILABLE')->assertJsonPath('blocks.air.status', 'UNAVAILABLE')
             ->assertDontSee($this->root)->assertDontSee('cells/')->assertDontSee('read_bytes');
+        $coverage = $r->json('blocks.satellite.data.selected.coverage');
+        $this->assertCount(5, $coverage['ndvi_band_pixels']);
+        $this->assertSame($coverage['usable_pixels'], array_sum($coverage['ndvi_band_pixels']));
         $this->assertLessThan(256 * 1024, strlen($r->getContent()));
-        $this->requestDate()->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_SELECTED');
+        $this->requestDate()->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_SELECTED')
+            ->assertJsonPath('blocks.satellite.data.recommended.date', '2026-06-06')
+            ->assertJsonPath('blocks.satellite.data.recommended.layers', null);
         $this->requestDate('2020-01-01')->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_IN_CATALOG');
         $this->requestDate('2026-02-30')->assertUnprocessable()->assertDontSee('2026-02-30');
     }
@@ -127,6 +154,19 @@ class SatelliteProviderApiTest extends TestCase
             ->assertJsonPath('blocks.satellite.data', null);
     }
 
+    public function test_native_ndvi_band_counts_include_lower_edges_and_the_maximum(): void
+    {
+        $raw = '';
+        foreach ([-1, -0.01, 0, 0.2, 0.4, 0.6, 0.8, 1] as $value) {
+            $raw .= str_repeat(pack('gCCCC', $value, 0, 1, 1, 1), 2048);
+        }
+        file_put_contents($this->root.'/cells/2024-05-07/0-0.bin', $raw);
+        $this->catalog['releases'][0]['tiles']['0-0']['sha256'] = hash('sha256', $raw);
+        $this->pin();
+        $this->requestDate('2024-05-07')->assertOk()
+            ->assertJsonPath('blocks.satellite.data.selected.coverage.ndvi_band_pixels', [4096, 2048, 2048, 2048, 6144]);
+    }
+
     public function test_unusable_date_is_not_a_zero_or_a_catalog_failure(): void
     {
         $raw = str_repeat(pack('gCCCC', -9999, 5, 1, 1, 1), 128 * 128);
@@ -138,6 +178,7 @@ class SatelliteProviderApiTest extends TestCase
             ->assertJsonPath('blocks.satellite.data.selected.status', 'UNAVAILABLE')->assertJsonPath('blocks.satellite.data.selected.reason', 'NO_USABLE_NDVI')
             ->assertJsonPath('blocks.satellite.data.selected.mean_ndvi', null)->assertJsonPath('blocks.satellite.data.selected.mean_ndvi_reason', 'NO_USABLE_NDVI')
             ->assertJsonPath('blocks.satellite.data.selected.coverage.usable_pixels', 0)
+            ->assertJsonPath('blocks.satellite.data.selected.coverage.ndvi_band_pixels', [0, 0, 0, 0, 0])
             ->assertJsonPath('blocks.satellite.data.delivery_status', 'UNAVAILABLE')->assertJsonPath('blocks.satellite.data.selected.layers', null);
 
         $delivery = ['schema_version' => 1, 'reader_sha256' => config('satellite.sha256'), 'legend_version' => 'ndvi-fixed-v2',
@@ -148,6 +189,9 @@ class SatelliteProviderApiTest extends TestCase
         file_put_contents($path.'/catalog.json', json_encode($delivery));
         $pin = hash_file('sha256', $path.'/catalog.json');
         config(['satellite.delivery' => $path, 'satellite.delivery_sha256' => $pin]);
+        $catalog = $this->requestDate()->assertOk()->assertJsonPath('date', null)
+            ->assertJsonPath('blocks.satellite.data.selected.reason', 'DATE_NOT_SELECTED')
+            ->assertJsonPath('blocks.satellite.data.recommended.date', '2026-06-06');
         $withDelivery = $this->requestDate($date)->assertOk()->assertJsonPath('blocks.satellite.data.delivery_status', 'READY')
             ->assertJsonPath('blocks.satellite.data.selected.reason', 'NO_USABLE_NDVI')
             ->assertJsonPath('blocks.satellite.data.selected.mean_ndvi', null);
@@ -155,8 +199,10 @@ class SatelliteProviderApiTest extends TestCase
             $withDelivery->assertJsonPath("blocks.satellite.data.selected.layers.$layer.tiles.0", "/api/v1/satellite/$pin/$date/$layer/{z}/{x}/{y}.png");
         }
         $ready = $this->requestDate('2026-06-06')->assertOk()
+            ->assertJsonMissingPath('blocks.satellite.data.recommended')
             ->assertJsonPath('blocks.satellite.data.selected.status', 'READY')
             ->assertJsonPath('blocks.satellite.data.selected.mean_ndvi', 0);
+        $catalog->assertJsonPath('blocks.satellite.data.recommended.layers', $ready->json('blocks.satellite.data.selected.layers'));
         config(['satellite.runtime' => $this->root.'/missing']);
         $error = $this->requestDate($date)->assertOk()->assertJsonPath('blocks.satellite.code', 'SATELLITE_READ_FAILED');
 
@@ -164,7 +210,7 @@ class SatelliteProviderApiTest extends TestCase
             $stream = fopen($file, 'x');
             fwrite($stream, json_encode([
                 'unusable' => $withDelivery->getContent(), 'withoutDelivery' => $withoutDelivery->getContent(),
-                'ready' => $ready->getContent(), 'readError' => $error->getContent(),
+                'catalog' => $catalog->getContent(), 'ready' => $ready->getContent(), 'readError' => $error->getContent(),
             ], JSON_THROW_ON_ERROR));
             fclose($stream);
         }

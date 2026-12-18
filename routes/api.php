@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\AddressResolverController;
 use App\Http\Controllers\Api\V1\AddressSearchController;
 use App\Http\Controllers\Api\V1\AirSnapshotHourController;
 use App\Http\Controllers\Api\V1\AirStationHistoryController;
+use App\Http\Controllers\Api\V1\BuildingMapController;
 use App\Http\Controllers\Api\V1\CurrentWeatherController;
 use App\Http\Controllers\Api\V1\GeocodingController;
 use App\Http\Controllers\Api\V1\ImageryBasemapController;
@@ -12,12 +13,10 @@ use App\Http\Controllers\Api\V1\PlaceAnalysisController;
 use App\Http\Controllers\Api\V1\PointAddressController;
 use App\Http\Controllers\Api\V1\SatelliteTileController;
 use App\Http\Controllers\Api\V1\TransportAnalysisController;
-use App\Http\Controllers\Api\V1\TripAnalysisController;
 use App\Http\Controllers\Api\V1\WindStationController;
 use App\Http\Middleware\LimitGeocodingRequest;
 use App\Http\Middleware\LimitPlaceAnalysisRequest;
 use App\Http\Middleware\LimitPointAddressRequest;
-use App\Http\Middleware\LimitTripRequest;
 use Illuminate\Support\Facades\Route;
 
 Route::post('v1/place-analysis', PlaceAnalysisController::class)
@@ -28,6 +27,12 @@ Route::post('v1/place-analysis/selection', [PlaceAnalysisController::class, 'sel
 
 Route::post('v1/place-analysis/wind-station', WindStationController::class)
     ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,wind-station']);
+
+Route::post('v1/place-analysis/buildings', BuildingMapController::class)
+    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,building-map']);
+
+Route::post('v1/place-analysis/comparison', [PlaceAnalysisController::class, 'comparison'])
+    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,place-comparison']);
 
 Route::get('v1/air/snapshots/{snapshot}/hour', AirSnapshotHourController::class)
     ->where('snapshot', '[a-f0-9]{64}')
@@ -49,8 +54,6 @@ Route::get('v1/addresses/search', AddressSearchController::class)->middleware('t
 Route::get('v1/addresses/{id}', AddressResolverController::class)
     ->where('id', '(?!resolve-point(?:/|$))[^/]+')->middleware('throttle:120,1');
 Route::get('v1/addresses/{id}/profile', AddressProfileController::class)->middleware('throttle:120,1');
-
-Route::post('v1/trips/analyze', TripAnalysisController::class)->middleware([LimitTripRequest::class, 'throttle:30,1,trips']);
 
 Route::post('v1/addresses/resolve-point', PointAddressController::class)
     ->middleware([LimitPointAddressRequest::class, 'throttle:120,1,point-address']);

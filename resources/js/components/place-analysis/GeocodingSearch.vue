@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { distinguishAddressLabels, geocodingAddressLabel } from '@/utils/addressLabels'
+import { computed, ref, watch } from 'vue'
+import { Search } from '@lucide/vue'
+import { distinguishAddressLabels, geocodingAddressLabel, geocodingSuggestionDetail } from '@/utils/addressLabels'
+import { useGeocodingSuggestions } from '@/composables/useGeocodingSuggestions'
 import { useGeocoding } from '@/composables/useGeocoding'
 import type { AnalysisPoint } from '@/types/placeAnalysis'
-import type { GeocodingCandidate, GeocodingSelection } from '@/types/geocoding'
+import type { GeocodingSelection } from '@/types/geocoding'
 const props = defineProps<{ point: AnalysisPoint | null; selectionError?: string | null; enabled?: boolean; query?: string }>()
 const emit = defineEmits<{ selected: [GeocodingSelection]; preview: [AnalysisPoint | null, boolean]; point: [AnalysisPoint]; retired: []; authorizationExpired: [boolean]; 'update:query': [string] }>()
 const query = ref(props.query ?? '')
@@ -11,70 +13,16 @@ watch(() => props.query, value => { query.value = value ?? '' }, { flush: 'sync'
 watch(query, value => emit('update:query', value), { flush: 'sync' })
 const geo = useGeocoding(v => emit('selected', v), (p, street = false) => emit('preview', p, street), query, () => props.enabled !== false)
 const { phase, message, preview, selection, expired, absoluteExpired, waitSeconds, canRetry, confirming } = geo
-const opened = ref(false), active = ref(-1), confirmButton = ref<HTMLButtonElement | null>(null), pointButton = ref<HTMLButtonElement | null>(null), queryInput = ref<HTMLInputElement | null>(null)
-const candidates = computed(() => geo.lookup.value?.candidates ?? [])
-const hasActiveCandidate = computed(() => opened.value && !!candidates.value[active.value])
-watch(geo.lookup, () => { active.value = -1 }, { flush: 'sync' })
+const { opened, active, candidates, hasActiveCandidate, queryInput, choose, searchAddress, onQueryKey, cancelPreview } =
+    useGeocodingSuggestions(geo)
 const baseLabels = computed(() => candidates.value.map(c => geocodingAddressLabel(c.components, c.precision.level)))
 const labels = computed(() => distinguishAddressLabels(baseLabels.value, 'Вариант'))
 const emptyAddressSearch = computed(() => geo.lookup.value?.status === 'EMPTY' && !geo.lookup.value.point)
-const levelLabels = { house: 'Дом', street: 'Улица', locality: 'Местность' }
-function suggestionDetail(candidate: GeocodingCandidate, index: number) {
-    const level = candidate.precision.level
-    const type = level ? levelLabels[level] : 'Тип адреса не подтверждён'
-    const { locality } = candidate.components
-    const duplicate = labels.value[index] !== baseLabels.value[index]
-    const settlement = locality && (duplicate || locality.trim().toLocaleLowerCase('ru') !== 'красноярск') ? locality : null
-    const note = level === 'house'
-        ? candidate.number_match === 'MISMATCH' ? 'Номер отличается' : !candidate.can_confirm ? 'Требуется уточнение' : null
-        : level === 'street' && candidate.number_match !== 'NOT_REQUESTED' ? 'Без номера дома' : null
-    const position = duplicate && candidate.point
-        ? `${candidate.point.lat.toFixed(4)}, ${candidate.point.lon.toFixed(4)}` : null
-    return [type, settlement, note, position].filter(Boolean).join(' · ')
-}
 const previewLabel = computed(() => {
     const c = preview.value
     return c ? labels.value[candidates.value.indexOf(c)] ?? geocodingAddressLabel(c.components, c.precision.level) : ''
 })
-watch(phase, value => {
-    if (value !== 'selected') return
-    void nextTick(() => {
-        queryInput.value?.focus()
-        opened.value = false
-    })
-})
-watch(query, () => { opened.value = true; active.value = -1 })
 watch(() => props.point && [props.point.lon, props.point.lat].join(','), () => { geo.resetDraft(); opened.value = false })
-function choose(index: number) {
-    const c = candidates.value[index]; if (!c) return
-    geo.choose(c); opened.value = false
-    void nextTick(() => (confirmButton.value ?? pointButton.value ?? queryInput.value)?.focus())
-}
-function searchAddress() {
-    opened.value = true
-    geo.search()
-}
-function key(event: KeyboardEvent) {
-    if (event.key === 'Escape') { opened.value = false; geo.resetDraft(); active.value = -1; return }
-    if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
-        event.preventDefault(); opened.value = true
-        const count = candidates.value.length
-        if (!count) return
-        active.value = event.key === 'ArrowDown' ? (active.value + 1) % count
-            : active.value <= 0 ? count - 1 : active.value - 1
-        void nextTick(() => document.getElementById(`pa-geocoding-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
-    }
-    if (event.key === 'Enter') {
-        event.preventDefault()
-        if (hasActiveCandidate.value) choose(active.value)
-        else searchAddress()
-    }
-}
-function cancelPreview() {
-    geo.resetDraft()
-    queryInput.value?.focus()
-    opened.value = false
-}
 function pointInstead() { if (preview.value?.point) { const p = preview.value.point; geo.resetDraft(); emit('point', p) } }
 watch(absoluteExpired, value => { if (value) emit('retired') })
 const needsReconfirm = computed(() => expired.value || props.selectionError === 'SELECTION_EXPIRED')
@@ -84,15 +32,16 @@ defineExpose({ clearSelection: geo.clearSelection, clearDraft: geo.resetDraft, f
 <template>
     <div class="pa-geocoding" data-geocoding @keydown.esc="cancelPreview">
         <form v-if="enabled !== false" class="pa-search" role="search" @submit.prevent="searchAddress" @focusout="event => { if (!event.relatedTarget || !(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) opened = false }">
-            <input id="pa-geocoding-query" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" placeholder="Поиск адреса в Красноярске"
+            <Search class="pa-search__icon" :size="16" aria-hidden="true" />
+            <input id="pa-geocoding-query" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" placeholder="Поиск адреса"
                 aria-label="Поиск адреса" aria-describedby="pa-geocoding-text-notice" aria-autocomplete="list" aria-controls="pa-geocoding-options" :aria-expanded="opened && !!candidates.length"
-                :aria-activedescendant="hasActiveCandidate ? `pa-geocoding-${active}` : undefined" @keydown="key" @focus="opened = true">
+                :aria-activedescendant="hasActiveCandidate ? `pa-geocoding-${active}` : undefined" @keydown="onQueryKey" @focus="opened = true">
             <button v-if="query" class="pa-search__clear" type="button" aria-label="Очистить поиск" @click="query = ''; geo.resetDraft(); opened = false">×</button>
             <div v-if="opened && candidates.length" class="pa-suggestions">
                 <div id="pa-geocoding-options" role="listbox" aria-label="Адреса Geoapify">
                     <button v-for="(c, i) in candidates" :id="`pa-geocoding-${i}`" :key="c.candidate_id" type="button" role="option" :aria-selected="active === i"
                         class="pa-suggestion" :class="{ 'is-active': active === i }" @click="choose(i)" @focus="active = i">
-                        <span class="pa-suggestion__body"><strong>{{ labels[i] }}</strong><small>{{ suggestionDetail(c, i) }}</small></span>
+                        <span class="pa-suggestion__body"><strong>{{ labels[i] }}</strong><small>{{ geocodingSuggestionDetail(c, labels[i] !== baseLabels[i]) }}</small></span>
                     </button>
                 </div>
             </div>

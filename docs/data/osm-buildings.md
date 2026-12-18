@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-04
+updated: 2026-12-16
 verified: not verified
 ---
 
@@ -10,7 +10,9 @@ verified: not verified
 
 ## Исходник
 
-Отдельный набор `building`/`building:part` без обязательных адресных полей; адресный набор его не заменяет. Источник — [Overpass VK Maps](https://maps.mail.ru/osm/tools/overpass/), area relation 1157393.
+Отдельный набор `building`/`building:part` без обязательных адресных полей; адресный набор его не заменяет. Для [чистого клона](README.md#данные-после-клонирования) используется региональный PBF Geofabrik. Скрипт `prepare-osm-areas.py --buildings` сохраняет полные контуры и участников отношений, точный отбор выполняет PostGIS.
+
+Источник прежнего снимка — [Overpass VK Maps](https://maps.mail.ru/osm/tools/overpass/), area relation 1157393.
 
 - Файлы: `data/raw/osm_buildings/2026-10-19-vk/{buildings.json,buildings.overpassql,download.py,manifest.json}`.
 - Версия базы OSM: `2026-10-19T10:34:32Z`; `observed_at=null`.

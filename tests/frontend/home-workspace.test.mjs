@@ -75,7 +75,7 @@ test('context changes never calculate; restore has one history owner and loads o
     try {
         home.chooseAddress('a'); await settle(requests[0])
         home.showSide('left'); home.editSide('right')
-        const pick = { kind: 'pick-street', trip: { scenario: 'addresses', side: 'left', placeId: 'p1' }, end: 'target' }
+        const pick = { kind: 'profile', side: 'left' }
         home.activate(pick)
         assert.equal(home.context.value, pick); assert.equal(home.activeSide.value, 'left')
         assert.equal(requests.length, 1); assert.equal(pointRequests.length, 0)

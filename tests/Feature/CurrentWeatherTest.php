@@ -60,7 +60,12 @@ class CurrentWeatherTest extends TestCase
             ->push($this->forecast(['wind_speed_10m' => 0, 'temperature_2m' => null]))]);
 
         $this->getJson(self::ROUTE)->assertServiceUnavailable()->assertExactJson(['code' => 'WEATHER_UNAVAILABLE']);
+        $this->travel(31)->seconds();
         $this->getJson(self::ROUTE)->assertServiceUnavailable()->assertExactJson(['code' => 'WEATHER_UNAVAILABLE']);
+        $this->travel(29)->seconds();
+        $this->getJson(self::ROUTE)->assertServiceUnavailable()->assertExactJson(['code' => 'WEATHER_UNAVAILABLE']);
+        Http::assertSentCount(2);
+        $this->travel(2)->seconds();
         $this->getJson(self::ROUTE)->assertOk()->assertJsonPath('temperature_c', -7.2)
             ->assertJsonPath('wind_speed_m_s', null)->assertJsonPath('wind_direction_deg', null)
             ->assertJsonPath('wind_direction_reason', 'WIND_SPEED_UNAVAILABLE');

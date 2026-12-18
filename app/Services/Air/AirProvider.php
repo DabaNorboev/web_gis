@@ -12,10 +12,6 @@ class AirProvider
 {
     private const SOURCE = 'air.krasn.ru/project/9';
 
-    private const A11_INPUT = '653e4e965868012260a6f2ca35f2cf7bae14fdab4f460b80005188b8d864ea82';
-
-    private const OPERATOR_CATALOG = 'af9dbf67d2065b408d4fcc9c496a5b1b59acbf9eab28e4bfde09fe000a187451';
-
     private const A11_POSITIONS = [
         '3846' => [92.910795, 56.024966],
         '3858' => [92.97329, 56.01204],
@@ -38,7 +34,7 @@ class AirProvider
         '4325' => [92.871068, 56.018823],
     ];
 
-    public function __construct(private AirStationDistances $distances) {}
+    public function __construct(private AirStationDistances $distances, private AirSnapshotFiles $snapshots) {}
 
     public function analyze(array $selectedIds, array $point): array
     {
@@ -110,27 +106,6 @@ class AirProvider
         return ['lon' => null, 'lat' => null, 'crs' => null, 'coordinate_reason' => 'SOURCE_DATUM_CRS_UNCONFIRMED'];
     }
 
-    private function verifiedStationCatalog(string $folder, array $manifest, array $inventory): ?string
-    {
-        if (isset($inventory['input/raw/project.json'])) {
-            $catalog = 'raw/project.json';
-        } elseif (($manifest['input_manifest_sha256'] ?? null) === self::A11_INPUT) {
-            $catalog = 'raw/air-project9-api.json';
-        } else {
-            return null;
-        }
-        $path = 'input/'.$catalog;
-        if (($inventory[$path]['sha256'] ?? null) !== self::OPERATOR_CATALOG) {
-            return null;
-        }
-
-        try {
-            return hash('sha256', $this->file($folder.'/'.$path, 8192)) === self::OPERATOR_CATALOG ? $catalog : null;
-        } catch (RuntimeException) {
-            return null;
-        }
-    }
-
     public function history(string $version, string $id): array
     {
         $release = $this->read($version, $id);
@@ -158,7 +133,7 @@ class AirProvider
         return $pm10 === null ? $data : $data + ['pm10_rows' => $pm10];
     }
 
-    public function dailyHistory(string $version, string $id, AirDailyHistory $archive): array
+    public function archiveHistory(string $version, string $id, AirDailyHistory $archive, bool $hourly): array
     {
         $release = $this->read($version);
         if ($release === null) {
@@ -170,12 +145,38 @@ class AirProvider
         if (! isset($release['coverage'][$id])) {
             return ['code' => 'AIR_STATION_NOT_FOUND'];
         }
-        $days = $archive->read($version, $id, self::SOURCE, $release['window_raw']['end_exclusive']);
+        $data = $archive->read($version, $id, self::SOURCE, $release['window_raw']['end_exclusive'], $hourly);
+        if ($data === null) {
+            return ['code' => 'AIR_ARCHIVE_UNAVAILABLE'];
+        }
+        if ($hourly) {
+            $result = $this->metadata($release) + ['station_id' => $id, 'source' => self::SOURCE];
+            $result['window_raw'] = ['begin_inclusive' => $data['begin']->format('Y-m-d H:i:s'),
+                'end_exclusive' => $data['end']->format('Y-m-d H:i:s')];
+            $result['last_observed_at_raw'] = null;
+            for ($hour = $data['begin']; $hour < $data['end']; $hour = $hour->modify('+1 hour')) {
+                $time = $hour->format('Y-m-d H:i:s');
+                foreach (['pm2_5' => 'rows', 'pm10' => 'pm10_rows'] as $indicator => $key) {
+                    $row = $data['series'][$indicator][$time] ?? null;
+                    $value = $row['value'] ?? null;
+                    $item = $this->observation($time, $value === null ? null : (float) $value, $row !== null);
+                    if ($row !== null && $value === null) {
+                        $item['missing_reason'] = $row['field_present'] ? 'SOURCE_VALUE_NULL' : 'SOURCE_FIELD_MISSING';
+                    }
+                    if ($indicator === 'pm2_5' && $row !== null) {
+                        $result['last_observed_at_raw'] = $time;
+                    }
+                    $result[$key][] = $item;
+                }
+            }
 
-        return $days === null ? ['code' => 'AIR_ARCHIVE_UNAVAILABLE'] : [
+            return $result;
+        }
+
+        return [
             'snapshot_version' => $version, 'station_id' => $id, 'source' => self::SOURCE,
             'aggregation' => 'daily', 'unit' => 'µg/m³', 'minimum_hours' => AirDailyHistory::MINIMUM_HOURS,
-            'days' => $days,
+            'days' => $data,
         ];
     }
 
@@ -227,24 +228,6 @@ class AirProvider
 
             return $readings === [] ? $rows : null;
         } catch (JsonException|RuntimeException) {
-            return null;
-        }
-    }
-
-    private function pm10Source(string $folder, array $inventory): ?string
-    {
-        $name = 'input/raw/hourly.json';
-        if (! isset($inventory[$name]) || is_link($folder.'/input') || is_link($folder.'/input/raw')) {
-            return null;
-        }
-
-        try {
-            $body = $this->file($folder.'/'.$name, 2 * 1024 * 1024);
-            $entry = $inventory[$name];
-
-            return strlen($body) === ($entry['bytes'] ?? null) && hash('sha256', $body) === ($entry['sha256'] ?? null)
-                ? $body : null;
-        } catch (RuntimeException) {
             return null;
         }
     }
@@ -304,66 +287,15 @@ class AirProvider
 
     private function read(?string $version = null, ?string $stationId = null, ?string $observedHour = null): ?array
     {
-        $root = config('air.root');
-        if (! is_string($root) || ! str_starts_with($root, '/')) {
-            return null;
+        $release = $this->snapshots->read($version, $stationId !== null);
+        if ($release === null || ! isset($release['products'])) {
+            return $release;
         }
-        $lock = @fopen($root.'/.publish.lock', 'rb');
-        if ($lock === false) {
-            return null;
-        }
+        $metadata = $release['products'];
+        unset($release['products']);
 
         try {
-            if (! flock($lock, LOCK_SH)) {
-                return null;
-            }
-            $active = $this->json($this->file($root.'/active.json', 4096));
-            $pin = $active['snapshot_version'] ?? '';
-            $lastSuccess = $active['last_success_at'] ?? null;
-            $lastObserved = $active['last_observed_at_raw'] ?? null;
-            if (! is_string($pin) || ! preg_match('/\A[a-f0-9]{64}\z/', $pin)
-                || ! is_string($lastSuccess) || ! preg_match('/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\z/', $lastSuccess)
-                || ! array_key_exists('last_observed_at_raw', $active) || ($lastObserved !== null && ! is_string($lastObserved))) {
-                return null;
-            }
-            $folder = $root.'/releases/'.$pin;
-            if (is_link($folder)) {
-                return null;
-            }
-            $body = $this->file($folder.'/manifest.json', 65536);
-            if (! hash_equals($pin, hash('sha256', $body))) {
-                return null;
-            }
-            $manifest = $this->json($body);
-            if (($manifest['schema'] ?? null) !== 'placelens.air-snapshot.v1' || ($manifest['state'] ?? null) !== 'ready'
-                || ! is_array($manifest['files'] ?? null) || ! is_array($manifest['window_raw'] ?? null)) {
-                return null;
-            }
-            if ($version !== null && $version !== $pin) {
-                return ['snapshot_version' => $pin];
-            }
-            $inventory = array_column($manifest['files'], null, 'path');
-            $stationCatalog = $version === null ? $this->verifiedStationCatalog($folder, $manifest, $inventory) : null;
-            $metadata = [];
-            foreach (['stations.json' => 65536, 'coverage.json' => 65536, 'observations.jsonl' => 8 * 1024 * 1024] as $name => $limit) {
-                $product = $this->file($folder.'/'.$name, $limit);
-                $entry = $inventory[$name] ?? [];
-                if (strlen($product) !== ($entry['bytes'] ?? null) || hash('sha256', $product) !== ($entry['sha256'] ?? null)) {
-                    return null;
-                }
-                $metadata[$name] = $product;
-            }
-            $pm10Source = $stationId === null ? null : $this->pm10Source($folder, $inventory);
-        } catch (JsonException|RuntimeException) {
-            return null;
-        } finally {
-            fclose($lock);
-        }
-
-        // The publisher verifies all input and output files before activation.
-        // The reader verifies its own bytes while holding the publication lock.
-        try {
-            $window = $manifest['window_raw'];
+            $window = $release['window_raw'];
             $hours = ($this->sourceHour($window['end_exclusive'])->getTimestamp() - $this->sourceHour($window['begin_inclusive'])->getTimestamp()) / 3600;
             if ($hours < 1 || $hours > 168) {
                 return null;
@@ -371,7 +303,7 @@ class AirProvider
             $stations = $this->json($metadata['stations.json']);
             $coverage = array_column($this->json($metadata['coverage.json']), null, 'station_id');
             $observationTimes = array_filter(array_column($coverage, 'last_observed_at_raw'), 'is_string');
-            if ($lastObserved !== ($observationTimes === [] ? null : max($observationTimes))) {
+            if ($release['last_observed_at_raw'] !== ($observationTimes === [] ? null : max($observationTimes))) {
                 return null;
             }
             $latest = $series = [];
@@ -403,11 +335,9 @@ class AirProvider
                 }
             }
 
-            return [
-                'snapshot_version' => $pin, 'last_success_at' => $lastSuccess, 'last_observed_at_raw' => $lastObserved,
-                'last_numeric_observed_at_raw' => $lastNumeric, 'station_catalog' => $stationCatalog,
-                'pm10_source' => $pm10Source,
-                'window_raw' => $window, 'stations' => $stations, 'coverage' => $coverage, 'latest' => $latest, 'series' => $series,
+            return $release + [
+                'last_numeric_observed_at_raw' => $lastNumeric,
+                'stations' => $stations, 'coverage' => $coverage, 'latest' => $latest, 'series' => $series,
             ];
         } catch (JsonException|RuntimeException) {
             return null;
@@ -423,19 +353,6 @@ class AirProvider
         }
 
         return $hour;
-    }
-
-    private function file(string $path, int $limit): string
-    {
-        if (! is_file($path) || is_link($path)) {
-            throw new RuntimeException('Air snapshot file unavailable.');
-        }
-        $body = @file_get_contents($path, false, null, 0, $limit + 1);
-        if ($body === false || strlen($body) > $limit) {
-            throw new RuntimeException('Air snapshot file unavailable.');
-        }
-
-        return $body;
     }
 
     private function json(string $body): array

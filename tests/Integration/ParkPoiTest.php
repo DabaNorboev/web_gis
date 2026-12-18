@@ -15,7 +15,19 @@ use Tests\PostgisTestCase;
 
 class ParkPoiTest extends PostgisTestCase
 {
+    use \Tests\Support\ExportsPoiContracts;
+
     private string $directory;
+
+    public function test_synthetic_poi_api_contract(): void
+    {
+        $this->import([$this->node(1)]);
+        $file = $this->directory.'/stops.csv';
+        file_put_contents($file, "id,name,type_transport,num_route,address,the_geom_lon,the_geom_lat\n1,A,Автобус,12,,93,56\n");
+        app(OfficialStopsImporter::class)->import($file, $this->directory.'/boundary.json',
+            ['source_version' => 'fixture-version', 'source_updated_at' => '2025-05-31']);
+        $this->exportPoiContract('park');
+    }
 
     protected function setUp(): void
     {

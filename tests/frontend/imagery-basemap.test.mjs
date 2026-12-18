@@ -24,9 +24,10 @@ async function setup(t) {
         setLayoutProperty: (id, key, value) => { layers.get(id)[key] = value },
         setPaintProperty() {},
     }
-    const { useImageryBasemap } = loadModule(new URL('../../resources/js/composables/useImageryBasemap.ts', import.meta.url), {}, {
+    const imagery = loadModule(new URL('../../resources/js/api/imagery.ts', import.meta.url), {}, {
         fetch: async () => ({ ok: true, json: async () => ({ provider: 'google_direct' }) }),
     })
+    const { useImageryBasemap } = loadModule(new URL('../../resources/js/composables/useImageryBasemap.ts', import.meta.url), { '@/api/imagery': imagery })
     const state = useImageryBasemap({ map: () => map, replacedBaseLayers: () => ['vector'], beforeLayer: () => undefined })
     t.after(() => state.dispose())
     const source = () => [...sources.keys()][0]

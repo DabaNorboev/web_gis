@@ -104,7 +104,7 @@ Stale показывает прежнее число приглушённо, с 
 
 Маршрут имеет текущий throttle `30/min` на API; два параллельных запроса не гарантируют отсутствие 429 при повторных действиях или других страницах. 429 останавливает отправку новых trip-заданий этой команды, сообщает допустимый срок повтора, если дан Retry-After; автоповтора нет. Новая команда пользователя после ограничения проходит тот же бюджет, а не обходит его. Окружение/готовые ответы сохраняются независимо. Таймауты и guards не расширяются ради успеха.
 
-Ошибки: `http(status, code?, retryAfter?)`, network, timeout, invalid_response, cancelled. Код не выводится из message. В [fetchTrips](../../../resources/js/api/trips.ts) нужно сохранить HTTP-статус вместо текстового Error, не потеряв no-store/no-referrer и walking validation. Сырые ответы/личные тела не логируются.
+Ошибки: `http(status, code?, retryAfter?)`, network, timeout, invalid_response, cancelled. Код не выводится из message. В [fetchTrips](https://github.com/DabaNorboev/web_gis/blob/cc83214/resources/js/api/trips.ts) нужно сохранить HTTP-статус вместо текстового Error, не потеряв no-store/no-referrer и walking validation. Сырые ответы/личные тела не логируются.
 
 ## 6. Разрешение адреса и выбранные блоки окружения
 

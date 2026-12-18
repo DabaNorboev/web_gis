@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\Satellite\NdviPair;
 use App\Services\Satellite\SatelliteCatalogReader;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -67,16 +68,87 @@ class SatelliteCatalogReaderTest extends TestCase
         } rmdir($this->root);
     }
 
+    public function test_pair_classes_preserve_thresholds_masks_and_direction(): void
+    {
+        $a = [0.375, 0.5, 0.75, 0.0, 0.25, 0.5];
+        $b = [0.5, 0.375, 0.5, 0.125, 0.75, 6 => 0.0];
+        $pair = NdviPair::classify($a, $b, 7, 1, 0.125, 0.5);
+        self::assertSame('1131200', $pair['changes']['cells']);
+        self::assertSame('3241300', $pair['zones']['cells']);
+        foreach (['changes', 'zones'] as $mode) {
+            self::assertSame(500, array_sum(array_column($pair[$mode]['groups'], 'area_m2')));
+            self::assertEqualsWithDelta(1, array_sum(array_column($pair[$mode]['groups'], 'fraction')), 1e-12);
+        }
+        $reverse = NdviPair::classify($b, $a, 7, 1, 0.125, 0.5);
+        self::assertSame('1121300', $reverse['changes']['cells']);
+        self::assertSame('2341200', $reverse['zones']['cells']);
+        $empty = NdviPair::classify([0], [1 => 0], 2, 1, 0, 0);
+        self::assertNull($empty['zones']['groups'][0]['area_m2']);
+        self::assertNull($empty['changes']['groups'][1]['fraction']);
+    }
+
+    public function test_pair_grid_matches_circle_and_requires_the_pinned_catalog(): void
+    {
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $options = ['date_a' => '2024-05-07', 'date_b' => '2026-06-06', 'catalog_sha256' => $this->hash,
+            'threshold' => 0, 'epsilon' => 0];
+        $result = $reader->forProjectedPoint(494500, 6213500, 200, $options);
+        $pair = $result['ndvi_pair'];
+        self::assertSame(1600, strlen($pair['zones']['cells']));
+        self::assertSame('0', $pair['zones']['cells'][20 * 40 + 20]);
+        self::assertSame($result['date_comparisons'][0]['common_pixels'], substr_count($pair['zones']['cells'], '4'));
+        $options['catalog_sha256'] = str_repeat('0', 64);
+        self::assertArrayNotHasKey('ndvi_pair', $reader->forProjectedPoint(494500, 6213500, 200, $options));
+    }
+
     public function test_zero_ndvi_provenance_and_date_warning(): void
     {
         $r = (new SatelliteCatalogReader($this->root, $this->hash))->forProjectedPoint(494900, 6213100, 200);
         self::assertSame('READY', $r['status']);
         self::assertCount(2, $r['available_dates']);
         self::assertSame(0.0, $r['releases'][0]['mean_ndvi']);
+        self::assertSame(0.0, $r['date_comparisons'][0]['delta_ndvi']);
         self::assertEquals(1.0, $r['releases'][0]['coverage']['usable_fraction']);
         self::assertCount(2, $r['releases'][0]['scenes']);
         self::assertSame('EARLY_SPRING_SNOW', $r['releases'][0]['warnings'][0]['code']);
         self::assertLessThan(16 * 1024 * 1024, $r['metrics']['read_bytes']);
+    }
+
+    public function test_paired_difference_uses_only_common_pixels_and_keeps_zero_distinct_from_no_overlap(): void
+    {
+        $pixels = [90 * 128 + 90, 90 * 128 + 91, 90 * 128 + 92];
+        foreach (['2024-05-07', '2026-06-06'] as $i => $date) {
+            $path = $this->root."/cells/$date/0-0.bin";
+            $raw = file_get_contents($path);
+            $raw = substr_replace($raw, pack('gCCCC', -9999, 5, 2, 1, 1), $pixels[$i] * 8, 8);
+            $raw = substr_replace($raw, pack('gCCCC', -.5, 0, 2, 1, 1), $pixels[1 - $i] * 8, 8);
+            $raw = substr_replace($raw, pack('gCCCC', $i ? .75 : .25, 0, 2, 1, 1), $pixels[2] * 8, 8);
+            file_put_contents($path, $raw);
+            $this->catalog['releases'][$i]['tiles']['0-0']['sha256'] = hash('sha256', $raw);
+        }
+        $this->writeCatalog();
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $r = $reader->forProjectedPoint(494900, 6213100, 200);
+        $pair = $r['date_comparisons'][0];
+        $total = $r['releases'][0]['coverage']['circle_pixels'];
+        self::assertSame($total - 2, $pair['common_pixels']);
+        self::assertSame(($total - 2) / $total, $pair['common_fraction']);
+        self::assertEqualsWithDelta(.25 / ($total - 2), $pair['earlier_mean_ndvi'], 1e-12);
+        self::assertEqualsWithDelta(.75 / ($total - 2), $pair['later_mean_ndvi'], 1e-12);
+        self::assertEqualsWithDelta(.5 / ($total - 2), $pair['delta_ndvi'], 1e-12);
+
+        foreach (['2024-05-07', '2026-06-06'] as $i => $date) {
+            $path = $this->root."/cells/$date/0-0.bin";
+            $raw = str_repeat(pack('gCCCC', -9999, 5, 2, 1, 1), 128 * 128);
+            $raw = substr_replace($raw, pack('gCCCC', 0, 0, 2, 1, 1), $pixels[$i] * 8, 8);
+            file_put_contents($path, $raw);
+            $this->catalog['releases'][$i]['tiles']['0-0']['sha256'] = hash('sha256', $raw);
+        }
+        $this->writeCatalog();
+        $pair = (new SatelliteCatalogReader($this->root, $this->hash))
+            ->forProjectedPoint(494900, 6213100, 200)['date_comparisons'][0];
+        self::assertSame(0, $pair['common_pixels']);
+        self::assertNull($pair['delta_ndvi']);
     }
 
     public function test_full_circle_denominator_edge_outside_masks_and_seam(): void
@@ -101,6 +173,34 @@ class SatelliteCatalogReaderTest extends TestCase
         self::assertSame(1, $masked['reason_counts']['ambiguous_COG_DN1']);
         self::assertSame(1, $masked['reason_counts']['snow']);
         self::assertLessThan($masked['prepared_pixels'], $masked['usable_pixels']);
+    }
+
+    public function test_circle_crossing_four_tiles_uses_the_correct_row_stride_in_partial_tiles(): void
+    {
+        $this->catalog['grid']['width'] = 288;
+        $this->catalog['grid']['height'] = 280;
+        $this->catalog['releases'] = [$this->catalog['releases'][0]];
+        foreach ([256, 24] as $tr => $height) {
+            foreach ([256, 32] as $tc => $width) {
+                $raw = '';
+                for ($row = 0; $row < $height; $row++) {
+                    for ($col = 0; $col < $width; $col++) {
+                        $inside = ($tr * 256 + $row - 255.5) ** 2 + ($tc * 256 + $col - 255.5) ** 2 <= 400;
+                        $raw .= pack('gCCCC', $inside ? .5 : -.5, 0, $tc + 1, 1, 1);
+                    }
+                }
+                $path = "cells/2024-05-07/$tr-$tc.bin";
+                file_put_contents($this->root.'/'.$path, $raw);
+                $this->catalog['releases'][0]['tiles']["$tr-$tc"] = [
+                    'path' => $path, 'bytes' => strlen($raw), 'sha256' => hash('sha256', $raw),
+                ];
+            }
+        }
+        $this->writeCatalog();
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $release = $reader->forProjectedPoint(496560, 6211440, 200)['releases'][0];
+        self::assertSame(.5, $release['mean_ndvi']);
+        self::assertSame([1 => 632, 2 => 632], (array) $release['coverage']['source_pixels']);
     }
 
     public function test_no_usable_date_is_unavailable_with_null_not_zero(): void

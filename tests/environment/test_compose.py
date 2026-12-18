@@ -46,7 +46,7 @@ class ComposeConfigurationTest(unittest.TestCase):
     def php_start(self, variables):
         # Stub only the final server exec; run the actual startup validation.
         stub = self.root / 'docker-php-entrypoint'
-        stub.write_text('#!/bin/sh\nexit 0\n')
+        stub.write_text('#!/bin/sh\necho "$@"\n')
         stub.chmod(0o755)
         return subprocess.run(['sh', str(self.root / 'docker/php/start.sh')],
                               env=self.env | {'PATH': str(self.root) + ':' + self.env['PATH']} | variables,
@@ -75,6 +75,20 @@ class ComposeConfigurationTest(unittest.TestCase):
         self.assertFalse((self.root / 'data').exists())
         self.assertEqual(config['services']['node']['environment']['FRONTEND_ASSETS_MODE'], 'dev')
         self.assertEqual(config['services']['nginx']['depends_on']['node']['condition'], 'service_healthy')
+
+    def test_fpm_profile_is_explicit_and_preserves_startup_checks(self):
+        for profile, expected in [(None, 'php-fpm'), ('parallel', 'php-fpm -y /var/www/html/docker/php/parallel.conf')]:
+            result = self.config({'PHP_FPM_PROFILE': profile} if profile else {})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            env = json.loads(result.stdout)['services']['php']['environment']
+            self.assertEqual(env['PHP_FPM_PROFILE'], profile or 'default')
+            start = self.php_start(env)
+            self.assertEqual(start.returncode, 0, start.stderr)
+            self.assertEqual(start.stdout.strip(), expected)
+        self.assertNotEqual(self.php_start({'PHP_FPM_PROFILE': 'unknown'}).returncode, 0)
+        incomplete = self.php_start({'PHP_FPM_PROFILE': 'parallel', 'SATELLITE_RUNTIME': '/fixture'})
+        self.assertIn('Satellite activation requires', incomplete.stderr)
+        self.assertNotEqual(incomplete.returncode, 0)
 
     def test_partial_activation_rejected_at_start(self):
         variables = self.variables()

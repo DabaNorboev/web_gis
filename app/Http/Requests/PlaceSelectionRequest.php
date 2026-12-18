@@ -29,7 +29,7 @@ class PlaceSelectionRequest extends FormRequest
 
         return [
             'lon' => ['required', $number, 'numeric', 'between:-180,180'],
-            'radius_m' => ['sometimes', 'integer:strict', 'between:200,1000'],
+            'radius_m' => ['sometimes', 'required', 'integer:strict', 'between:200,1000'],
             'lat' => ['required', $number, 'numeric', 'between:-90,90'],
         ];
     }

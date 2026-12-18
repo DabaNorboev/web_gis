@@ -69,7 +69,11 @@ class GeocodingScope
             }
             [$geometry, $bounds] = $this->gis(function () use ($contents) {
                 $geometry = app(GeoJsonBoundary::class)->geometry($contents);
-                $b = DB::selectOne('SELECT ST_XMin(b) AS west, ST_YMin(b) AS south, ST_XMax(b) AS east, ST_YMax(b) AS north FROM (SELECT Box3D(ST_GeomFromGeoJSON(?)) AS b) s', [$geometry]);
+                $b = DB::selectOne(<<<'SQL'
+                    WITH bounds AS MATERIALIZED (SELECT Box3D(ST_GeomFromGeoJSON(?)) AS b)
+                    SELECT ST_XMin(b) AS west, ST_YMin(b) AS south, ST_XMax(b) AS east, ST_YMax(b) AS north
+                    FROM bounds
+                    SQL, [$geometry]);
 
                 return [$geometry, [(float) $b->west, (float) $b->south, (float) $b->east, (float) $b->north]];
             });

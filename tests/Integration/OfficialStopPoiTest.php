@@ -14,7 +14,15 @@ use Tests\PostgisTestCase;
 
 class OfficialStopPoiTest extends PostgisTestCase
 {
+    use \Tests\Support\ExportsPoiContracts;
+
     private string $directory;
+
+    public function test_synthetic_poi_api_contract(): void
+    {
+        $this->import([['3965', 'A', 93, 56], ['3966', 'B', 93.00001, 56]]);
+        $this->exportPoiContract('official_stop');
+    }
 
     protected function setUp(): void
     {

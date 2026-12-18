@@ -4,9 +4,10 @@ import { parse, compileScript } from '@vue/compiler-sfc'
 import * as vue from 'vue'
 import * as ssr from 'vue/server-renderer'
 
-// Use the installed compilers; dependencies and browser globals are local to
-// each evaluation. Never resolve application imports from the filesystem.
-export function evaluateModule(source, dependencies = {}, globals = {}) {
+// Cache only compiler output for identical source within this test process.
+const compiled = new Map()
+function compile(source) {
+    if (compiled.has(source)) return compiled.get(source)
     const syntax = ts.createSourceFile('test-module.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
     const required = new Map()
     for (const statement of syntax.statements) {
@@ -26,6 +27,15 @@ export function evaluateModule(source, dependencies = {}, globals = {}) {
     const javascript = ts.transpileModule(source, { compilerOptions: {
         module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
     } }).outputText
+    const result = { required, javascript }
+    compiled.set(source, result)
+    return result
+}
+
+// Use the installed compilers; dependencies and browser globals are local to
+// each evaluation. Never resolve application imports from the filesystem.
+export function evaluateModule(source, dependencies = {}, globals = {}) {
+    const { required, javascript } = compile(source)
     const modules = { vue, 'vue/server-renderer': ssr, ...dependencies }
     const module = { exports: {} }
     new Function('require', 'module', 'exports', ...Object.keys(globals), javascript)(id => {

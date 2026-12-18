@@ -59,6 +59,10 @@ class WindRoseTest extends TestCase
         $this->getJson(self::ROUTE.'?station=1')->assertUnprocessable()->assertExactJson(['code' => 'WEATHER_INVALID_REQUEST']);
         Http::assertNothingSent();
         $this->getJson(self::ROUTE)->assertServiceUnavailable()->assertExactJson(['code' => 'WEATHER_UNAVAILABLE']);
+        $this->travel(29)->seconds();
+        $this->getJson(self::ROUTE)->assertServiceUnavailable()->assertExactJson(['code' => 'WEATHER_UNAVAILABLE']);
+        Http::assertSentCount(1);
+        $this->travel(2)->seconds();
         $this->getJson(self::ROUTE)->assertOk()
             ->assertJsonPath('start_date', '2026-10-31')->assertJsonPath('end_date', '2026-11-29')
             ->assertJsonPath('missing_hours', 720)->assertJsonPath('calm_share', null)->assertJsonPath('sectors.0.share', null);

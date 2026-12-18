@@ -1,0 +1,3 @@
+interface:
+  display_name: "PlaceLens · Повторное использование кода"
+  short_description: "Проверяет дублирование и выбор общего владельца"
