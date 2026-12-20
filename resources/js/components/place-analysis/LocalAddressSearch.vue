@@ -32,10 +32,13 @@ const groups = computed(() => {
                 const address = addresses[position]!
                 const number = position + 1
                 const type = addresses.length > 1 ? `${localAddressType[object.object_type]} ${number}` : null
-                const label = type ? `${address} · ${type}` : address
+                const levels = object.object_type === 'building' && typeof object.levels === 'string'
+                    && /^[1-9]\d*$/.test(object.levels.trim()) ? `Этажей по OSM: ${object.levels.trim()}` : null
+                const text = type ? `${address} · ${type}` : address
+                const label = levels ? `${text} · ${levels}` : text
                 return {
-                    id: object.id, result, index: index++, number, label, text: commonAddress ? type! : label,
-                    detail: type ? null : localAddressType[object.object_type],
+                    id: object.id, result, index: index++, number, label, text: commonAddress ? type! : text,
+                    detail: [type ? null : localAddressType[object.object_type], levels].filter(Boolean).join(' · '),
                 }
             }),
         }

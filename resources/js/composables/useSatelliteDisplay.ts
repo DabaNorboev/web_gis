@@ -18,7 +18,7 @@ export function useSatelliteDisplay(
     const { secondSatelliteLayers, comparisonRasters, availableComparisonRasters } = geometry
     const { open: comparing, satellite: secondSatellite } = comparison
     const { showingSecond, comparisonNdviLayer } = view
-    const satelliteMode = ref<SatelliteMode>('ndvi')
+    const satelliteMode = ref<SatelliteMode>('snapshot')
     const satelliteOpacityOverride = ref<number | null>(null)
     const satelliteOpacity = computed({
         get: () => satelliteOpacityOverride.value ?? (comparing.value || activeTab.value === 'satellite' ? 0.7 : 0.4),
@@ -49,6 +49,7 @@ export function useSatelliteDisplay(
         : previewAvailable.value))
 
     function resetSatelliteDisplay() {
+        satelliteMode.value = 'snapshot'
         satelliteScope.value = 'circle'
     }
 

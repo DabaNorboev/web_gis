@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-17
+updated: 2026-12-20
 verified: not verified
 ---
 
@@ -52,7 +52,10 @@ MapLibre: подложка + геометрии ответа + TCI/NDVI по des
 | `app/Services/Osm/Analysis` | Показатели окружения и ограниченные display layers |
 | `app/Services/Osm/Import`, `Transport/Import` | Readers, проверки источников, атомарные снимки |
 | `app/Services/Transport` | Анализ официальных остановок |
-| `app/Services/Analysis/SatelliteProvider.php` | Независимый блок спутниковой аналитики и descriptors слоёв |
+| [BlockProvider](../app/Services/Analysis/BlockProvider.php) | PlaceAnalysisService выбирает RetailPoiProvider, SatelliteProvider или AirProvider. fetch получает параметры одного блока и рассчитанную область с центром и радиусом. isConnected проверяет подключение источника, полноту определяет результат выборки. |
+| `app/Services/Analysis/SatelliteProvider.php` | Проверка подключения, выбор сцены и получение дескрипторов слоёв через SatelliteDelivery |
+| [SceneCatalog](../app/Services/Satellite/SceneCatalog.php) | Поиск по дате и манифесту, отбор пригодных сцен. Отказ источника отделён от пустого списка |
+| [SatelliteScene](../app/Services/Satellite/SatelliteScene.php) | Метаданные выпуска и проверка пересечения с кругом по результатам SatelliteCatalogReader. Геометрия и пиксели в сцене не хранятся |
 | `app/Services/Satellite` | Чтение закреплённого runtime, проверка каталогов/блоков и доставка готовых PNG |
 | `app/Services/Air` | Чтение файлового выпуска и накопленного SQLite-архива с проверкой версии |
 | `app/Console/Commands` | CLI-входы подготовки и импорта; discovery Laravel по convention |

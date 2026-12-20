@@ -21,7 +21,7 @@ export const test = base.extend({
             }
             if (!url.pathname.startsWith('/api/')) return route.continue()
             calls.push(url.pathname + url.search)
-            if (url.pathname === '/api/v1/addresses/search') return route.fulfill({ json: searchResponse(url.searchParams.get('q') ?? '') })
+            if (url.pathname === '/api/v1/place-analysis/address-search') return route.fulfill({ json: searchResponse(route.request().postDataJSON().q ?? '') })
             const match = url.pathname.match(/^\/api\/v1\/addresses\/([^/]+)\/profile$/)
             const id = match ? decodeURIComponent(match[1]) : null
             if (id === 'missing') return route.fulfill({ status: 503, json: { message: 'Synthetic unavailable address A' } })

@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-17
+updated: 2026-12-20
 verified: code
 ---
 
@@ -35,7 +35,7 @@ API А7 реализован: POST `/api/v1/place-analysis`, адрес/точк
 | `date` | Необязательная календарная дата `YYYY-MM-DD`. Формат — 422; доступность — предметное состояние блока. Без даты возвращается каталог подготовленных дат без выбранного слоя. |
 | `stations` | Необязательный JSON-объект. Пустой объект допустим. Пустые и пробельные строки вместо необязательных полей запроса отклоняются с 422. |
 | `stations.selected_ids` | Необязательный список до 20 уникальных строк 1–64 символа. Неизвестный по формату ID не ломает анализ и попадает в `missing_selected_ids`. |
-| `stations.radius_m` | Необязательное целое 1000–20000, по умолчанию 5000. Параметр совместимости. Возвращается в `station_selection`, не фильтрует станции на сервере и не меняет круг анализа. |
+| `stations.radius_m` | Необязательное целое 1000–20000, по умолчанию 5000. Задаёт поиск станций независимо от круга места. |
 | `blocks` | Необязательный уникальный непустой список `poi`, `satellite`, `air`; по умолчанию все. Не реализованный блок — `UNAVAILABLE` с причиной; незапрошенный отсутствует. |
 
 Некорректный ввод — HTTP 422 без частичного анализа. Лимит — 60 запросов/мин на IP, включая отдельные запросы блоков; 429 содержит `Retry-After`, автоматического повтора нет.
@@ -141,10 +141,9 @@ API А7 реализован: POST `/api/v1/place-analysis`, адрес/точк
 | `source`, `dataset_import_id` | `OpenStreetMap`/`official-stops` и ID активного снимка или `null`. |
 | `observed_at`, `source_updated_at` | Дата наблюдения и дата версии источника или `null`; дата импорта их не заменяет. |
 
-Элементы упорядочены по `distance_m`, затем `id`; порядок не рейтинг. Расстояние до территории не является расстоянием до входа.
+Порядок по `distance_m`, затем `id`. Расстояние до территории не указывает вход.
 
-- [poi-v5-infrastructure](../data/osm-infrastructure.md#контракт-v5) требует 14 категорий и уникальные пары `id, category`.
-- `method_version` обязателен. `poi-v4-geography-source-geometry-education` добавляет обе категории образования во все разрезы. Иначе [v3/v2/retail](../data/osm-parks.md).
+- API выдаёт продукты, аптеки, официальные остановки и парки. Обязателен `method_version` [v3/v2/retail](../data/osm-parks.md). Клиент читает также v4 и [v5](../data/osm-infrastructure.md#контракт-v5).
 - Обязательны `coverage.by_category` (`status`, `reason`, `available_radius_m`) и `completeness.by_category` (`status`, `reason`). Сводный `coverage.status` — `OUTSIDE_SERVICE_AREA`, если все категории вне сервиса; иначе `PARTIAL`, если есть `PARTIAL` или `OUTSIDE_SERVICE_AREA`; иначе `UNKNOWN`, если есть `UNKNOWN`; иначе `COVERED`. Сводная полнота — `PARTIAL`, если есть `PARTIAL`; иначе `UNKNOWN`, если есть `UNKNOWN`; `COMPLETE` только если все `COMPLETE`.
 - [`availability_by_category`](../data/osm-pharmacy.md) содержит `{status: READY|UNAVAILABLE|ERROR, code: null|string, message: string}` для каждой категории.
 - `data.items` — найденные объекты, при `PARTIAL` список неполный.
@@ -168,7 +167,7 @@ NDVI и разница между датами не показывают про�
 | `coverage.ndvi_band_pixels` | Пять счётчиков пригодных пикселей по [диапазонам NDVI](../frontend-structure.md#спутниковые-слои-и-даты). Сумма равна `usable_pixels`. В старых ответах поле необязательно. |
 | `scenes[]` | Все составляющие: scene_id/product_uri/tile/platform/baseline/datatake, acquired_at_catalog/acquired_at_granule UTC; общей выдуманной сцены нет. |
 | `selected` | Запрошенная строка releases + `layers`. Нет даты — DATE_NOT_SELECTED; нет её в каталоге — DATE_NOT_IN_CATALOG; coverage/mean_ndvi=null с причиной. API не выбирает дату. Неверный формат — 422. |
-| `layers` | MapLibre raster descriptors true-color/ndvi выбранной даты/выпуска. Допустимы при `NO_USABLE_NDVI` и `NO_GEOGRAPHIC_DATA` при наличии подготовленных пикселей и доставки. Без пикселей или доставки — null. |
+| `layers` | Дескриптор true-color и необязательный ndvi выбранной даты. Допустимы при `NO_USABLE_NDVI` и `NO_GEOGRAPHIC_DATA` при наличии подготовленных пикселей и доставки. Без пикселей или доставки — null. |
 | `recommended` | Только без даты при непустом `available_dates`. Последняя пригодная `date` и её `layers` либо `layers: null` без доставки. Показатели берутся из `releases` того же ответа. Эхо `date` остаётся null. |
 | `ndvi_rasters[]` | Пары `date` и `raster` для доступных дат с доставкой NDVI. Шторке нужны оба слоя. Отказ доставки не отменяет расчёт. |
 | [`ndvi_pair`](../data/ndvi-comparison.md) | Карты классов и площади для выбранной пары. |
@@ -176,7 +175,7 @@ NDVI и разница между датами не показывают про�
 
 `common_pixels` — число пикселей, пригодных в обе даты. `common_fraction` — их доля от `circle_pixels`. Только по этим пикселям вычисляются `earlier_mean_ndvi`, `later_mean_ndvi` и `delta_ndvi` (позднее среднее минус раннее до округления). Без пересечения обе средние и разница равны `null`. При пересечении нулевая разница допустима. Отсутствие пары означает недоступность расчёта.
 
-Автовыбор использует `recommended` без второго POST. Для старого ответа без рекомендации клиент запрашивает последнюю пригодную дату отдельно. [Выбор дат и шторка](../frontend-structure.md#спутниковые-слои-и-даты).
+[Дату выбирает пользователь](../frontend-structure.md#спутниковые-слои-и-даты). Без слоя NDVI доступен снимок.
 
 Знаменатель — круг native-центров 10 м EPSG:32646 через PostGIS, не точный geography-контур. `source_footprint_fraction` — объединение футпринтов, `prepared_fraction` — target, `geographic_fraction` — ненулевые исходные данные, `usable_fraction` — допустимый NDVI. Доли независимы от городских. Coverage: *_pixels, circle_pixels, outside_rectangle_pixels, inside_rectangle_outside_target_pixels, reason_counts/source_pixels. Overlap один раз; краевой пиксель неизвестен.
 
@@ -194,7 +193,7 @@ POST сохраняет no-store/no-referrer и безопасные ошибк�
 
 `stations`: `id`, `name`, `source: air.krasn.ru/project/9`, `status: UNKNOWN`. Проверенные позиции имеют `lon`, `lat`, `crs: EPSG:4326`, `coordinate_provenance: {raw_file, source_id}` и `coordinate_reason` для [А11](../data/air.md#основание-для-маркеров-и3) или [пилота А12](../data/air.md#пробный-выпуск-а12). Иначе координаты и CRS — `null` с `SOURCE_DATUM_CRS_UNCONFIRMED` или отсутствуют. `distance_m` — метры по прямой от точки анализа (PostGIS geography) или `null`. Сортировка по возрастанию, `null` в конце.
 
-Группы `selected` и `unlocated`, `selected`, `counts` и `missing_selected_ids` отражают явный выбор ID. `history` содержит статус `AVAILABLE|UNAVAILABLE`, фактические `first_observed_at_raw` и `last_observed_at_raw`, `row_count`, `null_values`, `missing_hour_bins` и `reason`. `latest` — последняя строка или `null`.
+Приоритет групп и их `counts` — `selected` по ID, `unlocated` без расстояния, `outside` за радиусом, `nearest` на минимальном расстоянии и `other` в радиусе. Весь выпуск нужен для проверки архива. Неизвестные ID попадают в `missing_selected_ids`. `history` содержит статус `AVAILABLE|UNAVAILABLE`, фактические `first_observed_at_raw` и `last_observed_at_raw`, `row_count`, `null_values`, `missing_hour_bins` и `reason`. `latest` — последняя строка или `null`.
 
 Почасовые GET возвращают метаданные версии сводки, `source` и [часовые строки `rows`](../data/air.md#часовые-строки-http).
 
@@ -210,7 +209,7 @@ POST сохраняет no-store/no-referrer и безопасные ошибк�
 1. Подтверждение адреса/здания или точки запускает независимые POST к одному endpoint, каждый с `blocks:[один блок]`, своими `loading`/`error`/`retry`, AbortController/epoch/таймаутом. POI показывается по своему ответу, не ждёт air/satellite. Пакетный API сохранён, но один JSON не даёт поэтапной доставки и для независимой загрузки UI не используется.
 2. Ошибка/повтор затрагивают только свой блок. Неожиданный отказ resolver/круга — 503 `SERVICE_UNAVAILABLE` данного запроса; предметные 404/503 адреса сохраняются. Бюджет А7: в транзакции resolver/круга `statement_timeout=2s`, `lock_timeout=500ms`; до трёх предметных SELECT (снимок адресов, объект, круг), без сетевых providers. Настройки локальны транзакции и снимаются при commit/rollback. Nginx: connect 2s, read 15s; read timeout ограничивает ожидание upstream, не гарантирует остановки PHP. Подключение к БД зависит от конфигурации соединения; общего wall-clock deadline PHP этот срез не добавляет. Клиент ждёт каждый блок не более 20s, различает timeout/cancel и не повторяет запрос при тайм-ауте. Бюджеты спутникового provider — §6, воздуха — в [описании хранения](../data/air.md#обновление-и-хранение-а12); abort fetch не гарантирует остановки сервера.
 3. Каждый HTTP-запрос фиксирует свой снимок с версией данных и `calculated_at`. Смена координат того же адресного ID сбрасывает круг и зависимые результаты. При `ADDRESS_POINT_CHANGED` явный повтор любого блока заново запрашивает все включённые блоки этого места.
-4. Место задаёт все блоки. Подтверждение радиуса обновляет POI и включённый спутник. До ответа POI прежний контур помечен. Дата меняет только спутник, станции — воздух. Поздний ответ воздуха не меняет контур. [Состояния](../frontend-structure.md#аналитическое-состояние).
+4. Смена радиуса отменяет запросы, через 350 мс запускает POI, воздух и спутник. До ответа POI старый круг помечен. Дата меняет спутник, станции — воздух. Воздух круг не меняет. [Состояния](../frontend-structure.md#аналитическое-состояние).
 5. Запуск, повтор и инвалидация меняют epoch только затронутого блока. Отмена сразу завершает ожидание на клиенте. Ответ принимается при совпадении эха (§3), epoch и зависимостей, поэтому А→Б→А отбрасывает старый ответ А. Смена даты с D1 на D2 сохраняет ожидающий POI с D1.
 6. Хранение/обмен и восстановление после reload/Back/Forward не реализованы: решение владельца открыто. Новый ввод живёт только в памяти экрана; URL с координатами не создаётся, старые ссылки/records не мигрируются. Сервер результаты не хранит.
 7. Сеть, таймаут, 429, 422, 404/503 адреса и предметные `ERROR`/`UNAVAILABLE` различаются в клиенте. Для этих отказов повтор ручной.

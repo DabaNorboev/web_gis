@@ -211,11 +211,11 @@ test('cancelling autoload keeps ready results and continues only cancelled block
     await Promise.all(pending.map(route => expect(route.request().response()).resolves.toBeNull()))
     holdInitial = false
     await page.getByRole('button', { name: 'Загрузить растительность', exact: true }).click()
-    await expect(cardStatus(page, 'satellite')).toHaveText('Наблюдение готово')
+    await expect(cardStatus(page, 'satellite')).toHaveText('Дата не выбрана')
     await expect(resume).toBeVisible()
     await resume.press('Enter')
     await expect(cardStatus(page, 'air')).toHaveText('Готово')
     await expect(cardStatus(page, 'poi')).toHaveText('Готово')
     await expect(resume).toBeHidden()
-    expect(calls.toSorted()).toEqual(['air', 'air', 'poi', 'satellite', 'satellite', 'satellite'])
+    expect(calls.toSorted()).toEqual(['air', 'air', 'poi', 'satellite', 'satellite'])
 })

@@ -12,6 +12,7 @@ const props = defineProps<{
     header: ReturnType<typeof useAnalysisHeader>
     search: ReturnType<typeof useAnalysisSearch>
     comparing: boolean
+    searchInPanel: boolean
     referencePoint: AnalysisPoint | null
     selectionError: string | null
     selection: { label: string; selected: boolean; free: boolean; replacing: boolean }
@@ -34,7 +35,7 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
 </script>
 
 <template>
-    <header class="pa-header">
+    <header class="pa-header" :class="{ 'has-panel-search': searchInPanel }">
         <a class="pa-brand" href="/" aria-label="PlaceLens — главная">
             <svg class="pa-brand__mark" viewBox="0 0 32 32" aria-hidden="true">
                 <path d="M16 30S5 19.8 5 13A11 11 0 0 1 27 13c0 6.8-11 17-11 17Z" fill="var(--pa-accent)" />
@@ -42,13 +43,15 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
             </svg>
             <span>Place<span>Lens</span></span>
         </a>
-        <div class="pa-search-fields" :inert="comparing">
-            <LocalAddressSearch :ref="search.localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="emit('local', $event)"
-                @external-search="setSearchMode('geoapify', true)" />
-            <GeocodingSearch :ref="search.geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
-                @selected="emit('geocoded', $event)" @retired="emit('retire')" @authorization-expired="emit('authorizationExpired', $event)" @preview="previewGeocoding" @point="emit('point', $event)" />
-            <AddressSearchMode :ref="search.modeMenu" :search-mode="searchMode" @select="setSearchMode" />
-        </div>
+        <Teleport defer to="#pa-panel-search" :disabled="!searchInPanel">
+            <div class="pa-search-fields" :inert="comparing">
+                <LocalAddressSearch :ref="search.localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="emit('local', $event)"
+                    @external-search="setSearchMode('geoapify', true)" />
+                <GeocodingSearch :ref="search.geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
+                    @selected="emit('geocoded', $event)" @retired="emit('retire')" @authorization-expired="emit('authorizationExpired', $event)" @preview="previewGeocoding" @point="emit('point', $event)" />
+                <AddressSearchMode :ref="search.modeMenu" :search-mode="searchMode" @select="setSearchMode" />
+            </div>
+        </Teleport>
         <div class="pa-place-controls" :inert="comparing">
             <div class="pa-place-menu-anchor">
                 <button :ref="header.placeButton" class="pa-search-point pa-header-action" type="button"

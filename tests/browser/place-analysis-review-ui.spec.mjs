@@ -24,14 +24,15 @@ async function setup(page,partial=false){
 }
 async function pick(page){await startPointSelection(page);await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Подтвердите точку'})).toBeVisible()}
 
-test('place controls are in the header and wrap without moving tabs into it', async ({ page }, info) => {
+test('place controls stay in the header and search precedes tabs in the desktop panel', async ({ page }, info) => {
     const widths = { 'phone-320': 320, 'phone-390': 390, 'short-desktop': 1440, 'very-short-desktop': 960 }
     const width = widths[info.project.name] ?? page.viewportSize().width
     await page.setViewportSize({ width, height: width <= 960 ? 500 : 900 })
     await page.goto('/')
     await showAnalysisSheet(page)
     const header = page.getByRole('banner')
-    const search = header.getByRole('search')
+    const panel = page.getByRole('complementary', { name: 'Панель анализа места' })
+    const search = (width > 820 ? panel : header).getByRole('search')
     const point = header.getByRole('button', { name: 'Точка на карте', exact: true })
     const radius = header.getByRole('button', { name: 'Радиус 500 м', exact: true })
     const analyze = header.getByRole('button', { name: 'Анализировать место', exact: true })
@@ -47,18 +48,30 @@ test('place controls are in the header and wrap without moving tabs into it', as
     const [field, pickButton, bar, results, settingsButton] = await Promise.all(
         [search, point, header, page.getByRole('region', { name: 'Анализ территории', exact: true }), preferences].map(item => item.boundingBox()),
     )
-    expect(settingsButton.y).toBe(field.y)
-    expect(settingsButton.x).toBeGreaterThan(field.x + field.width)
     expect(results.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1)
-    if (width > 820) await expect(page.getByRole('button', { name: 'Свернуть панель анализа' }).locator('svg')).toBeVisible()
-    if (width > 1050) {
-        expect(pickButton.y).toBe(field.y)
-        expect(pickButton.x).toBeGreaterThan(field.x + field.width)
+    if (width > 820) {
+        expect(field.y).toBeGreaterThanOrEqual(bar.height)
+        expect(field.y + field.height).toBeLessThanOrEqual(results.y)
+        expect(pickButton.y).toBe(settingsButton.y)
+        const collapse = page.getByRole('button', { name: 'Свернуть панель анализа' })
+        await expect(collapse.locator('svg')).toBeVisible()
+        await searchInput.fill('М')
+        await collapse.click()
+        await expect(header.getByRole('combobox', { name: 'Поиск адреса' })).toHaveValue('М')
+        await page.getByRole('button', { name: 'Показать панель анализа' }).click()
+        await expect(searchInput).toHaveValue('М')
+        await expect(page.getByRole('search')).toHaveCount(1)
     } else {
+        expect(settingsButton.y).toBe(field.y)
+        expect(settingsButton.x).toBeGreaterThan(field.x + field.width)
         expect(pickButton.y).toBeGreaterThanOrEqual(field.y + field.height)
     }
     await setup(page)
     await expect(tabs).toBeVisible()
+    if (width > 820) {
+        const input = await search.boundingBox()
+        expect(input.y + input.height).toBeLessThanOrEqual((await tabs.boundingBox()).y)
+    }
     await expect(radius).toBeVisible()
     const selectedHeader = await header.boundingBox()
     expect(selectedHeader.height).toBe(bar.height)
@@ -142,7 +155,7 @@ test('overview shows real counts and independent states; refresh and details are
  await expect(air).toHaveClass(/is-unavailable/);await expect(air).toContainText('Данные о станциях и наблюдениях пока недоступны.')
  await expect(page.getByText('Покрытие: COVERED.',{exact:false})).toHaveCount(0)
  await expect(page.getByText('Полнота: PARTIAL.',{exact:false})).toHaveCount(0)
- const objectsTab = page.getByRole('tab', { name: 'Что рядом', exact: true })
+ const objectsTab = page.getByRole('tab', { name: 'Объекты', exact: true })
  await expect(objectsTab).toHaveAccessibleDescription('Сбой части')
  await expect(poi.getByRole('button', { name: 'Повторить загрузку объектов', exact: true })).toBeVisible()
  const old = calls.length
@@ -162,7 +175,7 @@ test('overview shows real counts and independent states; refresh and details are
  await expect(pharmacy).toBeVisible()
  await retry.fulfill({ json: responseFor(calls.at(-1), { poi: 'READY' }) })
  await expect(objectsTab.locator('.pa-problem-tag')).toHaveCount(0)
- await page.getByRole('tab',{name:'Обзор',exact:true}).click();await sat.getByRole('button',{name:'Открыть растительность',exact:true}).click();await expect(page.getByRole('tab',{name:'NDVI — Растительность',exact:true})).toHaveAttribute('aria-selected','true')
+ await page.getByRole('tab',{name:'Обзор',exact:true}).click();await sat.getByRole('button',{name:'Открыть растительность',exact:true}).click();await expect(page.getByRole('tab',{name:'Спутник',exact:true})).toHaveAttribute('aria-selected','true')
  await page.getByRole('tab',{name:'Обзор',exact:true}).click();await air.getByRole('button',{name:'Открыть воздух',exact:true}).press('Enter');await expect(page.getByRole('tab',{name:'Воздух',exact:true})).toHaveAttribute('aria-selected','true')
  expect(calls.length).toBe(old+1)
 })

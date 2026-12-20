@@ -29,10 +29,10 @@ async function setup(page) {
 }
 
 async function mockAddress(page, address) {
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({
-        json: searchResponse(new URL(route.request().url()).searchParams.get('q')),
+    await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({
+        json: searchResponse(route.request().postDataJSON().q),
     }))
-    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => route.fulfill({ json: {
+    await page.route('**/api/v1/place-analysis/address-resolve', route => route.fulfill({ json: {
         address: { id: address.id, label: address.label, object: addressObject(address),
             bounds: [address.lon, address.lat, address.lon, address.lat], source: 'OpenStreetMap',
             dataset_import_id: 1, observed_at: null, source_updated_at: null, reason: 'Synthetic' },

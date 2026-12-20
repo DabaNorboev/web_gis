@@ -360,7 +360,7 @@ test('reuses A, inherits its eligible date, switches map side, and edits B indep
     if (info.project.name === 'phone-320') await page.setViewportSize({ width: 320, height: 500 })
     const calls = await setup(page, { recommendDate: true })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2024-08-15')
     expect(calls.filter(r => r.blocks.includes('satellite'))).toHaveLength(1)
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
@@ -441,7 +441,7 @@ test('reuses A, inherits its eligible date, switches map side, and edits B indep
     await sharedRadius.press('Home')
     for (const isB of [false, true]) {
         await expect.poll(() => calls.slice(beforeZone).filter(item => (item.place.lon > 92.91) === isB
-            && item.radius_m === 200).map(item => item.blocks[0]).sort()).toEqual(['poi', 'satellite'])
+            && item.radius_m === 200).map(item => item.blocks[0]).sort()).toEqual(isB ? ['poi', 'satellite'] : ['air', 'poi', 'satellite'])
     }
     await sharedRadius.press('Escape')
     await expect(zone(page)).toHaveText(/Общий радиус: 200\s*м/)
@@ -456,9 +456,9 @@ test('an out-of-coverage B does not alter A and a local address can replace the 
         const input = route.request().postDataJSON()
         return input.lon > 92.95 ? route.fulfill({ status: 422, json: { code: 'OUTSIDE_SERVICE_AREA' } }) : route.fallback()
     })
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ json: searchResponse(new URL(route.request().url()).searchParams.get('q')) }))
-    await page.route('**/api/v1/addresses/*', route => {
-        const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1))
+    await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({ json: searchResponse(route.request().postDataJSON().q) }))
+    await page.route('**/api/v1/place-analysis/address-resolve', route => {
+        const id = route.request().postDataJSON().address_id
         if (!id.startsWith('osm:')) return route.fallback()
         return route.fulfill({ json: addressResponse(id) })
     })
@@ -505,8 +505,8 @@ test('using an address reference from the B draft keeps the first analysis', asy
 
 test('editing the B search cancels the previous address check, even if its answer is delivered', async ({ page }) => {
     const calls = await setup(page)
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ json: searchResponse(new URL(route.request().url()).searchParams.get('q')) }))
-    await page.route('**/api/v1/addresses/osm%3Away%3A101', route => route.fulfill({ json: addressResponse(places.a.id) }))
+    await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({ json: searchResponse(route.request().postDataJSON().q) }))
+    await page.route('**/api/v1/place-analysis/address-resolve', route => route.fulfill({ json: addressResponse(places.a.id) }))
     let release
     const held = new Promise(resolve => { release = resolve })
     await page.route('**/api/v1/place-analysis/selection', async route => {
@@ -591,7 +591,7 @@ test('map filters follow the shown side and opening a POI from A returns to its 
     await expect(school).toHaveCount(0)
     await page.locator('.pa-map-marker--pharmacy').evaluate(marker => marker.click())
     await expect(compare(page)).toHaveCount(0)
-    await expect(page.getByRole('tab', { name: 'Что рядом' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: 'Объекты' })).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('.pa-objects').getByRole('button', { pressed: true })).toContainText('Synthetic API pharmacy')
 })
 
@@ -645,7 +645,7 @@ test('comparison shows one map layer independently of sections and keeps A visib
     await page.route('**/api/v1/satellite/**', route => route.fulfill({ contentType: 'image/png', body: comparisonTile }))
     if (info.project.name === 'short-desktop') await page.setViewportSize({ width: 1440, height: 900 })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -866,7 +866,7 @@ test('nearly coincident zones expose the radius control and preserve unknown sta
         return route.fulfill({ json: { distance_m: 11, overlap_fraction: .98, intersection: overlap } })
     })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -939,7 +939,7 @@ test('comparison reports station observations and NDVI differences without bars'
         return route.fulfill({ json: result })
     })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -1018,7 +1018,7 @@ test('partial POI failure identifies the category and retries only B', async ({ 
     expect(calls).toEqual(['a', 'b', 'b'])
 })
 
-test('disabling vegetation with a shared date stops both analyses before clearing the date', async ({ page }) => {
+test('opening settings preserves the shared date without another satellite request', async ({ page }) => {
     await setup(page)
     await chooseA(page)
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -1038,14 +1038,10 @@ test('disabling vegetation with a shared date stops both analyses before clearin
             return send(...args)
         }
     })
-    const checkbox = page.getByRole('checkbox', { name: 'Показывать растительность (NDVI)' })
-    await checkbox.uncheck()
-    await expect(toggle(page, 'satellite')).toHaveCount(0)
-    expect(await page.evaluate(() => window.satelliteRequests)).toBe(0)
-    await checkbox.check()
+    await expect(page.getByRole('checkbox', { name: 'Показывать растительность (NDVI)' })).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(block(page, 'satellite')).toContainText('Без различий по NDVI')
-    expect(await page.evaluate(() => window.satelliteRequests)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => window.satelliteRequests)).toBe(0)
 })
 
 test('editing a place name survives a late result and Escape discards only the draft', async ({ page }) => {

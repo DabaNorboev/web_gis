@@ -12,6 +12,7 @@ interface Card {
     status: string
     showStatus: boolean
     summary: string
+    allowAction: boolean
     retry: string | null
     cancelled: boolean
     disabled: boolean
@@ -22,14 +23,13 @@ interface Card {
 const props = defineProps<{
     cards: readonly Card[]
     navigable: boolean
-    vegetationEnabled: boolean
     poi?: AnalysisBlock<'poi'>
     enabledCategories: readonly PoiCategory[]
     nearestStation?: AnalysisStation
     observation: SatelliteSelected | null
     radius: number
 }>()
-const emit = defineEmits<{ open: [AnalysisBlockKey]; load: [AnalysisBlockKey]; 'vegetation-settings': [] }>()
+const emit = defineEmits<{ open: [AnalysisBlockKey]; load: [AnalysisBlockKey] }>()
 
 const cardNames = { poi: 'Объекты рядом', satellite: 'Растительность', air: 'Воздух' }
 const cardIcons = { poi: Layers, satellite: Satellite, air: Wind }
@@ -52,7 +52,7 @@ function cardAction(card: Card) {
                 </div>
                 <p role="status" class="pa-card__status" :class="{ 'pa-visually-hidden': !card.showStatus }">{{ card.status }}</p>
             </div>
-            <button v-if="!card.recalculate" :id="`pa-load-${card.key}`" class="pa-card__refresh"
+            <button v-if="card.allowAction && !card.recalculate" :id="`pa-load-${card.key}`" class="pa-card__refresh"
                 :class="{ 'has-label': card.retry || card.cancelled }" type="button"
                 :aria-label="cardAction(card)" :title="cardAction(card)"
                 :disabled="card.disabled" @click="emit('load', card.key)">
@@ -72,15 +72,12 @@ function cardAction(card: Card) {
                 <time :datetime="observation.date ?? undefined">Sentinel-2 · {{ formatObservationDate(observation.date) }}</time>
             </div>
             <p>Радиус {{ radius }} м<template v-if="observation.coverage"> · Данные для {{ formatCircleFraction(observation.coverage.usable_fraction) }} круга</template></p>
-            <p v-if="observation.warnings?.length">Есть ограничения съёмки. Подробности во вкладке NDVI.</p>
+            <p v-if="observation.warnings?.length">Есть ограничения съёмки. Подробности во вкладке «Спутник».</p>
         </div>
         <p v-else-if="card.phase !== 'error' && !(card.phase === 'idle' && card.cancelled) && (card.key !== 'poi' || poi?.status !== 'READY' || card.partial)"
             class="pa-card__summary">{{ card.summary }}</p>
         <template v-if="navigable && card.key === 'poi' && poi?.status === 'READY'">
-            <PoiCategoryChart v-if="enabledCategories.length" :poi="poi" :enabled-categories="enabledCategories" />
-            <p v-else class="pa-card__summary">Категории выключены. Выберите нужные во вкладке «Что рядом».</p>
+            <PoiCategoryChart :poi="poi" :enabled-categories="enabledCategories" />
         </template>
     </article>
-    <button v-if="navigable && !vegetationEnabled" class="pa-vegetation-link" type="button"
-        @click="emit('vegetation-settings')">Показать растительность <ChevronRight :size="14" aria-hidden="true" /></button>
 </template>

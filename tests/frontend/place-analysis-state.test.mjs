@@ -6,13 +6,13 @@ import { loadModule } from './support/vue-component.mjs'
 import { input, recommendLatest, responseFor } from './fixtures/place-analysis.mjs'
 const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url))
 const api = loadModule(new URL('../../resources/js/api/placeAnalysis.ts', import.meta.url), { './errors': errors, './geocoding': geocodingModule(errors) })
-function setup(timeoutMs = 1000) {
+function setup(timeoutMs = 1000, comparison = false) {
     const pending = []; let cleanup
     const { usePlaceAnalysis } = loadModule(new URL('../../resources/js/composables/usePlaceAnalysis.ts', import.meta.url), {
         vue: { ...vue, onBeforeUnmount: fn => { cleanup = fn } }, '@/api/errors': errors,
         '@/api/placeAnalysis': { ...api, fetchPlaceAnalysis: (request, signal) => new Promise((resolve, reject) => pending.push({ request, signal, resolve, reject })) },
     })
-    const state = usePlaceAnalysis({ timeoutMs }); state.setInput(input)
+    const state = usePlaceAnalysis({ timeoutMs, comparison }); state.setInput(input)
     return { state, pending, cleanup: () => cleanup() }
 }
 const finish = (p, statuses = {}) => p.resolve(responseFor(p.request, statuses))
@@ -28,6 +28,48 @@ test('independent delivery and retry do not wait for or reset other blocks', asy
     finish(pending[3]); await retry
     assert.equal(state.blocks.poi.response, before); assert.equal(state.blocks.air.phase, 'unavailable'); cleanup()
 })
+test('unavailable sources and invalid parameters forbid a retry but allow a new analysis', async () => {
+    const { state, pending, cleanup } = setup()
+    const first = state.loadAll()
+    finish(pending[0])
+    finish(pending[1])
+    pending[2].reject(new errors.ApiRequestError('http', 422))
+    await first
+    for (const key of ['poi', 'satellite', 'air']) {
+        assert.equal(state.blocks[key].retryable, false)
+        await state.load(key, { preserveResponse: true })
+    }
+    assert.equal(pending.length, 3)
+    const second = state.loadAll()
+    assert.equal(pending.length, 6)
+    for (const p of pending.slice(3)) finish(p)
+    await second
+    cleanup()
+})
+test('429 gates only manual retries of the failed block until Retry-After expires', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.UTC(2026, 0, 1) })
+    const { state, pending, cleanup } = setup()
+    const all = state.loadAll()
+    finish(pending[0], { poi: 'READY' })
+    finish(pending[1])
+    pending[2].reject(new errors.ApiRequestError('http', 429, null, '2'))
+    await all
+    const poi = state.blocks.poi.response
+    t.mock.timers.tick(1999)
+    assert.equal(state.blocks.air.retryBlocked, true)
+    await state.load('air')
+    t.mock.timers.tick(1)
+    assert.equal(state.blocks.air.retryBlocked, false)
+    assert.equal(pending.length, 3)
+    const retry = state.load('air')
+    pending[3].reject(new errors.ApiRequestError('http', 429, null, new Date(Date.now() + 5000).toUTCString()))
+    await retry
+    assert.equal(state.blocks.air.retryBlocked, true)
+    assert.equal(state.blocks.poi.response, poi)
+    state.setInput(null)
+    assert.equal(state.blocks.air.retryBlocked, false)
+    cleanup()
+})
 test('date preserves pending POI/air and old request echo, selection invalidates only air, radius invalidates POI and satellite', async () => {
     const { state, pending, cleanup } = setup()
     const all = state.loadAll()
@@ -38,11 +80,12 @@ test('date preserves pending POI/air and old request echo, selection invalidates
     state.setInput({ ...input, date: '2024-01-01', stations: { selected_ids: ['x'], radius_m: 1000 } })
     assert.equal(state.blocks.poi.phase, 'ready'); assert.equal(state.blocks.air.phase, 'idle')
     state.setInput({ ...input, radius_m: 1000 }); assert.equal(state.map.value, null)
-    for (const block of Object.values(state.blocks)) assert.equal(block.phase, 'idle')
+    assert.equal(state.blocks.poi.phase, 'stale')
+    assert.equal(state.blocks.air.phase, 'idle')
     cleanup()
 })
-test('radius keeps air, rejects an old satellite reply, and leaves the map to POI', async () => {
-    const { state, pending, cleanup } = setup()
+test('comparison radius keeps air, rejects an old satellite reply, and leaves the map to POI', async () => {
+    const { state, pending, cleanup } = setup(1000, true)
     try {
         const satellite = state.load('satellite')
         finish(pending[0], { satellite: 'READY' }); await satellite
@@ -76,17 +119,42 @@ test('radius keeps air, rejects an old satellite reply, and leaves the map to PO
 test('place A-B-A and unmount reject late response, error and finally', async () => {
     const { state, pending, cleanup } = setup()
     const old = state.loadAll()
+    const first = state.blocks.poi.request
+    assert.equal(first.kind, 'poi')
+    assert.equal(first.revision, state.revision.value)
     state.setInput({ place: { kind: 'point', lon: .13, lat: .23 } }); state.setInput(input)
+    assert.equal(state.revision.value, first.revision + 2)
+    assert.equal(state.blocks.poi.request, null)
     const current = state.load('poi'); assert.equal(pending[0].signal.aborted, true)
+    assert.notEqual(state.blocks.poi.request.id, first.id)
+    assert.equal(state.blocks.poi.request.revision, state.revision.value)
     finish(pending[0], { poi: 'READY' }); pending[1].reject(new Error('private')); finish(pending[2]); await old
-    assert.equal(state.blocks.poi.phase, 'loading'); assert.equal(state.blocks.satellite.phase, 'idle'); assert.equal(state.map.value, null)
+    assert.equal(state.blocks.poi.phase, 'loading'); assert.equal(state.blocks.satellite.phase, 'stale'); assert.equal(state.map.value, null)
     cleanup(); finish(pending[3], { poi: 'READY' }); await current
     assert.equal(state.blocks.poi.phase, 'idle'); assert.equal(state.map.value, null)
+})
+test('a late reply cannot beat a delayed timeout callback after tab suspension', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 0, 1) })
+    const { state, pending, cleanup } = setup(20_000)
+    state.setInput({ ...input, date: '2024-08-15' })
+    const loading = state.load('satellite')
+    const request = state.blocks.satellite.request
+    assert.equal(request.radiusM, 500)
+    assert.equal(request.date, '2024-08-15')
+    t.mock.timers.setTime(request.startedAt + 20_001)
+    finish(pending[0], { satellite: 'READY' })
+    await loading
+    assert.equal(state.blocks.satellite.error.kind, 'timeout')
+    assert.equal(state.map.value, null)
+    cleanup()
 })
 test('timeout is bounded even if fetch ignores abort, late success cannot overwrite retry', async () => {
     const { state, pending, cleanup } = setup(10)
     await state.load('air'); assert.equal(state.blocks.air.error.kind, 'timeout'); assert.equal(pending[0].signal.aborted, true)
+    const previous = state.blocks.air.request
     const retry = state.load('air'); finish(pending[1]); await retry
+    assert.equal(state.blocks.air.request.revision, previous.revision)
+    assert.notEqual(state.blocks.air.request.id, previous.id)
     finish(pending[0], { air: 'READY' }); await Promise.resolve()
     assert.equal(state.blocks.air.phase, 'unavailable'); cleanup()
 })
@@ -210,7 +278,27 @@ function setupRequests() {
     return { state, place, pending, requests, stop: () => { scope.stop(); cleanup() } }
 }
 
-test('the first catalog supplies one current observation without another read or a stale selection', async t => {
+test('changing place or disposing the scope cancels a pending radius recalculation', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { requests, pending, place, stop } = setupRequests()
+    requests.start()
+    requests.radius.value = 800
+    requests.applyRadius()
+    t.mock.timers.tick(200)
+    place.value = { ...place.value, lon: .4 }
+    requests.resetPlace()
+    requests.start()
+    t.mock.timers.tick(350)
+    assert.equal(pending.length, 6)
+    assert.ok(pending.slice(3).every(p => p.request.place.lon === .4 && p.request.radius_m === 800))
+    requests.radius.value = 650
+    requests.applyRadius()
+    stop()
+    t.mock.timers.tick(350)
+    assert.equal(pending.length, 6)
+})
+
+test('the first catalog waits for explicit date selection even with a recommendation', async t => {
     const { state, place, pending, requests, stop } = setupRequests()
     t.after(stop)
     requests.start()
@@ -220,6 +308,12 @@ test('the first catalog supplies one current observation without another read or
     await nextTurn()
     assert.deepEqual(pending.map(p => p.request.blocks[0]), ['poi', 'satellite', 'air'])
     assert.equal(catalog.blocks.satellite.data.selected.reason, 'DATE_NOT_SELECTED')
+    assert.equal(requests.realDate.value, '')
+    assert.equal(requests.mapData.satelliteLayers.value, null)
+    requests.chooseSatelliteDate('2024-08-15')
+    assert.deepEqual(pending[3].request.blocks, ['satellite'])
+    finish(pending[3], { satellite: 'READY' })
+    await nextTurn()
     assert.equal(requests.realDate.value, '2024-08-15')
     assert.equal(state.input.value.date, requests.realDate.value)
     assert.equal(state.blocks.satellite.response.date, requests.realDate.value)
@@ -242,12 +336,15 @@ test('the first catalog supplies one current observation without another read or
 })
 
 test('legacy catalog date selection respects the radius, manual choice and disabling vegetation', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const { place, pending, requests, stop } = setupRequests()
     t.after(stop)
     requests.start()
     finish(pending[1], { satellite: 'READY' })
     await nextTurn()
-    assert.equal(requests.realDate.value, '2024-08-15')
+    assert.equal(requests.realDate.value, '')
+    assert.equal(pending.length, 3)
+    requests.chooseSatelliteDate('2024-08-15')
     assert.deepEqual(pending.map(p => p.request.blocks[0]), ['poi', 'satellite', 'air', 'satellite'])
     place.value = { ...place.value, lon: .3 }
     requests.resetPlace()
@@ -258,16 +355,24 @@ test('legacy catalog date selection respects the radius, manual choice and disab
     place.value = { ...place.value, lon: .4 }
     requests.resetPlace()
     requests.start()
-    assert.equal(pending.at(-2).request.date, '2024-05-07')
+    assert.equal(pending.at(-2).request.date, undefined)
     const before = pending.length
+    requests.radius.value = 650
+    requests.applyRadius()
+    assert.equal(pending[before - 1].signal.aborted, true)
+    t.mock.timers.tick(300)
     requests.radius.value = 1100
     assert.equal(requests.applyRadius(), true)
     assert.equal(requests.applyRadius(), false)
     requests.chooseSatelliteDate('2024-08-15')
-    assert.equal(requests.realDate.value, '2024-05-07')
-    assert.equal(pending.length, before + 2)
+    assert.equal(requests.realDate.value, '')
+    t.mock.timers.tick(349)
+    assert.equal(pending.length, before)
+    t.mock.timers.tick(1)
+    assert.equal(pending.length, before + 3)
     assert.equal(pending.at(-1).request.radius_m, 1000)
-    assert.deepEqual(pending.at(-2).request.blocks, ['poi'])
+    assert.deepEqual(pending.at(-3).request.blocks, ['poi'])
+    assert.deepEqual(pending.at(-2).request.blocks, ['air'])
     assert.deepEqual(pending.at(-1).request.blocks, ['satellite'])
     const old = pending.at(-1)
     requests.setSatelliteEnabled(false)
@@ -275,11 +380,12 @@ test('legacy catalog date selection respects the radius, manual choice and disab
     assert.equal(requests.realDate.value, '')
     assert.equal(requests.mapData.satelliteCatalog.value, null)
     requests.setSatelliteEnabled(true)
-    assert.equal(pending.length, before + 3)
+    assert.equal(pending.length, before + 4)
     assert.deepEqual(pending.at(-1).request.blocks, ['satellite'])
 })
 
 test('reconfirmation preserves ready results and never commits a draft radius', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const { requests, pending, state, stop } = setupRequests()
     t.after(stop)
     const place = externalPlace()
@@ -300,7 +406,9 @@ test('reconfirmation preserves ready results and never commits a draft radius', 
     assert.ok(pending.slice(3).every(p => p.request.radius_m === 500 && p.request.place.selection_token === 'second'))
     assert.equal(state.blocks.poi.response, ready)
     assert.deepEqual(requests.acceptAuthorization(token('third'), false), { renewed: true, radiusChanged: true })
-    assert.deepEqual(pending.slice(5).map(p => p.request.blocks[0]), ['poi', 'satellite', 'air'])
+    assert.equal(pending.length, 5)
+    t.mock.timers.tick(350)
+    assert.deepEqual(pending.slice(5).map(p => p.request.blocks[0]), ['poi', 'air', 'satellite'])
     assert.ok(pending.slice(5).every(p => p.request.radius_m === 800 && p.request.place.selection_token === 'third'))
     assert.equal(requests.appliedRadius.value, 800)
     requests.retireGeocodingSelection()
@@ -343,6 +451,7 @@ test('primary and comparison radii share rounding and bounds without inventing a
 })
 
 test('changing places rechecks A and B, drops an invalid pair and ignores a late catalog', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const { useSatelliteDateSwipe } = loadModule(new URL('../../resources/js/composables/useSatelliteDateSwipe.ts', import.meta.url))
     const { place, pending, requests, stop } = setupRequests()
     const scope = vue.effectScope()
@@ -358,6 +467,7 @@ test('changing places rechecks A and B, drops an invalid pair and ignores a late
     swipe.setDateB('2024-08-15')
     requests.radius.value = 800
     requests.applyRadius()
+    t.mock.timers.tick(350)
     const old = pending.at(-1)
     place.value = { ...place.value, lon: .6 }
     requests.resetPlace()
@@ -367,11 +477,11 @@ test('changing places rechecks A and B, drops an invalid pair and ignores a late
     const catalog = response.blocks.satellite.data
     catalog.available_dates = catalog.available_dates.slice(1)
     catalog.releases = catalog.releases.slice(1)
-    catalog.selected = { date: '2024-05-07', status: 'UNAVAILABLE', reason: 'DATE_NOT_IN_CATALOG',
-        mean_ndvi: null, mean_ndvi_reason: 'DATE_NOT_IN_CATALOG', coverage: null, layers: null }
     current.resolve(response)
     await nextTurn()
     assert.equal(old.signal.aborted, true)
+    assert.equal(requests.realDate.value, '')
+    requests.chooseSatelliteDate('2024-08-15')
     assert.equal(pending.at(-1).request.date, '2024-08-15')
     finish(pending.at(-1), { satellite: 'READY' })
     await nextTurn()

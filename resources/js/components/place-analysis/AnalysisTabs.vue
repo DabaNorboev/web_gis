@@ -7,15 +7,14 @@ import type { AnalysisBlockKey } from '@/types/placeAnalysis'
 
 const props = defineProps<{
     activeTab: AnalysisTab
-    vegetationEnabled: boolean
     blocks: Record<AnalysisBlockKey, AnalysisBlockState>
     partialPoi: boolean
 }>()
 const emit = defineEmits<{ select: [tab: AnalysisTab] }>()
 
-const tabOrder = computed<AnalysisTab[]>(() => props.vegetationEnabled ? ['overview', 'objects', 'satellite', 'air'] : ['overview', 'objects', 'air'])
+const tabOrder = ['overview', 'objects', 'satellite', 'air'] as AnalysisTab[]
 const tabLabels: Record<AnalysisTab, string> = {
-    overview: 'Обзор', objects: 'Что рядом', satellite: 'NDVI', air: 'Воздух',
+    overview: 'Обзор', objects: 'Объекты', satellite: 'Спутник', air: 'Воздух',
 }
 const tabIcons: Record<AnalysisTab, Component> = {
     overview: LayoutDashboard, objects: MapPin, satellite: Leaf, air: Wind,
@@ -33,7 +32,7 @@ const analysisTabProblems = computed<Partial<Record<AnalysisTab, string>>>(() =>
 function tabKey(event: KeyboardEvent) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
-    const order = tabOrder.value
+    const order = tabOrder
     const index = order.indexOf(props.activeTab)
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? order.length - 1
         : event.key === 'ArrowLeft' ? (index - 1 + order.length) % order.length
@@ -56,7 +55,7 @@ function tabKey(event: KeyboardEvent) {
             role="tab"
             :aria-describedby="analysisTabProblems[tab] ? `pa-tab-problem-${tab}` : undefined"
             :aria-selected="activeTab === tab"
-            :aria-label="tab === 'satellite' ? 'NDVI — Растительность' : tabLabels[tab]"
+            :aria-label="tabLabels[tab]"
             :aria-controls="`pa-panel-${tab}`"
             :tabindex="activeTab === tab ? 0 : -1"
             @click="emit('select', tab)"

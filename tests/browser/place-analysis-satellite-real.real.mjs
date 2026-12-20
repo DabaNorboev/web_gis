@@ -19,11 +19,7 @@ async function pickPoint(page) {
 }
 async function openSatellite(page) {
     await showAnalysisSheet(page)
-    await page.getByRole('button', { name: 'Показать растительность', exact: true }).click()
-    const settings = page.getByRole('region', { name: 'Настройки PlaceLens', exact: true })
-    await settings.getByRole('checkbox', { name: 'Показывать растительность (NDVI)', exact: true }).check()
-    await page.getByRole('button', { name: 'Настройки', exact: true }).click()
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Растительность', exact: true })).toBeVisible()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toBeVisible()
 }
@@ -135,7 +131,7 @@ test('real API and a controlled satellite refusal stay independent and retry', a
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await expect(page.locator('[data-analysis-block="air"]').getByRole('status')).toHaveText('Данные недоступны')
     await expect(page.getByText('Данные о станциях и наблюдениях пока недоступны.')).toBeVisible()
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
     fail = false
     await page.getByRole('button', { name: 'Повторить загрузку растительности', exact: true }).click()
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()

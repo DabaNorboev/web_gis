@@ -62,11 +62,6 @@
 .pa-start__sections li { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--pa-border); }
 .pa-start__sections strong { font-size: 15px; }
 .pa-start small { display: block; margin-top: 3px; font-size: 13px; font-weight: 400; color: var(--pa-muted); }
-.pa-start .pa-start__example {
-    width: 100%; justify-content: space-between; padding: 12px 14px; text-align: left;
-    font-size: 14px; background: var(--pa-accent-soft);
-}
-.pa-start .pa-start__example:hover { border-color: var(--pa-accent); }
 .pa-result-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .pa-result-heading h1 { flex: 1 1 160px; min-width: 0; margin: 0; color: var(--pa-ink); font-size: 23px; line-height: 1.16; letter-spacing: -.03em; overflow-wrap: anywhere; }
 .pa-tab.is-active { background: var(--pa-accent); color: var(--pa-on-accent); font-weight: 650; }

@@ -1,4 +1,4 @@
-import { enablePlaceComparison, enableVegetation, openMapLayers, startPointSelection } from './support/map-controls.mjs'
+import { enablePlaceComparison, enableVegetation, openMapLayers, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { fixtures, point, preview, switchAddressMode } from './support/geocoding.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -20,9 +20,9 @@ function resolved(id) {
 }
 async function local(page) {
     const f = await fixtures(page), resolutions = []
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ json: searchResponse(new URL(route.request().url()).searchParams.get('q')) }))
-    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => {
-        const id = decodeURIComponent(route.request().url().split('/').at(-1)); resolutions.push(id)
+    await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({ json: searchResponse(route.request().postDataJSON().q) }))
+    await page.route('**/api/v1/place-analysis/address-resolve', route => {
+        const id = route.request().postDataJSON().address_id; resolutions.push(id)
         return route.fulfill({ json: resolved(id) })
     })
     // The fixture response must echo the resolver point for v1 address analysis.
@@ -102,6 +102,45 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     await switchAddressMode(page); await expect(input(page)).toHaveValue('Тестовая улица, 1')
     await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0); expect(f.requests).toHaveLength(3)
 })
+test('local place stays in private POST bodies and is not restored after reload', async ({ page }) => {
+    const f = await local(page)
+    const requests = []
+    page.on('request', request => requests.push(request))
+    await page.goto('/')
+    const initial = page.url()
+    const label = 'Тестовая улица, 1'
+    await input(page).fill(label)
+    await page.getByRole('button', { name: label, exact: true }).click()
+    await expect(ready(page)).toHaveText('Готово')
+    await expect.poll(() => f.requests.length).toBe(3)
+    const origin = new URL(initial).origin
+    const localRequests = requests.filter(r => new URL(r.url()).pathname.startsWith('/api/v1/place-analysis'))
+    expect(localRequests.map(r => new URL(r.url()).pathname)).toEqual([
+        '/api/v1/place-analysis/address-search', '/api/v1/place-analysis/address-resolve',
+        '/api/v1/place-analysis/selection', ...Array(3).fill('/api/v1/place-analysis'),
+    ])
+    for (const request of localRequests) {
+        expect(request.method()).toBe('POST')
+        expect(request.headers()['content-type']).toContain('application/json')
+        expect(request.headers().referer).toBeUndefined()
+        expect(new URL(request.url()).search).toBe('')
+    }
+    expect(localRequests[0].postDataJSON()).toEqual({ q: label })
+    expect(localRequests[1].postDataJSON()).toEqual({ address_id: places.a.id })
+    expect(page.url()).toBe(initial)
+    const state = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state, document.cookie]))
+    for (const value of [places.a.id, label]) {
+        expect(state).not.toContain(value)
+        expect(requests.some(r => decodeURIComponent(r.url()).includes(value))).toBe(false)
+        expect(requests.some(r => new URL(r.url()).origin !== origin && r.postData()?.includes(value))).toBe(false)
+    }
+    await page.reload()
+    await showAnalysisSheet(page)
+    await expect(input(page)).toHaveValue('')
+    await expect(page.getByRole('heading', { name: 'Анализ территории', exact: true })).toBeVisible()
+    expect(f.requests).toHaveLength(3)
+})
+
 test('confirming a map point clears the previous address, but cancelling keeps it', async ({ page }) => {
     const f = await local(page)
     await page.goto('/')
@@ -115,18 +154,22 @@ test('confirming a map point clears the previous address, but cancelling keeps i
     await expect(input(page)).toHaveValue(places.a.label)
     await card.getByRole('button', { name: 'Отмена', exact: true }).click()
     await expect(input(page)).toHaveValue(places.a.label)
-    expect(f.requests.every(r => r.place.kind === 'address')).toBe(true)
+    expect(f.requests).toHaveLength(3)
+    expect(f.requests.every(r => r.place.kind === 'address' && r.place.address_id === places.a.id)).toBe(true)
 
     await point(page)
     await expect(input(page)).toHaveValue('')
     await expect(ready(page)).toHaveText('Готово')
-    expect(f.requests.slice(-3).every(r => r.place.kind === 'point')).toBe(true)
+    expect(f.requests).toHaveLength(6)
+    expect(f.requests.slice(3).map(r => r.blocks[0]).sort()).toEqual(['air', 'poi', 'satellite'])
+    expect(f.requests.slice(3).every(r => r.place.kind === 'point' && !('address_id' in r.place)
+        && Number.isFinite(r.place.lon) && Number.isFinite(r.place.lat))).toBe(true)
 })
 test('Geoapify Enter searches the preserved query once after switching modes', async ({ page }) => {
     const f = await local(page)
     const localSearches = []
     page.on('request', request => {
-        if (new URL(request.url()).pathname === '/api/v1/addresses/search') localSearches.push(request)
+        if (new URL(request.url()).pathname === '/api/v1/place-analysis/address-search') localSearches.push(request)
     })
     await page.clock.install()
     await page.goto('/')
@@ -194,8 +237,8 @@ test('Geoapify selection expires and reconfirms while local mode keeps ready res
     await radius.press('Tab')
     expect(f.requests).toHaveLength(3)
     await page.getByRole('button', { name: 'Переподтвердить положение', exact: true }).click()
-    await expect.poll(() => f.requests.length).toBe(5)
-    expect(f.requests.slice(3).map(r => r.blocks[0]).sort()).toEqual(['poi', 'satellite'])
+    await expect.poll(() => f.requests.length).toBe(6)
+    expect(f.requests.slice(3).map(r => r.blocks[0]).sort()).toEqual(['air', 'poi', 'satellite'])
     expect(f.requests.slice(3).every(r => r.radius_m === 800)).toBe(true)
     await expect(ready(page)).toHaveText('Готово')
     expect(f.calls.filter(c => c.op === 'search')).toHaveLength(1)
@@ -275,8 +318,8 @@ for (const external of [false, true]) {
 for (const resolving of [false, true]) {
     test(`switching during local ${resolving ? 'resolver' : 'search'} rejects late response and keeps query`, async ({ page }) => {
         const f = await local(page); let stale
-        if (resolving) await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => { stale = route })
-        else await page.route('**/api/v1/addresses/search?*', route => { stale = route })
+        if (resolving) await page.route('**/api/v1/place-analysis/address-resolve', route => { stale = route })
+        else await page.route('**/api/v1/place-analysis/address-search', route => { stale = route })
         await page.goto('/'); await input(page).fill('Тестовая улица, 1')
         if (resolving) await page.getByRole('button', { name: 'Тестовая улица, 1', exact: true }).click()
         await expect.poll(() => !!stale).toBe(true)
@@ -291,7 +334,7 @@ for (const resolving of [false, true]) {
 
 test('choosing a point invalidates pending local address resolver', async ({ page }) => {
     const f = await local(page); let stale
-    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => { stale = route })
+    await page.route('**/api/v1/place-analysis/address-resolve', route => { stale = route })
     await page.goto('/'); await input(page).fill('Тестовая улица, 1')
     await page.getByRole('button', { name: 'Тестовая улица, 1', exact: true }).click()
     await expect.poll(() => !!stale).toBe(true)
@@ -308,7 +351,7 @@ test('confirming a pending point cancels a local resolver started after placing 
         sourcePoint = route.request().postDataJSON()
         return route.fallback()
     })
-    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => { stale = route })
+    await page.route('**/api/v1/place-analysis/address-resolve', route => { stale = route })
     await page.goto('/')
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).click()
     await page.keyboard.press('Enter')
@@ -319,7 +362,7 @@ test('confirming a pending point cancels a local resolver started after placing 
     await page.getByRole('button', { name: places.a.label, exact: true }).click()
     await expect.poll(() => !!stale).toBe(true)
     const request = stale.request()
-    expect(decodeURIComponent(new URL(request.url()).pathname.split('/').at(-1))).toBe(places.a.id)
+    expect(request.postDataJSON().address_id).toBe(places.a.id)
     expect(f.requests).toHaveLength(0)
 
     await card.getByRole('button', { name: 'Использовать точку', exact: true }).click()
@@ -350,7 +393,7 @@ for (const [availability, message] of Object.entries(emptySearchMessages)) {
         const response = searchResponse('Несуществующая тестовая улица')
         response.meta.quality.availability = availability
         if (availability === 'UNAVAILABLE') response.meta.dataset_import_id = null
-        await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ status: 200, json: response }))
+        await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({ status: 200, json: response }))
         await page.goto('/')
         await input(page).fill('Несуществующая тестовая улица')
 
@@ -390,9 +433,11 @@ test('local keyboard selects a concrete object with a complete compact address',
     const shortLabel = 'Неоднозначная улица, 32/2А к3 стр4, Условный район'
     response.data[0].label = rawLabel
     for (const object of response.data[0].objects) object.display = display
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ json: response }))
-    await page.route(/\/api\/v1\/addresses\/osm[^/?]+$/, route => {
-        const id = decodeURIComponent(route.request().url().split('/').at(-1))
+    response.data[0].objects[0].levels = '2;5'
+    response.data[0].objects[1].levels = '12'
+    await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({ json: response }))
+    await page.route('**/api/v1/place-analysis/address-resolve', route => {
+        const id = route.request().postDataJSON().address_id
         f.resolutions.push(id)
         const result = resolved(id)
         Object.assign(result.address, { display, label: rawLabel })
@@ -403,15 +448,18 @@ test('local keyboard selects a concrete object with a complete compact address',
     const group = page.getByRole('group', { name: shortLabel, exact: true })
     await expect(group.getByRole('option')).toHaveCount(response.data[0].objects.length)
     for (const [index] of response.data[0].objects.entries()) {
-        await expect(group.getByRole('option').nth(index)).toHaveAccessibleName(`${shortLabel} · Здание ${index + 1}`)
+        const suffix = index === 1 ? ' · Этажей по OSM: 12' : ''
+        await expect(group.getByRole('option').nth(index)).toHaveAccessibleName(`${shortLabel} · Здание ${index + 1}${suffix}`)
     }
     expect(f.resolutions).toHaveLength(0)
+    await expect(group.getByText('Этажей по OSM: 12', { exact: true })).toBeVisible()
+    await expect(group.getByText(/2;5/)).toHaveCount(0)
     await input(page).press('ArrowUp')
     const lastLabel = `${shortLabel} · Здание ${response.data[0].objects.length}`
     await expect(page.getByRole('listbox').getByRole('option', { name: lastLabel, exact: true, selected: true })).toBeInViewport()
     await input(page).press('ArrowDown')
     await input(page).press('ArrowDown')
-    await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toHaveAccessibleName(shortLabel + ' · Здание 2')
+    await expect(page.getByRole('listbox').getByRole('option', { selected: true })).toHaveAccessibleName(shortLabel + ' · Здание 2 · Этажей по OSM: 12')
     await expect(addressMarker(page, 'osm:way:502')).toHaveClass(/is-highlighted/)
     expect(f.resolutions).toHaveLength(0); expect(f.requests).toHaveLength(0)
     await input(page).press('Enter')
@@ -422,9 +470,7 @@ test('local keyboard selects a concrete object with a complete compact address',
         const text = title.locator('span')
         await expect(text).toHaveText(shortLabel)
         const compare = page.getByRole('button', { name: 'Сравнить с другим местом', exact: true })
-        await expect(compare).toBeVisible()
-        const [headingBox, compareBox] = await Promise.all([title.boundingBox(), compare.boundingBox()])
-        expect(compareBox.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height)
+        await expect(compare).toHaveCount(0)
         expect(await text.evaluate(element => ({
             whiteSpace: getComputedStyle(element).whiteSpace,
             fits: element.scrollWidth <= element.clientWidth,
@@ -432,6 +478,7 @@ test('local keyboard selects a concrete object with a complete compact address',
     }
     await expect(page.getByText(rawLabel, { exact: true })).toHaveCount(0)
     expect(f.resolutions).toEqual(['osm:way:502'])
+    expect(f.requests.map(r => r.blocks[0]).sort()).toEqual(['air', 'poi', 'satellite'])
     expect(f.requests.every(r => r.place.address_id === 'osm:way:502')).toBe(true)
 })
 
@@ -447,7 +494,7 @@ test('local groups fit their API bounds and connect list, source geometry and ex
     const other = searchResponse(places.b.label).data[0]
     other.match_type = 'approximate'
     response.data.push(other)
-    await page.route('**/api/v1/addresses/search?*', route => route.fulfill({ json: response }))
+    await page.route('**/api/v1/place-analysis/address-search', route => route.fulfill({ json: response }))
     await page.goto('/')
     await expect.poll(() => page.evaluate(() => !!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.evaluate(() => {
@@ -502,11 +549,11 @@ for (const destination of ['point', 'mode']) {
     test(`a late local search body cannot reopen preview after switching to ${destination}`, async ({ page }) => {
         const f = await local(page)
         let stale
-        await page.route('**/api/v1/addresses/search?*', route => { stale = route })
+        await page.route('**/api/v1/place-analysis/address-search', route => { stale = route })
         await page.addInitScript(() => {
             const fetch = window.fetch.bind(window)
             window.fetch = async (input, options) => {
-                if (typeof input !== 'string' || !input.startsWith('/api/v1/addresses/search?')) return fetch(input, options)
+                if (typeof input !== 'string' || !input.startsWith('/api/v1/place-analysis/address-search')) return fetch(input, options)
                 const response = await fetch(input, { ...options, signal: undefined })
                 const json = response.json.bind(response)
                 response.json = async () => {

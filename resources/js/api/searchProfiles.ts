@@ -28,7 +28,10 @@ function validateInput(id: string) {
 }
 export async function resolveAddress(id: string, signal: AbortSignal): Promise<ResolvedAddress> {
     validateInput(id)
-    const value = await requestJson(`/api/v1/addresses/${encodeURIComponent(id)}`, { signal, cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
+    const value = await requestJson('/api/v1/place-analysis/address-resolve', {
+        method: 'POST', signal, cache: 'no-store', referrerPolicy: 'no-referrer',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify({ address_id: id }),
+    })
     if (!record(value) || !address(value.address, id) || value.capabilities?.resolver_version !== 1 || value.capabilities?.selected_profile_version !== 1) return invalid()
     return value as ResolvedAddress
 }

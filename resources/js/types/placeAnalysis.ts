@@ -187,7 +187,7 @@ export type AnalysisStation = {
     id: string
     name: string
     source: 'air.krasn.ru/project/9'
-    group: 'selected' | 'unlocated'
+    group: 'selected' | 'unlocated' | 'nearest' | 'other' | 'outside'
     selected: boolean
     status: 'UNKNOWN'
     latest: AirObservation | null
@@ -216,7 +216,7 @@ export interface AirData extends AirSnapshotRef {
     last_numeric_observed_at_raw?: string | null
     stations: AnalysisStation[]
     missing_selected_ids: string[]
-    counts: { selected: number; unlocated: number }
+    counts: { selected: number; unlocated: number; nearest?: number; other?: number; outside?: number }
 }
 export interface AirStationHistoryRequest {
     snapshot_version: string

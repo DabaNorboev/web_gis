@@ -11,7 +11,7 @@ export function useAnalysisAirHistory(
     const stationContext = shallowRef<AnalysisPoint | null>(null)
     const nearestMappedStation = computed(() => nearestAirStation(airData.value?.stations))
     const mapStations = computed(() => airStationMarkers(airData.value?.stations))
-    const historyStation = computed(() => airData.value?.stations.find(station => station.id === selectedStationId.value) ?? null)
+    const historyStation = computed(() => airData.value?.stations.find(station => station.group !== 'outside' && station.id === selectedStationId.value) ?? null)
     const airSnapshotVersion = computed(() => airData.value?.snapshot_version ?? null)
     const { state: historyState, load: loadHistory } = useAirSnapshotRequest(
         airSnapshotVersion,

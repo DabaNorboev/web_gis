@@ -39,7 +39,7 @@ test('grocery source polygons and points share list/map selection; missing categ
     await page.route('**/api/v1/place-analysis', route => { const r = groceryResponse(route.request().postDataJSON()); if (r.blocks.poi) response = r; return route.fulfill({ json: r }) })
     await page.goto('/analysis'); await choosePoint(page)
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
-    await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
+    await page.getByRole('tab', { name: 'Объекты', exact: true }).click()
     await page.getByRole('button', { name: 'Продукты (2)', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Продукты (2)', exact: true })).toHaveClass(/is-active/)
     const row = page.getByRole('button', { name: 'Synthetic grocery polygon 31 м по прямой', exact: true })
@@ -74,7 +74,7 @@ for (const mode of ['zero','partial','error']) {
     test(`grocery ${mode} state is distinct from unavailable categories`, async ({ page }) => {
         await page.route('**/api/v1/place-analysis', route => route.fulfill({ json: groceryResponse(route.request().postDataJSON(), mode) }))
         await page.goto('/analysis'); await choosePoint(page)
-        await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
+        await page.getByRole('tab', { name: 'Объекты', exact: true }).click()
         if (mode === 'zero') {
             await page.getByRole('button', { name: 'Продукты (0)', exact: true }).click()
             await expect(page.locator('.pa-found-summary')).toHaveText('В используемых источниках объекты в круге не найдены.')

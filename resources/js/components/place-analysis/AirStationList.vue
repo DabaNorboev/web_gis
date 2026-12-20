@@ -19,7 +19,7 @@ const props = defineProps<{
     hourPhase: AirSnapshotState<unknown>['phase']
 }>()
 const allStationsOpen = defineModel<boolean>('expanded', { required: true })
-const emit = defineEmits<{ station: [string]; highlight: [id: string | null, origin: 'pointer' | 'focus']; 'clear-air-hour': []; 'retry-hour': [] }>()
+const emit = defineEmits<{ pin: [string]; station: [string]; highlight: [id: string | null, origin: 'pointer' | 'focus']; 'clear-air-hour': []; 'retry-hour': [] }>()
 const hourSummary = useTemplateRef<HTMLElement>('hourSummary')
 
 function changeHour(action: 'clear-air-hour' | 'retry-hour') {
@@ -79,6 +79,9 @@ function stationHour(id: string) {
                 @click="changeHour('retry-hour')">Повторить</button>
         </div>
     </section>
+    <button v-if="selectedStation && !choosing" type="button" class="pa-outline" @click="emit('pin', selectedStation)">
+        {{ listedStations[0]?.selected ? 'Убрать из выбранных' : 'Добавить в выбранные' }}
+    </button>
     <button v-if="selectedStation" ref="picker" type="button" class="pa-outline pa-station-picker-toggle" :aria-expanded="choosing"
         aria-controls="pa-air-station-list" @click="choosing ? closePicker() : (allStationsOpen = true)">
         {{ choosing ? 'Закрыть выбор' : 'Сменить станцию' }}
@@ -96,7 +99,7 @@ function stationHour(id: string) {
                     <RadioTower :size="16" aria-hidden="true" />
                     <span class="pa-station__body">
                         <strong>{{ item.name }}</strong>
-                        <small :id="`pa-station-distance-${item.id}`"><span v-if="item.id === nearestStation?.id">Ближайшая · </span>{{ airStationDistanceLabel(item.distance_m) }}</small>
+                        <small :id="`pa-station-distance-${item.id}`"><span v-if="item.selected">Выбранная · </span><span v-else-if="item.group === 'nearest' || item.id === nearestStation?.id">Ближайшая · </span><span v-else-if="item.group === 'other'">Остальные · </span>{{ airStationDistanceLabel(item.distance_m) }}</small>
                         <span v-if="choosing || item.history.status !== 'AVAILABLE'" class="pa-note">{{ item.history.status === 'AVAILABLE' ? 'Есть история выпуска' : 'Нет истории в выпуске' }}</span>
                     </span>
                     <span v-if="airHourRows?.has(item.id)" :id="`pa-station-hour-${item.id}`" class="pa-station__hour" :class="{ 'is-missing': airHourRows.get(item.id)?.value === null }">{{ stationHour(item.id) }}</span>

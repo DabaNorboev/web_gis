@@ -290,6 +290,8 @@ test('comparison uses NDVI without replacing the single snapshot and draft limit
     }, {
         secondSatelliteLayers: vue.ref(null), comparisonRasters: vue.ref([]), availableComparisonRasters: vue.ref([]),
     }, comparison, view, vue.ref('satellite'), replacing, vue.ref(true), vue.ref(false))
+    assert.equal(display.satelliteMode.value, 'snapshot')
+    display.satelliteMode.value = 'ndvi'
     assert.equal(display.previewAvailable.value, false)
     display.satelliteMode.value = 'snapshot'
     assert.equal(display.previewAvailable.value, true)

@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-13
+updated: 2026-12-20
 verified: run 2026-11-06
 ---
 
@@ -163,6 +163,17 @@ Selector переиспользует pinned target побайтово; `config.
 
 Runtime: `data/satellite/runtime/krasnoyarsk-2024-2026-a10-1-v1/`; pin `14c4c26cd9c057cd9e17cdc9182b9f2ae15a5a5881d4bd0e951b6760d750cd6b`. Подготовка: `scripts/satellite-python scripts/prepare-satellite-runtime.py --index data/satellite/krasnoyarsk-2024-2026-city-v1.json --metadata config/satellite/catalog-metadata.json --output <новый-каталог>` в описанных Python-зависимостях. Команды fixture/реальных проверок reader — [testing](../testing.md). Свидетельства А10.1: [verification.json](../../data/satellite/reviews/2026-11-06-a10-1-01/verification.json); не подтверждают HTTP/UI/рабочую активацию.
 ## Доставка и активация А10.2
+
+### Проверка комплекта до публикации
+
+Из корня проекта запустите `docker compose exec -T php php artisan satellite:verify` для подключённого комплекта. Для отдельного кандидата передайте вместе четыре параметра. Пути должны быть доступны внутри контейнера. Обе суммы берите из доверенной записи оператора.
+
+```sh
+php artisan satellite:verify --runtime=/candidate/runtime --sha256="$RUNTIME_SHA256" \
+  --delivery=/candidate/delivery --delivery-sha256="$DELIVERY_SHA256"
+```
+
+[Команда](../../app/Console/Commands/VerifySatellite.php) сверяет индекс, аннотации, сетку, идентификаторы сцен, хеши манифестов и всех блоков. Для каждой даты проверяет XYZ-покрытие заявленных границ на z10–13, размеры, заголовок RGBA и хеш каждого PNG в обоих слоях. Код завершения 0 означает успешную проверку, 1 — ошибку комплекта, 2 — неполные параметры. Проверка не переключает версию, не восстанавливает исходные TIFF и не пересчитывает NDVI. Контроль пикселей исходных данных остаётся на шаге подготовки.
 
 [prepare-satellite-delivery.py](../../scripts/prepare-satellite-delivery.py) создаёт **новый** каталог PNG XYZ EPSG:3857, 256², z10–13: существующий MapLibre принимает обычный raster source без нового сервиса. Перепроекция nearest выполняется офлайн с tolerance 1e−9 native-пикселя; цвета легенды не интерполируются. Alpha TCI берётся из tci-valid-mask, NDVI — из подготовленного RGBA; маски независимы. Источники/NDVI в HTTP не рассчитываются. Увеличение масштаба выше z13 — overzoom, не дополнительная детализация. Исходные releases и runtime неизменны.
 

@@ -13,13 +13,12 @@ function analysisPreference(key: string, fallback: boolean) {
 }
 
 export function useAnalysisPreferences() {
-    const vegetationEnabled = analysisPreference('placelens:vegetation:v1', false)
-    const placeComparisonEnabled = analysisPreference('placelens:place-comparison:v1', false)
+    const vegetationEnabled = ref(true)
+    const placeComparisonEnabled = ref(false)
     return { vegetationEnabled, placeComparisonEnabled }
 }
 
 export function useBuildingPreferences() {
-    const categorizedBuildingsEnabled = analysisPreference('placelens:buildings:v1', false)
     const buildingShadowsEnabled = analysisPreference('placelens:building-shadows:v1', false)
-    return { categorizedBuildingsEnabled, buildingShadowsEnabled }
+    return { buildingShadowsEnabled }
 }

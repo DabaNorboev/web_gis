@@ -57,7 +57,9 @@ test('resolver validates exact identity and exposes capabilities without asking 
     const api = client(async (url, options) => { seen = { url, options }; return ok({ address: address(), capabilities: caps }) })
     const result = await api.resolveAddress('osm:node:1', signal())
     assert.deepEqual(result.capabilities, caps)
-    assert.equal(seen.url, '/api/v1/addresses/osm%3Anode%3A1')
+    assert.equal(seen.url, '/api/v1/place-analysis/address-resolve')
+    assert.equal(seen.options.method, 'POST')
+    assert.deepEqual(JSON.parse(seen.options.body), { address_id: 'osm:node:1' })
     assert.equal(seen.options.cache, 'no-store'); assert.equal(seen.options.referrerPolicy, 'no-referrer')
     await assert.rejects(api.resolveAddress('address:group', signal()), e => e.kind === 'http' && e.status === 422)
     for (const mutate of [v => { v.address.id = 'osm:node:2' }, v => { v.address.object.lon = NaN },

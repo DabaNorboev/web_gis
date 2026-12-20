@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { Building2, ChevronDown } from '@lucide/vue'
-import UiIconButton from '@/components/ui/UiIconButton.vue'
 import MapViewSettings from '@/components/place-analysis/MapViewSettings.vue'
 import BuildingShadowControls from '@/components/place-analysis/BuildingShadowControls.vue'
 import { useMapTheme } from '@/composables/useMapTheme'
@@ -68,16 +66,9 @@ const props = withDefaults(defineProps<{
 }>(), { showPlacePin: true, geometryStale: false, analysisArea: null, analysisBounds: null, addressPreview: null })
 
 const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'highlight-station': [id: string | null, source: 'pointer' | 'focus']; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
-const PlaceBuildingStats = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceBuildingStats.vue') })
 const toolbar = useTemplateRef<InstanceType<typeof MapToolbar>>('toolbar')
 const { theme, setTheme: setMapTheme } = useMapTheme()
-const { categorizedBuildingsEnabled, buildingShadowsEnabled } = useBuildingPreferences()
-const showCategories = computed(() => categorizedBuildingsEnabled.value && !props.comparison)
-const canExpandBuildingStats = computed(() => showCategories.value && props.hasSelection)
-const buildingStatsOpen = ref(false)
-watch(canExpandBuildingStats, available => {
-    if (!available) buildingStatsOpen.value = false
-})
+const { buildingShadowsEnabled } = useBuildingPreferences()
 const buildingShadowDate = ref(currentShadowDate())
 const buildingShadowTime = ref('12:00')
 
@@ -124,14 +115,9 @@ const { terrainEnabled, terrainError, setTerrainMode, onSourceData: onTerrainSou
     fitPlace,
 )
 const {
-    buildingResult, buildingStatus, buildingRetryable, retryBuildings, categorizedVolumes,
+    categorizedVolumes,
     addBuildingCategories, syncBuildingCategories, syncBuildingsVisibility,
-} = useMapBuildings(readyMap, terrainEnabled, theme, showCategories, props)
-const viewportBuildingStats = computed(() => showCategories.value && !props.hasSelection ? {
-    result: buildingResult.value?.scope === 'viewport' ? buildingResult.value : null,
-    status: buildingStatus.value || (buildingResult.value?.scope !== 'viewport' ? 'Ожидание области карты.' : ''),
-    retryable: buildingRetryable.value,
-} : null)
+} = useMapBuildings(readyMap, terrainEnabled, theme, ref(false), props)
 const { buildingShadowHint, buildingShadowDaylight, addBuildingShadows, scheduleBuildingShadows } =
     useMapBuildingShadows(readyMap, categorizedVolumes, () => ({
         enabled: buildingShadowsEnabled.value && terrainEnabled.value && basemapMode.value === 'map',
@@ -324,7 +310,7 @@ function showCity(point: AnalysisPoint) {
 
 defineExpose({
     focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
-    fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
+    fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady,
     dateSwipeBounds,
     closeMenus: () => toolbar.value?.closeMenus(),
 })
@@ -345,27 +331,6 @@ onBeforeUnmount(() => {
         <template #return-area><slot name="return-area" /></template>
         <template #layers>
             <slot name="layers" />
-            <div v-if="!comparison" class="pa-building-layer">
-                <div class="pa-layer-item">
-                    <label class="pa-layer-row">
-                        <input v-model="categorizedBuildingsEnabled" type="checkbox">
-                        <Building2 :size="15" aria-hidden="true" />
-                        <span>Категории и статистика зданий</span>
-                    </label>
-                    <UiIconButton v-if="canExpandBuildingStats" class="pa-map-categories-toggle"
-                        :icon="ChevronDown" :size="15" :aria-expanded="buildingStatsOpen"
-                        aria-controls="pa-building-details" label="Статистика зданий в радиусе"
-                        @click="buildingStatsOpen = !buildingStatsOpen" />
-                </div>
-                <div v-if="canExpandBuildingStats" v-show="buildingStatsOpen" id="pa-building-details">
-                    <PlaceBuildingStats v-if="buildingStatsOpen" :radius="radius" :retryable="buildingRetryable" @retry="retryBuildings()"
-                        :result="buildingResult?.scope === 'circle' ? buildingResult : null" :status="buildingStatus" />
-                    <small v-if="terrainEnabled && buildingResult?.scope === 'circle' && buildingResult.geometry.features.length" class="pa-layer-sub">
-                        Объём показан для зданий с высотой или этажностью в OpenStreetMap.
-                    </small>
-                </div>
-                <p v-else-if="showCategories" class="pa-layer-sub pa-building-preview">Статистика видимой области в панели «Анализ территории».</p>
-            </div>
         </template>
         <template #view="{ open }">
             <MapViewSettings v-show="open" :ready="mapReady" :imagery="basemapMode !== 'map'" :terrain="terrainEnabled"

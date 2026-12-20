@@ -149,6 +149,10 @@
 }
 .pa-suggestion:hover,
 .pa-suggestion.is-active { background: var(--pa-control-hover); }
+.pa-header.has-panel-search { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.pa-header.has-panel-search .pa-place-controls { grid-column: 2; }
+#pa-panel-search:empty { display: none; }
+#pa-panel-search { flex: none; padding: 12px 16px 4px; }
 .pa-search-fields { position: relative; min-width: 0; }
 .pa-search-fields .pa-search { padding-right: 44px; }
 .pa-search-mode__toggle {

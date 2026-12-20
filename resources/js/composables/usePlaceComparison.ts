@@ -10,7 +10,7 @@ export function usePlaceComparison() {
     const open = ref(false)
     const active = ref<ComparisonSide>('a')
     const second = shallowRef<SecondPlace | null>(null)
-    const state = usePlaceAnalysis()
+    const state = usePlaceAnalysis({ comparison: true })
 
     const satellite = computed(() => {
         const block = state.blocks.satellite.response?.blocks.satellite

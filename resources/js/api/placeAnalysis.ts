@@ -125,7 +125,7 @@ function satelliteRaster(v: any, selectedDate: string, layer: 'true-color' | 'nd
 function satelliteLayers(layers: any, day: string, delivery: string): boolean {
     return layers === null || (delivery === 'READY' && record(layers)
         && satelliteRaster(layers['true-color'], day, 'true-color')
-        && satelliteRaster(layers.ndvi, day, 'ndvi'))
+        && (layers.ndvi === undefined || satelliteRaster(layers.ndvi, day, 'ndvi')))
 }
 function satelliteBlockData(d: any, releaseByDate: Map<string, any>): boolean {
     if (!record(d) || d.status !== 'READY' || d.reason !== null || !sha256(d.catalog_sha256) || !sha256(d.source_index_sha256)
@@ -238,13 +238,20 @@ function airPosition(station: Value): boolean {
         && (station.crs === null || station.crs === undefined) && station.coordinate_provenance === undefined
         && (station.coordinate_reason === undefined || station.coordinate_reason === 'SOURCE_DATUM_CRS_UNCONFIRMED')
 }
-function airData(d: any, selectedIds: string[]): boolean {
+function airData(d: any, selectedIds: string[], radius: number): boolean {
     if (!airSnapshot(d) || !Array.isArray(d.stations) || d.stations.length > 20 || !ids(d.missing_selected_ids) || !record(d.counts)) return false
     const hours = airWindow(d.window_raw)
+    const grouped = ['nearest', 'other', 'outside'].some(key => key in d.counts)
+    const counts = { selected: 0, unlocated: 0, nearest: 0, other: 0, outside: 0 }
+    const nearest = Math.min(...d.stations.map((s: any) => !s?.selected && finite(s?.distance_m) ? s.distance_m : Infinity))
     if (!d.stations.every((s: any) => {
         if (!record(s) || !stationId(s.id) || typeof s.name !== 'string' || !s.name.length || s.source !== airSource
             || !airPosition(s) || (s.distance_m !== null && (s.crs !== 'EPSG:4326' || !finite(s.distance_m) || s.distance_m < 0))
-            || s.selected !== selectedIds.includes(s.id) || s.group !== (s.selected ? 'selected' : 'unlocated') || s.status !== 'UNKNOWN') return false
+            || s.selected !== selectedIds.includes(s.id) || s.status !== 'UNKNOWN') return false
+        const group = s.selected ? 'selected' : !grouped || s.distance_m === null ? 'unlocated'
+            : s.distance_m > radius ? 'outside' : s.distance_m === nearest ? 'nearest' : 'other'
+        if (s.group !== group) return false
+        counts[group]++
         const h = s.history
         if (!record(h) || !integer(h.row_count, 0, hours) || !integer(h.null_values, 0, h.row_count) || h.missing_hour_bins !== hours - h.row_count) return false
         if (h.row_count === 0) return h.status === 'UNAVAILABLE' && h.reason === 'SOURCE_ROW_MISSING'
@@ -262,7 +269,8 @@ function airData(d: any, selectedIds: string[]): boolean {
     if (lastNumeric !== undefined && (lastNumeric === null ? hasNumeric
         : !hasNumeric || observed === null || !inAirWindow(lastNumeric, d.window_raw) || lastNumeric > observed)) return false
     return stationIds.size === d.stations.length && sameSet(d.missing_selected_ids, missing)
-        && d.last_observed_at_raw === observed && d.counts.selected === selected && d.counts.unlocated === d.stations.length - selected
+        && d.last_observed_at_raw === observed && d.counts.selected === selected && d.counts.unlocated === counts.unlocated
+        && (!grouped || d.counts.nearest === counts.nearest && d.counts.other === counts.other && d.counts.outside === counts.outside)
 }
 export function validateAirStationHistory(v: unknown, request: AirHourlyRequest): AirStationHistory {
     const monthly = request.archiveEnd !== undefined
@@ -328,7 +336,7 @@ export async function fetchAirSnapshotHour(request: AirSnapshotHourRequest, sign
     const data = await requestJson(path, { signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Accept: 'application/json' } })
     return validateAirSnapshotHour(data, request)
 }
-function block(v: any, key: AnalysisBlockKey, requestDate: string | null, selectedIds: string[]): boolean {
+function block(v: any, key: AnalysisBlockKey, requestDate: string | null, selectedIds: string[], stationRadius: number): boolean {
     if (!record(v) || !utc(v.calculated_at) || !nullableText(v.message)) return false
     if (key === 'satellite' ? v.coverage !== null || v.completeness !== null
         : key === 'air' ? v.coverage !== null || !completeness(v.completeness)
@@ -381,7 +389,7 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
         }) && (categories.every(c => v.coverage.by_category[c].status === 'COVERED' && v.completeness.by_category[c].status !== 'PARTIAL')
             ? d.count === new Set(d.items.map((p: any) => p.id)).size : d.count === null)
     if (key === 'satellite') return satelliteData(d, requestDate)
-    return airData(d, selectedIds)
+    return airData(d, selectedIds, stationRadius)
 }
 function validNdviPair(data: any, request: AnalysisRequest): boolean {
     const expected = request.ndvi_pair
@@ -417,7 +425,7 @@ export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): 
         || !record(v.place) || v.place.kind !== request.place.kind || !point(v.place.point)
         || !record(v.station_selection) || v.station_selection.radius_m !== request.stations.radius_m || !ids(v.station_selection.selected_ids)
         || !sameSet(v.station_selection.selected_ids, request.stations.selected_ids)
-        || !record(v.blocks) || !sameSet(Object.keys(v.blocks), request.blocks) || !request.blocks.every(k => block(v.blocks[k], k, request.date, request.stations.selected_ids))
+        || !record(v.blocks) || !sameSet(Object.keys(v.blocks), request.blocks) || !request.blocks.every(k => block(v.blocks[k], k, request.date, request.stations.selected_ids, request.stations.radius_m))
         || !validNdviPair(v.blocks.satellite?.data, request)
         || !geometry(v.analysis_area) || v.analysis_area.type !== 'Polygon' || !bounds(v.analysis_bounds)) return invalid()
     if (request.analysis_version === 2) {
