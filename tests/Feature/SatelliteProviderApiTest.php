@@ -7,6 +7,7 @@ use App\Services\Analysis\RetailPoiProvider;
 use App\Services\Analysis\SatelliteProvider;
 use App\Services\Gis\AnalysisArea;
 use App\Services\Satellite\SatelliteCatalogReader;
+use App\Services\Satellite\SceneCatalog;
 use Tests\TestCase;
 
 class SatelliteProviderApiTest extends TestCase
@@ -96,6 +97,39 @@ class SatelliteProviderApiTest extends TestCase
             ->assertJsonPath('blocks.satellite.data.ndvi_pair.zones.groups.1.area_m2', 0);
     }
 
+    public function test_scene_checks_the_current_circle_and_manifest_without_reusing_old_coverage(): void
+    {
+        $reader = new SatelliteCatalogReader(config('satellite.runtime'), config('satellite.sha256'));
+        $result = $reader->forProjectedPoint(494640, 6213360, 500);
+        $area = array_column($result['releases'], null, 'date');
+        $catalog = new SceneCatalog($result);
+        $this->assertSame('AVAILABLE', $catalog->status);
+        $this->assertSame($result['available_dates'], array_column($catalog->availableScenes($area), 'metadata'));
+        $date = '2024-05-07';
+        $scene = $catalog->find($date, $area);
+        $this->assertNotNull($scene);
+        $this->assertTrue($scene->isUsableFor($area));
+        $this->assertArrayNotHasKey('coverage', $scene->metadata);
+        $this->assertNull($catalog->find('2020-01-01', $area));
+
+        $outside = $area;
+        $outside[$date]['coverage']['prepared_pixels'] = 0;
+        $this->assertFalse($scene->isUsableFor($outside));
+        $this->assertCount(1, $catalog->availableScenes($outside));
+        $different = $area;
+        $different[$date]['manifest_sha256'] = hash('sha256', 'other release');
+        $this->assertNull($catalog->find($date, $different));
+        $this->assertFalse($scene->isUsableFor($different));
+        $this->assertTrue($scene->isUsableFor($area));
+
+        $empty = new SceneCatalog(['status' => 'READY', 'available_dates' => [], 'releases' => []]);
+        $offline = new SceneCatalog(['status' => 'UNAVAILABLE', 'reason' => 'SATELLITE_CATALOG_UNTRUSTED']);
+        $this->assertSame('NO_SCENES', $empty->status);
+        $this->assertSame('SOURCE_UNAVAILABLE', $offline->status);
+        $this->assertSame('SATELLITE_CATALOG_UNTRUSTED', $offline->reason);
+        $this->assertSame([], $offline->availableScenes($area));
+    }
+
     public function test_catalog_selection_warning_null_and_independent_blocks(): void
     {
         $r = $this->requestDate('2024-05-07')->assertOk()->assertJsonPath('blocks.satellite.status', 'READY')
@@ -134,7 +168,7 @@ class SatelliteProviderApiTest extends TestCase
     public function test_satellite_failure_preserves_ready_poi_and_safe_air(): void
     {
         config(['app.debug' => true]);
-        $this->mock(RetailPoiProvider::class, fn ($m) => $m->shouldReceive('analyze')->once()->andReturn(['status' => 'READY', 'data' => ['synthetic' => true]]));
+        $this->mock(RetailPoiProvider::class, fn ($m) => $m->shouldReceive('fetch')->once()->andReturn(['status' => 'READY', 'data' => ['synthetic' => true]]));
         config(['satellite.runtime' => $this->root.'/missing']);
         $this->requestDate('2024-05-07')->assertOk()->assertJsonPath('blocks.poi.status', 'READY')
             ->assertJsonPath('blocks.satellite.status', 'ERROR')->assertJsonPath('blocks.satellite.code', 'SATELLITE_READ_FAILED')

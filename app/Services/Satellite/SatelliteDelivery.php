@@ -6,16 +6,17 @@ use RuntimeException;
 
 final class SatelliteDelivery
 {
-    public function catalog(): array
+    public function catalog(?string $root = null, ?string $pin = null, ?string $readerPin = null): array
     {
-        $root = config('satellite.delivery');
-        $pin = config('satellite.delivery_sha256');
+        $root ??= config('satellite.delivery');
+        $pin ??= config('satellite.delivery_sha256');
+        $readerPin ??= config('satellite.sha256');
         if (! is_string($root) || ! is_string($pin) || ! preg_match('/^[a-f0-9]{64}$/D', $pin)) {
             throw new RuntimeException('DELIVERY_UNAVAILABLE');
         }
         $raw = $this->read($root, 'catalog.json', 2 * 1024 * 1024, $pin);
         $c = json_decode($raw, true);
-        if (! is_array($c) || ($c['schema_version'] ?? null) !== 1 || ($c['reader_sha256'] ?? null) !== config('satellite.sha256') || ($c['legend_version'] ?? null) !== 'ndvi-fixed-v2' || ($c['legend'] ?? null) !== config('satellite.legend')) {
+        if (! is_array($c) || ($c['schema_version'] ?? null) !== 1 || ($c['reader_sha256'] ?? null) !== $readerPin || ($c['legend_version'] ?? null) !== 'ndvi-fixed-v2' || ($c['legend'] ?? null) !== config('satellite.legend')) {
             throw new RuntimeException('DELIVERY_UNTRUSTED');
         }
 
@@ -51,11 +52,67 @@ final class SatelliteDelivery
         }
         $c = $this->catalog();
         $key = "$date/$layer/$z/$x/$y";
+        return $this->readTile(config('satellite.delivery'), $c, $key);
+    }
+
+    public function verifyPackage(string $root, string $pin, string $readerPin, array $runtime): int
+    {
+        $c = $this->catalog($root, $pin, $readerPin);
+        $releases = array_column($runtime['releases'], 'manifest_sha256', 'date');
+        if (count($c['releases']) !== count($releases)) {
+            throw new RuntimeException('DELIVERY_RELEASES');
+        }
+        foreach ($releases as $date => $hash) {
+            if (($c['releases'][$date]['manifest_sha256'] ?? null) !== $hash) {
+                throw new RuntimeException('DELIVERY_MANIFEST');
+            }
+        }
+        [$west, $south, $east, $north] = $c['bounds'];
+        if (! ($west >= -180 && $east <= 180 && $west < $east && $south > -85.051129 && $north < 85.051129 && $south < $north)) {
+            throw new RuntimeException('DELIVERY_BOUNDS');
+        }
+        $coverage = [];
+        foreach ($c['tiles'] as $key => $tile) {
+            if (! preg_match('~^(\d{4}-\d{2}-\d{2})/(true-color|ndvi)/(1[0-3])/(0|[1-9]\d{0,3})/(0|[1-9]\d{0,3})$~D', $key, $parts)
+                || ! isset($releases[$parts[1]]) || $parts[4] >= 2 ** $parts[3] || $parts[5] >= 2 ** $parts[3]) {
+                throw new RuntimeException('DELIVERY_TILE_KEY');
+            }
+            $raw = $this->readTile($root, $c, $key);
+            if (substr($raw, 12, 14) !== 'IHDR'.pack('NNCC', 256, 256, 8, 6)) {
+                throw new RuntimeException('DELIVERY_PNG');
+            }
+            $coverage[$parts[1]][$parts[2]][$parts[3]][$parts[4].'-'.$parts[5]] = true;
+        }
+        foreach ($releases as $date => $hash) {
+            foreach (range(10, 13) as $zoom) {
+                $image = $coverage[$date]['true-color'][$zoom] ?? [];
+                // XYZ coverage must fill the entire declared rectangle, even if both layers lost the same tile.
+                $x = static fn ($lon) => (int) floor(($lon + 180) / 360 * 2 ** $zoom);
+                $y = static fn ($lat) => (int) floor((1 - asinh(tan(deg2rad($lat))) / M_PI) * 2 ** ($zoom - 1));
+                $expected = ($x($east) - $x($west) + 1) * ($y($south) - $y($north) + 1);
+                if (count($image) !== $expected || $image != ($coverage[$date]['ndvi'][$zoom] ?? [])) {
+                    throw new RuntimeException('DELIVERY_COVERAGE');
+                }
+                for ($col = $x($west); $col <= $x($east); $col++) {
+                    for ($row = $y($north); $row <= $y($south); $row++) {
+                        if (! isset($image[$col.'-'.$row])) {
+                            throw new RuntimeException('DELIVERY_COVERAGE');
+                        }
+                    }
+                }
+            }
+        }
+
+        return count($c['tiles']);
+    }
+
+    private function readTile(string $root, array $c, string $key): string
+    {
         $tile = $c['tiles'][$key] ?? null;
         if (! $tile || $tile['bytes'] > 300000) {
             throw new RuntimeException('TILE_UNAVAILABLE');
         }
-        $raw = $this->read(config('satellite.delivery'), $key.'.png', $tile['bytes'], $tile['sha256']);
+        $raw = $this->read($root, $key.'.png', $tile['bytes'], $tile['sha256']);
         if (strlen($raw) !== $tile['bytes'] || substr($raw, 0, 8) !== "\x89PNG\r\n\x1a\n") {
             throw new RuntimeException('TILE_UNTRUSTED');
         }

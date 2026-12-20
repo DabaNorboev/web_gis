@@ -50,6 +50,11 @@ Route::get('v1/weather/wind-rose', [CurrentWeatherController::class, 'windRose']
 
 Route::get('v1/transport/analysis', TransportAnalysisController::class);
 
+Route::post('v1/place-analysis/address-search', AddressSearchController::class)
+    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:120,1,local-address']);
+Route::post('v1/place-analysis/address-resolve', [AddressResolverController::class, 'fromBody'])
+    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:120,1,local-address']);
+
 Route::get('v1/addresses/search', AddressSearchController::class)->middleware('throttle:120,1');
 Route::get('v1/addresses/{id}', AddressResolverController::class)
     ->where('id', '(?!resolve-point(?:/|$))[^/]+')->middleware('throttle:120,1');

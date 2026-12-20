@@ -89,7 +89,7 @@ final class SatelliteCatalogReader
         $samples = [];
         $circlePixels = 0;
         foreach ($catalog['releases'] as $release) {
-            $description = array_intersect_key($release, array_flip(['date', 'release_id', 'manifest_sha256', 'scenes', 'warnings', 'limitations']));
+            $description = SatelliteScene::metadataFrom($release);
             try {
                 $valid = [];
                 $result = $this->circle($catalog, $release, $x, $y, $radius, $window, $valid, count($catalog['releases']) > 1);
@@ -174,6 +174,49 @@ final class SatelliteCatalogReader
     private function catalog(): array
     {
         $raw = $this->bytes('catalog.json', 2 * 1024 * 1024, $this->trustedSha256);
+
+        return $this->validateCatalog($raw);
+    }
+
+    /** CLI preflight only. The HTTP read budget still applies to every circle request. */
+    public function verifyPackage(): array
+    {
+        $this->began = microtime(true);
+        $this->memory = memory_get_usage(true);
+        $this->bytes = 0;
+        $catalog = $this->catalog();
+        $index = json_decode($this->bytes('source-index.json', 2097152, $catalog['source_index']['sha256']), true, 64, JSON_THROW_ON_ERROR);
+        $this->check(is_string($catalog['annotations']['sha256'] ?? null), 'Missing annotation checksum');
+        $annotations = json_decode($this->bytes('annotations.json', 2097152, $catalog['annotations']['sha256']), true, 64, JSON_THROW_ON_ERROR);
+        $entries = array_column($index['releases'], null, 'date');
+        $grid = $catalog['grid'];
+        $this->check(is_int($grid['width']) && is_int($grid['height']) && $index['grid'] === $grid && count($entries) === count($catalog['releases'])
+            && count($entries) === count($index['releases']), 'Index mismatch');
+        foreach ($catalog['releases'] as $release) {
+            $entry = $entries[$release['date']] ?? null;
+            $annotation = $annotations['releases'][$release['release_id']] ?? null;
+            $this->check(($entry['manifest_sha256'] ?? null) === $release['manifest_sha256']
+                && ($annotation['manifest_sha256'] ?? null) === $release['manifest_sha256']
+                && $entry['scene_ids'] === array_column($release['scenes'], 'scene_id')
+                && $annotation['warnings'] === $release['warnings'], 'Release mismatch');
+            for ($row = 0; $row < $grid['height']; $row += 256) {
+                for ($col = 0; $col < $grid['width']; $col += 256) {
+                    $tile = $release['tiles'][intdiv($row, 256).'-'.intdiv($col, 256)] ?? null;
+                    $size = min(256, $grid['width'] - $col) * min(256, $grid['height'] - $row) * 8;
+                    $this->check($tile && $tile['bytes'] === $size, 'Incomplete tile');
+                    $path = realpath($this->root.'/'.$tile['path']);
+                    $this->check($path && str_starts_with($path, $this->root.DIRECTORY_SEPARATOR)
+                        && is_file($path) && filesize($path) === $size
+                        && hash_equals($tile['sha256'], hash_file('sha256', $path)), 'Runtime checksum');
+                }
+            }
+        }
+
+        return $catalog;
+    }
+
+    private function validateCatalog(string $raw): array
+    {
         $c = json_decode($raw, true);
         $this->check(is_array($c) && ($c['schema_version'] ?? null) === 1 && ($c['format'] ?? null) === 'placelens-satellite-cells-v1' &&
             ($c['status'] ?? null) === 'verified_offline_runtime', 'Unsupported runtime');

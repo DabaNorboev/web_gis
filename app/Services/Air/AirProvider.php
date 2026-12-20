@@ -2,13 +2,14 @@
 
 namespace App\Services\Air;
 
+use App\Services\Analysis\BlockProvider;
 use Carbon\CarbonImmutable;
 use DateTimeImmutable;
 use DateTimeZone;
 use JsonException;
 use RuntimeException;
 
-class AirProvider
+class AirProvider implements BlockProvider
 {
     private const SOURCE = 'air.krasn.ru/project/9';
 
@@ -36,9 +37,21 @@ class AirProvider
 
     public function __construct(private AirStationDistances $distances, private AirSnapshotFiles $snapshots) {}
 
-    public function analyze(array $selectedIds, array $point): array
+    public function isConnected(): bool
     {
-        $release = $this->read();
+        $root = config('air.root');
+
+        return is_string($root) && str_starts_with($root, '/') && is_readable($root.'/active.json');
+    }
+
+    public function fetch(array $request, array $area): array
+    {
+        return $this->analyze($request['stations']['selected_ids'] ?? [], $area['center'], $request['stations']['radius_m'] ?? 5000);
+    }
+
+    public function analyze(array $selectedIds, array $point, int $radius = 5000): array
+    {
+        $release = $this->isConnected() ? $this->read() : null;
         $message = $release === null
             ? 'Проверенный локальный выпуск наблюдений недоступен.'
             : 'Полнота сети и актуальность наблюдений неизвестны.';
@@ -51,7 +64,7 @@ class AirProvider
                 $selected = in_array($id, $selectedIds, true);
                 $stations[] = [
                     'id' => $id, 'name' => $station['name'], 'source' => self::SOURCE,
-                    'selected' => $selected, 'group' => $selected ? 'selected' : 'unlocated',
+                    'selected' => $selected,
                     'status' => 'UNKNOWN',
                     'history' => [
                         'status' => $coverage['row_count'] ? 'AVAILABLE' : 'UNAVAILABLE',
@@ -65,12 +78,26 @@ class AirProvider
                 ] + $this->mapPosition($station, $release['station_catalog']);
             }
             $stations = $this->distances->nearestFirst($stations, $point);
+            // Keep the full release for hourly validation. Only selected stations bypass the search radius.
+            $nearest = null;
+            $counts = ['selected' => 0, 'unlocated' => 0, 'nearest' => 0, 'other' => 0, 'outside' => 0];
+            foreach ($stations as &$item) {
+                $distance = $item['distance_m'];
+                $item['group'] = match (true) {
+                    $item['selected'] => 'selected',
+                    $distance === null => 'unlocated',
+                    $distance > $radius => 'outside',
+                    $distance === ($nearest ??= $distance) => 'nearest',
+                    default => 'other',
+                };
+                $counts[$item['group']]++;
+            }
+            unset($item);
             $ids = array_column($stations, 'id');
-            $found = array_intersect($selectedIds, $ids);
             $data = $this->metadata($release) + [
                 'last_numeric_observed_at_raw' => $release['last_numeric_observed_at_raw'],
                 'stations' => $stations, 'missing_selected_ids' => array_values(array_diff($selectedIds, $ids)),
-                'counts' => ['selected' => count($found), 'unlocated' => count($stations) - count($found)],
+                'counts' => $counts,
             ];
         }
 

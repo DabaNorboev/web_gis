@@ -51,16 +51,16 @@ class PlaceAnalysisService
             return [$address, $point, $this->area->forPoint($point['lon'], $point['lat'], $radius)];
         });
 
+        $area = ['center' => $point, 'radius_m' => $radius] + $map;
         $blocks = [];
         foreach ($input['blocks'] ?? self::BLOCKS as $key) {
             try {
-                $blockInput = match ($key) {
-                    'satellite' => $point + ['satellite_date' => $input['date'] ?? null]
-                        + (isset($input['ndvi_pair']) ? ['ndvi_pair' => $input['ndvi_pair'] + ['date_a' => $input['date']]] : []),
-                    'air' => $point + ['selected_station_ids' => $input['stations']['selected_ids'] ?? []],
-                    default => $point,
+                $request = match ($key) {
+                    'satellite' => array_intersect_key($input, ['date' => true, 'ndvi_pair' => true]),
+                    'air' => ['stations' => $input['stations'] ?? []],
+                    'poi' => [],
                 };
-                $blocks[$key] = $this->calculateBlock($key, $blockInput, $radius);
+                $blocks[$key] = $this->calculateBlock($key, $request, $area);
             } catch (Throwable $error) {
                 Log::error('Place analysis block failed.', ['exception_type' => get_class($error), 'block' => $key]);
                 $blocks[$key] = ['status' => 'ERROR', 'code' => 'BLOCK_CALCULATION_FAILED',
@@ -78,15 +78,17 @@ class PlaceAnalysisService
             ];
     }
 
-    protected function calculateBlock(string $key, array $point, int $radius): array
+    protected function calculateBlock(string $key, array $request, array $area): array
     {
-        if ($key === 'poi') {
-            return $this->poi->analyze($point, $radius);
-        }
-        if ($key === 'satellite') {
-            return $this->satellite->analyze($point, $radius, $point['satellite_date'] ?? null);
-        }
+        return $this->provider($key)->fetch($request, $area);
+    }
 
-        return $this->air->analyze($point['selected_station_ids'], $point);
+    private function provider(string $key): BlockProvider
+    {
+        return match ($key) {
+            'poi' => $this->poi,
+            'satellite' => $this->satellite,
+            'air' => $this->air,
+        };
     }
 }

@@ -7,6 +7,26 @@ use Tests\TestCase;
 
 class SatelliteTileTest extends TestCase
 {
+    public function test_package_rejects_a_gap_shared_by_both_layers(): void
+    {
+        $root = sys_get_temp_dir().'/delivery-check-'.bin2hex(random_bytes(6));
+        mkdir($root);
+        $date = '2024-08-15';
+        $pin = str_repeat('a', 64);
+        $runtime = ['releases' => [['date' => $date, 'manifest_sha256' => $pin]]];
+        $catalog = ['schema_version' => 1, 'reader_sha256' => $pin, 'legend_version' => 'ndvi-fixed-v2',
+            'legend' => config('satellite.legend'), 'releases' => [$date => ['manifest_sha256' => $pin]],
+            'bounds' => [92.8, 56.0, 93.0, 56.1], 'tiles' => []];
+        try {
+            file_put_contents($root.'/catalog.json', json_encode($catalog, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+            $this->expectExceptionMessage('DELIVERY_COVERAGE');
+            (new \App\Services\Satellite\SatelliteDelivery)->verifyPackage($root, hash_file('sha256', $root.'/catalog.json'), $pin, $runtime);
+        } finally {
+            unlink($root.'/catalog.json');
+            rmdir($root);
+        }
+    }
+
     public function test_pinned_png_only_and_path_protection(): void
     {
         config(['app.debug' => true]);

@@ -63,6 +63,23 @@ class PlaceAnalysisApiTest extends TestCase
             ->assertJsonPath('code', 'INVALID_REQUEST')->assertJsonMissingPath('errors');
     }
 
+    public function test_local_search_and_resolution_keep_input_in_private_post_bodies(): void
+    {
+        $this->mock(\App\Services\Osm\Search\AddressSearchService::class,
+            fn ($m) => $m->shouldReceive('search')->once()->with('Synthetic query')->andReturn(['data' => []]));
+        $this->mock(AddressResolverService::class,
+            fn ($m) => $m->shouldReceive('resolve')->once()->with('osm:way:502')->andReturn(['id' => 'osm:way:502']));
+        foreach (['address-search' => ['q' => 'Synthetic query'], 'address-resolve' => ['address_id' => 'osm:way:502']] as $path => $input) {
+            $url = self::PATH.'/'.$path;
+            $this->postJson($url, $input)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+                ->assertHeader('Referrer-Policy', 'no-referrer');
+            $this->postJson($url.'?q=private-canary', $input)->assertUnprocessable()
+                ->assertDontSee('private-canary')->assertHeader('Referrer-Policy', 'no-referrer');
+            $this->postJson($url, [array_key_first($input) => ['private-canary']])
+                ->assertUnprocessable()->assertDontSee('private-canary');
+        }
+    }
+
     public function test_buildings_and_comparison_never_report_exception_arguments(): void
     {
         $service = $this->mock(PlaceServiceArea::class);
@@ -333,7 +350,7 @@ class PlaceAnalysisApiTest extends TestCase
         $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class),
             app(\App\Services\Geocoding\GeocodingTokens::class), app(\App\Services\Analysis\SatelliteProvider::class), app(\App\Services\Air\AirProvider::class)])
             ->makePartial()->shouldAllowMockingProtectedMethods();
-        $service->shouldReceive('calculateBlock')->once()->with('poi', Mockery::type('array'), 500)->andThrow(new RuntimeException('private-canary'));
+        $service->shouldReceive('calculateBlock')->once()->with('poi', Mockery::type('array'), Mockery::subset(['radius_m' => 500]))->andThrow(new RuntimeException('private-canary'));
         $this->app->instance(PlaceAnalysisService::class, $service);
         Log::shouldReceive('error')->once()->with('Place analysis block failed.', ['exception_type' => RuntimeException::class, 'block' => 'poi']);
         $this->postJson(self::PATH, self::POINT)->assertOk()->assertJsonPath('blocks.poi.status', 'ERROR')
@@ -347,7 +364,7 @@ class PlaceAnalysisApiTest extends TestCase
         $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class),
             app(\App\Services\Geocoding\GeocodingTokens::class), app(\App\Services\Analysis\SatelliteProvider::class), app(\App\Services\Air\AirProvider::class)])
             ->makePartial()->shouldAllowMockingProtectedMethods();
-        $service->shouldReceive('calculateBlock')->once()->with('satellite', Mockery::type('array'), 500)->andThrow(new RuntimeException('private-canary'));
+        $service->shouldReceive('calculateBlock')->once()->with('satellite', Mockery::type('array'), Mockery::subset(['radius_m' => 500]))->andThrow(new RuntimeException('private-canary'));
         $this->app->instance(PlaceAnalysisService::class, $service);
         Log::shouldReceive('error')->once()->with('Place analysis block failed.', ['exception_type' => RuntimeException::class, 'block' => 'satellite']);
         $this->postJson(self::PATH, self::POINT + ['blocks' => ['satellite']])->assertOk()

@@ -63,14 +63,27 @@ class AirSnapshotApiTest extends TestCase
         $summary = $this->postJson('/api/v1/place-analysis', $request)->assertOk()
             ->assertJsonPath('blocks.air.status', 'READY')->assertJsonPath('blocks.air.data.snapshot_version', $version)
             ->assertJsonPath('blocks.air.data.missing_selected_ids', ['unknown'])
-            ->assertJsonPath('blocks.air.data.counts', ['selected' => 1, 'unlocated' => 2])
+            ->assertJsonPath('blocks.air.data.counts', ['selected' => 1, 'unlocated' => 2, 'nearest' => 0, 'other' => 0, 'outside' => 0])
             ->assertJsonPath('blocks.air.data.freshness', 'UNKNOWN')
             ->assertJsonCount(3, 'blocks.air.data.stations')->json();
+        $this->mock(\App\Services\Air\AirStationDistances::class, function ($mock) {
+            $mock->shouldReceive('nearestFirst')->andReturnUsing(function ($stations) {
+                foreach ($stations as &$station) {
+                    $station['distance_m'] = match ($station['id']) {
+                        '3846' => 1000.0, '3858' => 1000.1, '4228' => 6000.0,
+                    };
+                }
+
+                return $stations;
+            });
+        });
+        $this->postJson('/api/v1/place-analysis', $request)->assertOk()
+            ->assertJsonPath('blocks.air.data.counts', ['selected' => 1, 'unlocated' => 0, 'nearest' => 1, 'other' => 1, 'outside' => 0]);
         $narrow = $request;
         $narrow['stations']['radius_m'] = 1000;
         $this->postJson('/api/v1/place-analysis', $narrow)->assertOk()
             ->assertJsonPath('station_selection.radius_m', 1000)
-            ->assertJsonPath('blocks.air.data.stations', $summary['blocks']['air']['data']['stations']);
+            ->assertJsonPath('blocks.air.data.counts', ['selected' => 1, 'unlocated' => 0, 'nearest' => 1, 'other' => 0, 'outside' => 1]);
         $raw = json_decode(File::get($input.'/raw/air-2026-week.json'), true, flags: JSON_THROW_ON_ERROR)['data'];
         $catalog = array_column(json_decode(File::get($input.'/raw/air-project9-api.json'), true, flags: JSON_THROW_ON_ERROR)['data']['sites'], null, 'id');
         $histories = [];
@@ -125,8 +138,8 @@ class AirSnapshotApiTest extends TestCase
 
     public function test_synthetic_history_and_independent_blocks_before_and_after_a_failed_publish(): void
     {
-        $this->mock(RetailPoiProvider::class, fn ($mock) => $mock->shouldReceive('analyze')->andReturn(['status' => 'READY']));
-        $this->mock(SatelliteProvider::class, fn ($mock) => $mock->shouldReceive('analyze')->andReturn(['status' => 'READY']));
+        $this->mock(RetailPoiProvider::class, fn ($mock) => $mock->shouldReceive('fetch')->andReturn(['status' => 'READY']));
+        $this->mock(SatelliteProvider::class, fn ($mock) => $mock->shouldReceive('fetch')->andReturn(['status' => 'READY']));
         $this->postJson('/api/v1/place-analysis', self::POINT)->assertOk()
             ->assertJsonPath('blocks.air.code', 'AIR_SOURCE_UNAVAILABLE')
             ->assertJsonPath('blocks.poi.status', 'READY')->assertJsonPath('blocks.satellite.status', 'READY');

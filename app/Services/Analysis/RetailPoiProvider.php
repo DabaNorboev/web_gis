@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /** Independent snapshot transactions: a category failure preserves other local results. */
-class RetailPoiProvider
+class RetailPoiProvider implements BlockProvider
 {
     public function __construct(
         private GroceryPoiProvider $grocery,
@@ -20,13 +20,23 @@ class RetailPoiProvider
         private DatasetCoverage $datasetCoverage,
     ) {}
 
-    public function analyze(array $point, int $radius): array
+    public function isConnected(): bool
+    {
+        return config('database.connections.'.config('database.default').'.driver') === 'pgsql';
+    }
+
+    public function fetch(array $request, array $area): array
+    {
+        return $this->analyze($area['center'], $area['radius_m'], coreOnly: true);
+    }
+
+    public function analyze(array $point, int $radius, bool $coreOnly = false): array
     {
         $coverage = $completeness = $availability = $items = [];
         $counts = $datasets = [];
         $providers = ['grocery' => $this->grocery, 'pharmacy' => $this->pharmacy, 'official_stop' => $this->officialStops, 'park' => $this->parks];
-        $education = config('place_analysis.education_enabled');
-        $extended = config('place_analysis.infrastructure_enabled');
+        $education = ! $coreOnly && config('place_analysis.education_enabled');
+        $extended = ! $coreOnly && config('place_analysis.infrastructure_enabled');
         if ($education || $extended) {
             $providers += ['school' => $this->schools, 'kindergarten' => $this->kindergartens];
         }

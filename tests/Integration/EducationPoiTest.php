@@ -3,6 +3,7 @@
 namespace Tests\Integration;
 
 use App\Services\Analysis\PlaceServiceArea;
+use App\Services\Analysis\RetailPoiProvider;
 use Illuminate\Support\Facades\DB;
 use Tests\PostgisTestCase;
 
@@ -45,7 +46,11 @@ class EducationPoiTest extends PostgisTestCase
                     '--expected-sha256' => hash_file('sha256', $file)])->assertSuccessful();
             }
             $query = ['place' => ['kind' => 'point', 'lon' => 93, 'lat' => 56], 'radius_m' => 200, 'blocks' => ['poi']];
-            $block = $this->postJson('/api/v1/place-analysis', $query)->assertOk()->json('blocks.poi');
+            $api = $this->postJson('/api/v1/place-analysis', $query)->assertOk()->json('blocks.poi');
+            $this->assertSame(['grocery', 'pharmacy', 'official_stop', 'park'], array_keys($api['availability_by_category']));
+            $this->assertArrayNotHasKey('school', $api['coverage']['by_category']);
+            $read = fn () => app(RetailPoiProvider::class)->analyze(['lon' => 93, 'lat' => 56], 200);
+            $block = $read();
             $this->assertSame('poi-v4-geography-source-geometry-education', $block['method_version']);
             $this->assertSame(1, $block['data']['counts_by_category']['school']);
             $this->assertSame(1, $block['data']['counts_by_category']['kindergarten']);
@@ -54,10 +59,10 @@ class EducationPoiTest extends PostgisTestCase
             $this->assertEquals(0, $school['distance_m']);
             $this->assertNull($school['observed_at']);
             DB::table('dataset_imports')->where('dataset_key', 'kindergarten')->update(['is_active' => false]);
-            $this->postJson('/api/v1/place-analysis', $query)->assertOk()
-                ->assertJsonPath('blocks.poi.data.counts_by_category.school', 1)
-                ->assertJsonPath('blocks.poi.data.counts_by_category.kindergarten', null)
-                ->assertJsonPath('blocks.poi.availability_by_category.kindergarten.status', 'UNAVAILABLE');
+            $block = $read();
+            $this->assertSame(1, $block['data']['counts_by_category']['school']);
+            $this->assertNull($block['data']['counts_by_category']['kindergarten']);
+            $this->assertSame('UNAVAILABLE', $block['availability_by_category']['kindergarten']['status']);
         } finally {
             DB::rollBack();
             foreach (glob($directory.'/*') as $file) {

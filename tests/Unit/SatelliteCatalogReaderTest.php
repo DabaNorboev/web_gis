@@ -54,6 +54,28 @@ class SatelliteCatalogReaderTest extends TestCase
         $this->writeCatalog();
     }
 
+    public function test_preflight_checks_even_cells_outside_the_requested_circle(): void
+    {
+        $index = ['grid' => $this->catalog['grid'], 'releases' => []];
+        $annotations = [];
+        foreach ($this->catalog['releases'] as $r) {
+            $index['releases'][] = ['date' => $r['date'], 'scene_ids' => ['left', 'right'], 'manifest_sha256' => $r['manifest_sha256']];
+            $annotations['releases'][$r['release_id']] = ['warnings' => $r['warnings'], 'manifest_sha256' => $r['manifest_sha256']];
+        }
+        foreach (['source_index' => $index, 'annotations' => $annotations] as $key => $content) {
+            $file = $this->root.'/'.str_replace('_', '-', $key).'.json';
+            file_put_contents($file, json_encode($content, JSON_THROW_ON_ERROR));
+            $this->catalog[$key]['sha256'] = hash_file('sha256', $file);
+        }
+        $this->writeCatalog();
+        $reader = new SatelliteCatalogReader($this->root, $this->hash);
+        $this->assertSame($this->catalog, $reader->verifyPackage());
+        $path = $this->root.'/cells/2026-06-06/0-0.bin';
+        file_put_contents($path, str_repeat('X', filesize($path)));
+        $this->expectExceptionMessage('Runtime checksum');
+        $reader->verifyPackage();
+    }
+
     private function writeCatalog(): void
     {
         file_put_contents($this->root.'/catalog.json', json_encode($this->catalog, JSON_THROW_ON_ERROR));

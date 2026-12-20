@@ -11,6 +11,7 @@ class AddressSearchController extends Controller
 {
     public function __invoke(AddressSearchRequest $request, AddressSearchService $service): JsonResponse
     {
-        return response()->json($service->search($request->validated('q')));
+        return response()->json($service->search($request->validated('q')))
+            ->header('Cache-Control', 'no-store')->header('Referrer-Policy', 'no-referrer');
     }
 }
