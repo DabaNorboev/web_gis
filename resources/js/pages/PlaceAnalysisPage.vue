@@ -435,7 +435,7 @@ onMounted(() => {
                                 <template #station-search>
                                     <label class="pa-air-heading">Радиус поиска станций, м
                                         <input class="pa-outline" type="number" min="1000" max="20000" step="1"
-                                            :value="stationRadius" :disabled="authorizationBlocked || analysis.blocks.air.phase === 'stale'"
+                                            :defaultValue="stationRadius" :disabled="authorizationBlocked || analysis.blocks.air.phase === 'stale'"
                                             @change="applyStationRadius">
                                     </label>
                                     <p v-if="airData?.missing_selected_ids.length" class="pa-note">Часть выбранных станций отсутствует в выпуске.</p>

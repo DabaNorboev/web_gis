@@ -501,7 +501,11 @@ async function openPointAir(page) {
 test('station radius and pins affect only air and keep the selected station outside the radius', async ({ page }) => {
     const calls = []
     const { histories } = airFixture()
-    await page.route(`**${historyPath(histories[1].snapshot_version, '1002')}`, route => route.fulfill({ json: histories[1] }))
+    const historyReady = Promise.withResolvers()
+    await page.route(`**${historyPath(histories[1].snapshot_version, '1002')}`, async route => {
+        await historyReady.promise
+        await route.fulfill({ json: histories[1] })
+    })
     await page.route('**/api/v1/place-analysis', route => {
         const request = route.request().postDataJSON()
         calls.push(request)
@@ -525,6 +529,9 @@ test('station radius and pins affect only air and keep the selected station outs
     await stationButton(page, 'Добавить в выбранные').click()
     await expect(stationButton(page, 'Убрать из выбранных')).toBeVisible()
     await radius.fill('1000')
+    historyReady.resolve()
+    await expect(airSeries(page)).toBeVisible()
+    await expect(radius).toHaveValue('1000')
     await radius.press('Tab')
     await expect(stationButton(page, 'Убрать из выбранных')).toBeVisible()
     await stationButton(page, 'Сменить станцию').click()
@@ -1627,6 +1634,7 @@ test('pinned A11 map and list open the same station weeks', async ({ page }) => 
 
     await page.goto('/analysis'); await choosePoint(page)
     await page.getByRole('tab', { name: 'Спутник', exact: true }).click()
+    await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2024-08-15')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await expect(page.locator('.pa-map-station')).toHaveCount(0)
