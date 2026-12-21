@@ -4,6 +4,7 @@ namespace App\Services\Transport\Import;
 
 use App\Services\Gis\DatasetCoverage;
 use App\Services\Gis\GeoJsonBoundary;
+use App\Services\Local\ImportFile;
 use DateTimeImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -27,8 +28,8 @@ class OfficialStopsImporter
         if (DB::getDriverName() !== 'pgsql') {
             throw new RuntimeException('Transport import requires PostgreSQL/PostGIS.');
         }
-        $contents = $this->readFile($file);
-        $boundaryContents = $this->readFile($boundaryFile);
+        $contents = ImportFile::read($file);
+        $boundaryContents = ImportFile::read($boundaryFile);
         $coverage = $this->coverage->prepare($boundaryContents, $options['buffer_m'] ?? 0);
         $configuration = [
             'importer_version' => 3,
@@ -146,19 +147,6 @@ class OfficialStopsImporter
         } finally {
             DB::selectOne('SELECT pg_advisory_unlock(hashtextextended(?, 0))', [$lock]);
         }
-    }
-
-    private function readFile(string $path): string
-    {
-        if (! is_file($path) || ! is_readable($path)) {
-            throw new RuntimeException('Not a readable local file: '.$path);
-        }
-        $contents = file_get_contents($path);
-        if ($contents === false) {
-            throw new RuntimeException('Cannot read file: '.$path);
-        }
-
-        return $contents;
     }
 
     private function date(?string $value): ?string

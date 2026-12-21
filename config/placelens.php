@@ -9,6 +9,7 @@ foreach (array_keys($infrastructure) as $category) {
 }
 
 return [
+    'postgres_publications' => env('PLACELENS_POSTGRES_PUBLICATIONS', false),
     'infrastructure' => $infrastructure,
     'inputs' => base_path('data/bootstrap'),
     'datasets' => [

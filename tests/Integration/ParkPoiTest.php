@@ -215,10 +215,10 @@ class ParkPoiTest extends PostgisTestCase
         if (! ($file = getenv('A8_PARK_FILE'))) {
             $this->markTestSkipped('Explicit prepared park fixture required.');
         }
-        $boundary = base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson');
-        $g = app(OsmGroceryImporter::class)->import(base_path('data/prepared/grocery/a8-scope-v2-20261104-01/grocery.json'), $boundary);
-        $p = app(OsmPharmacyImporter::class)->import(base_path('data/prepared/pharmacy/a8-pharmacy-v2-20261105-01/pharmacy.json'), $boundary);
-        $s = app(OfficialStopsImporter::class)->import(base_path('data/raw/transport_stops/2025-05-31/stops.csv'), $boundary, ['buffer_m' => 1000, 'source_version' => '20250531T1612', 'source_updated_at' => '2025-05-31']);
+        $boundary = (getenv('A8_BOUNDARY_FILE') ?: base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'));
+        $g = app(OsmGroceryImporter::class)->import((getenv('A8_GROCERY_FILE') ?: base_path('data/prepared/grocery/a8-scope-v2-20261104-01/grocery.json')), $boundary);
+        $p = app(OsmPharmacyImporter::class)->import((getenv('A8_PHARMACY_FILE') ?: base_path('data/prepared/pharmacy/a8-pharmacy-v2-20261105-01/pharmacy.json')), $boundary);
+        $s = app(OfficialStopsImporter::class)->import((getenv('A8_OFFICIAL_STOPS_FILE') ?: base_path('data/raw/transport_stops/2025-05-31/stops.csv')), $boundary, ['buffer_m' => 1000, 'source_version' => '20250531T1612', 'source_updated_at' => '2025-05-31']);
         $point = ['lon' => 92.855136533542, 'lat' => 56.011162843471];
         $before = $this->response($point['lon'], $point['lat'], 1000)['blocks']['poi']['data']['items'];
         $result = app(OsmParkImporter::class)->import($file, $boundary);

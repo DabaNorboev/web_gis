@@ -175,7 +175,7 @@
     color: #fff;
     font-size: 12px;
     font-weight: 750;
-    box-shadow: 0 2px 8px #1d33284d;
+    box-shadow: var(--pa-marker-shadow);
     pointer-events: none;
 }
 .pa-map-marker {
@@ -203,7 +203,7 @@
     color: var(--pa-ink);
     border: 1px solid var(--pa-info);
     border-radius: 6px;
-    box-shadow: 0 2px 8px #1d33284d;
+    box-shadow: var(--pa-marker-shadow);
     font-size: 13px;
     line-height: 1.3;
     white-space: normal;
@@ -220,7 +220,7 @@
     display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
     border: 2px solid #fff; border-radius: 50%; pointer-events: auto;
     background: var(--pa-accent); color: #fff; font-weight: 750;
-    box-shadow: 0 2px 8px #1d33284d;
+    box-shadow: var(--pa-marker-shadow);
 }
 .pa-map-poi-group:is(.is-selected, .is-highlighted, [aria-expanded=true]) { box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--pa-accent); }
 .pa-map-poi-list {

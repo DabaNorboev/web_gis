@@ -45,7 +45,6 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
     let needsRecovery = false
     let disposed = false
     let satelliteEnabled = options.satelliteEnabled ?? true
-    let awaitingPoiGeometry = false
     const timeoutMs = options.timeoutMs ?? 20_000
 
     const waits: Partial<Record<AnalysisBlockKey, ReturnType<typeof setTimeout>>> = {}
@@ -88,10 +87,7 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
                 if (stale) blocks[key].phase = 'stale'
             }
         }
-        if (placeChanged || radiusChanged) {
-            map.value = null
-            awaitingPoiGeometry = !placeChanged && radiusChanged
-        }
+        if (contextChanged) map.value = null
         if (placeChanged) { resolvedPoint = null; needsRecovery = false }
         input.value = next
     }
@@ -131,16 +127,13 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
                 map.value = null
                 resolvedPoint = null
                 needsRecovery = true
-                awaitingPoiGeometry = false
                 blocks[key].phase = 'error'
                 blocks[key].error = new ApiRequestError('invalid_response', null, 'ADDRESS_POINT_CHANGED', null, 'Точка адреса изменилась. Запустите анализ заново.')
                 return
             }
             resolvedPoint = origin
-            if (snapshot.radius_m === input.value?.radius_m && (key === 'poi' || !awaitingPoiGeometry && !map.value)) {
-                map.value = response
-                if (key === 'poi') awaitingPoiGeometry = false
-            }
+            // Every validated block carries the same server circle for this revision.
+            if (!map.value) map.value = response
             const block = response.blocks[key]!
             if (block.status === 'READY' || !preserveResponse || !blocks[key].response) blocks[key].response = response
             if (block.status !== 'READY') blocks[key].retryable = block.status === 'ERROR'

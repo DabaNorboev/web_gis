@@ -11,7 +11,7 @@ use RuntimeException;
 
 class AirProvider implements BlockProvider
 {
-    private const SOURCE = 'air.krasn.ru/project/9';
+    public const SOURCE = 'air.krasn.ru/project/9';
 
     private const A11_POSITIONS = [
         '3846' => [92.910795, 56.024966],
@@ -35,13 +35,14 @@ class AirProvider implements BlockProvider
         '4325' => [92.871068, 56.018823],
     ];
 
-    public function __construct(private AirStationDistances $distances, private AirSnapshotFiles $snapshots) {}
+    public function __construct(private AirStationDistances $distances, private AirPublication $snapshots) {}
 
     public function isConnected(): bool
     {
         $root = config('air.root');
 
-        return is_string($root) && str_starts_with($root, '/') && is_readable($root.'/active.json');
+        return config('placelens.postgres_publications')
+            || (is_string($root) && str_starts_with($root, '/') && is_readable($root.'/active.json'));
     }
 
     public function fetch(array $request, array $area): array
@@ -155,9 +156,15 @@ class AirProvider implements BlockProvider
         }
 
         $data = $this->metadata($release) + ['station_id' => $id, 'source' => self::SOURCE, 'rows' => $rows];
-        $pm10 = $this->pm10Rows($release['pm10_source'], $id, $rows);
+        $values = Pm10Readings::aligned($release['pm10_source'], $id, $rows);
+        if ($values !== null) {
+            foreach ($rows as $row) {
+                $time = $row['observed_at_raw'];
+                $data['pm10_rows'][] = $this->observation($time, $values[$time], $row['row_present']);
+            }
+        }
 
-        return $pm10 === null ? $data : $data + ['pm10_rows' => $pm10];
+        return $data;
     }
 
     public function archiveHistory(string $version, string $id, AirDailyHistory $archive, bool $hourly): array
@@ -205,58 +212,6 @@ class AirProvider implements BlockProvider
             'aggregation' => 'daily', 'unit' => 'µg/m³', 'minimum_hours' => AirDailyHistory::MINIMUM_HOURS,
             'days' => $data,
         ];
-    }
-
-    private function pm10Rows(?string $body, string $id, array $primary): ?array
-    {
-        if ($body === null) {
-            return null;
-        }
-
-        try {
-            $payload = $this->json($body);
-            $sourceRows = $payload['data'] ?? null;
-            if (! is_array($sourceRows) || ! array_is_list($sourceRows) || ($payload['status']['code'] ?? null) !== 1) {
-                return null;
-            }
-            $readings = [];
-            $numeric = false;
-            foreach ($sourceRows as $row) {
-                if (! is_array($row) || ! is_int($row['site'] ?? null) || (string) $row['site'] !== $id) {
-                    continue;
-                }
-                $time = $row['time'] ?? null;
-                $value = $row['pm10'] ?? null;
-                if (! is_string($time)
-                    || ($value !== null && ((! is_int($value) && ! is_float($value)) || ! is_finite($value) || $value < 0))) {
-                    return null;
-                }
-                $value = $value === null ? null : (float) $value;
-                if (array_key_exists($time, $readings) && $readings[$time] !== $value) {
-                    return null;
-                }
-                $readings[$time] = $value;
-                $numeric = $numeric || $value !== null;
-            }
-            if (! $numeric) {
-                return null;
-            }
-
-            $rows = [];
-            foreach ($primary as $row) {
-                $time = $row['observed_at_raw'];
-                $present = array_key_exists($time, $readings);
-                if ($present !== $row['row_present']) {
-                    return null;
-                }
-                $rows[] = $this->observation($time, $readings[$time] ?? null, $present);
-                unset($readings[$time]);
-            }
-
-            return $readings === [] ? $rows : null;
-        } catch (JsonException|RuntimeException) {
-            return null;
-        }
     }
 
     public function hour(string $version, mixed $literal): array
@@ -315,11 +270,9 @@ class AirProvider implements BlockProvider
     private function read(?string $version = null, ?string $stationId = null, ?string $observedHour = null): ?array
     {
         $release = $this->snapshots->read($version, $stationId !== null);
-        if ($release === null || ! isset($release['products'])) {
+        if ($release === null || ! isset($release['observations'])) {
             return $release;
         }
-        $metadata = $release['products'];
-        unset($release['products']);
 
         try {
             $window = $release['window_raw'];
@@ -327,19 +280,10 @@ class AirProvider implements BlockProvider
             if ($hours < 1 || $hours > 168) {
                 return null;
             }
-            $stations = $this->json($metadata['stations.json']);
-            $coverage = array_column($this->json($metadata['coverage.json']), null, 'station_id');
-            $observationTimes = array_filter(array_column($coverage, 'last_observed_at_raw'), 'is_string');
-            if ($release['last_observed_at_raw'] !== ($observationTimes === [] ? null : max($observationTimes))) {
-                return null;
-            }
+            $release['coverage'] = array_column($release['coverage'], null, 'station_id');
             $latest = $series = [];
             $lastNumeric = null;
-            foreach (explode("\n", rtrim($metadata['observations.jsonl'], "\n")) as $line) {
-                if ($line === '') {
-                    continue;
-                }
-                $raw = $this->json($line);
+            foreach ($release['observations'] as $raw) {
                 $id = $raw['station_id'];
                 if ($stationId !== null && $stationId !== $id) {
                     continue;
@@ -362,9 +306,11 @@ class AirProvider implements BlockProvider
                 }
             }
 
+            unset($release['observations']);
+
             return $release + [
                 'last_numeric_observed_at_raw' => $lastNumeric,
-                'stations' => $stations, 'coverage' => $coverage, 'latest' => $latest, 'series' => $series,
+                'latest' => $latest, 'series' => $series,
             ];
         } catch (JsonException|RuntimeException) {
             return null;
@@ -380,15 +326,5 @@ class AirProvider implements BlockProvider
         }
 
         return $hour;
-    }
-
-    private function json(string $body): array
-    {
-        $value = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
-        if (! is_array($value)) {
-            throw new RuntimeException('Invalid air snapshot JSON.');
-        }
-
-        return $value;
     }
 }

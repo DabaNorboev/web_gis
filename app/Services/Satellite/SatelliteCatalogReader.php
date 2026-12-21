@@ -9,10 +9,6 @@ use RuntimeException;
 /** Explicitly constructed internal reader. No provider binding or working activation. */
 final class SatelliteCatalogReader
 {
-    private const VERSIONS = ['method_version' => 'placelens-s2-date-v1', 'mask_version' => 'scl456-dn-city-v1', 'legend_version' => 'ndvi-fixed-v2'];
-
-    private const REASONS = ['valid', 'nodata', 'ambiguous_COG_DN1', 'saturated', 'cloud_shadow', 'cloud_or_cirrus', 'unclassified', 'SCL2_dark_or_shadow', 'snow', 'defective', 'numerical', 'unsupported_SCL', 'outside_target', 'outside_source_footprints'];
-
     private const MAX_BYTES = 16 * 1024 * 1024;
 
     private string $root;
@@ -23,7 +19,7 @@ final class SatelliteCatalogReader
 
     private int $memory;
 
-    public function __construct(string $directory, private readonly string $trustedSha256)
+    public function __construct(string $directory, private readonly string $trustedSha256, private readonly ?string $publishedCatalog = null)
     {
         $root = realpath($directory);
         if ($root === false || ! preg_match('/^[a-f0-9]{64}$/D', $trustedSha256)) {
@@ -173,9 +169,13 @@ final class SatelliteCatalogReader
 
     private function catalog(): array
     {
-        $raw = $this->bytes('catalog.json', 2 * 1024 * 1024, $this->trustedSha256);
+        $raw = $this->publishedCatalog ?? $this->bytes('catalog.json', 2 * 1024 * 1024, $this->trustedSha256);
+        if ($this->publishedCatalog !== null) {
+            $this->check(strlen($raw) <= 2 * 1024 * 1024 && hash_equals($this->trustedSha256, hash('sha256', $raw)), 'Runtime checksum');
+            $this->bytes += strlen($raw);
+        }
 
-        return $this->validateCatalog($raw);
+        return SatelliteCatalogMetadata::decode($raw);
     }
 
     /** CLI preflight only. The HTTP read budget still applies to every circle request. */
@@ -193,7 +193,7 @@ final class SatelliteCatalogReader
         $this->check(is_int($grid['width']) && is_int($grid['height']) && $index['grid'] === $grid && count($entries) === count($catalog['releases'])
             && count($entries) === count($index['releases']), 'Index mismatch');
         foreach ($catalog['releases'] as $release) {
-            $this->verifySceneMetadata($release);
+            SatelliteCatalogMetadata::verifyScene($release);
             $entry = $entries[$release['date']] ?? null;
             $annotation = $annotations['releases'][$release['release_id']] ?? null;
             $this->check(($entry['manifest_sha256'] ?? null) === $release['manifest_sha256']
@@ -214,64 +214,6 @@ final class SatelliteCatalogReader
         }
 
         return $catalog;
-    }
-
-    private function verifySceneMetadata(array $release): void
-    {
-        [$year, $month, $day] = array_map('intval', explode('-', $release['date']));
-        $this->check(checkdate($month, $day, $year) && trim($release['release_id']) !== '', 'Invalid release date or ID');
-        $this->check(array_is_list($release['scenes']) && array_is_list($release['warnings'])
-            && array_is_list($release['limitations']), 'Invalid release lists');
-        foreach ($release['scenes'] as $scene) {
-            foreach (['scene_id', 'product_uri', 'tile', 'platform', 'baseline', 'datatake'] as $field) {
-                $this->check(is_string($scene[$field] ?? null) && trim($scene[$field]) !== '', 'Incomplete scene metadata');
-            }
-            foreach (['acquired_at_catalog', 'acquired_at_granule'] as $field) {
-                $this->check(preg_match('/^(\d{4})-(\d\d)-(\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/D',
-                    $scene[$field] ?? '', $parts) === 1 && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]), 'Invalid scene time');
-            }
-        }
-        foreach ($release['warnings'] as $warning) {
-            $this->check(preg_match('/^[A-Z][A-Z0-9_]+$/D', $warning['code'] ?? '') === 1
-                && is_string($warning['message'] ?? null) && trim($warning['message']) !== '', 'Invalid scene warning');
-        }
-        foreach ($release['limitations'] as $line) {
-            $this->check(is_string($line), 'Invalid scene limitation');
-        }
-    }
-
-    private function validateCatalog(string $raw): array
-    {
-        $c = json_decode($raw, true);
-        $this->check(is_array($c) && ($c['schema_version'] ?? null) === 1 && ($c['format'] ?? null) === 'placelens-satellite-cells-v1' &&
-            ($c['status'] ?? null) === 'verified_offline_runtime', 'Unsupported runtime');
-        foreach (self::VERSIONS as $key => $value) {
-            $this->check(($c[$key] ?? null) === $value, 'Incompatible method');
-        }
-        $this->check(array_values($c['reason_codes'] ?? []) === self::REASONS && preg_match('/^[a-f0-9]{64}$/D', $c['source_index']['sha256'] ?? '') === 1, 'Incomplete runtime metadata');
-        $g = $c['grid'] ?? [];
-        $t = $g['transform'] ?? [];
-        $this->check(($g['crs'] ?? null) === 'EPSG:32646' && count($t) === 6 && $t[0] == 10 && $t[1] == 0 && $t[3] == 0 && $t[4] == -10 &&
-            is_numeric($t[2]) && is_numeric($t[5]) && ($g['width'] ?? 0) > 0 && $g['width'] <= 10000 && ($g['height'] ?? 0) > 0 && $g['height'] <= 10000 &&
-            ($c['tile_side'] ?? null) === 256 && ($c['record_bytes'] ?? null) === 8 && count($c['releases'] ?? []) >= 1 && count($c['releases']) <= 6, 'Unsupported grid');
-        $dates = [];
-        foreach ($c['releases'] as $r) {
-            $this->check(preg_match('/^\d{4}-\d{2}-\d{2}$/D', $r['date'] ?? '') === 1 && ! isset($dates[$r['date']]) &&
-                count($r['scenes'] ?? []) >= 1 && count($r['scenes']) <= 8 && count($r['source_footprints'] ?? []) === count($r['scenes']), 'Incomplete release');
-            $this->check(is_array($r['warnings'] ?? null) && is_array($r['limitations'] ?? null) && is_string($r['release_id'] ?? null) && preg_match('/^[a-f0-9]{64}$/D', $r['manifest_sha256'] ?? '') === 1, 'Incomplete release metadata');
-            $dates[$r['date']] = true;
-            $this->check(count($r['tiles'] ?? []) === (int) ceil($g['width'] / 256) * (int) ceil($g['height'] / 256), 'Missing runtime tiles');
-            foreach ($r['source_footprints'] as $f) {
-                $this->check(in_array($f['type'] ?? null, ['Polygon', 'MultiPolygon'], true), 'Unsupported footprint');
-                $this->check(strlen(json_encode($f)) <= 65536, 'Footprint budget');
-            }
-            foreach ($r['tiles'] as $key => $tile) {
-                $this->check(preg_match('/^\d+-\d+$/D', (string) $key) === 1 && $tile['path'] === 'cells/'.$r['date'].'/'.$key.'.bin' &&
-                    preg_match('/^[a-f0-9]{64}$/D', $tile['sha256']) === 1 && $tile['bytes'] > 0 && $tile['bytes'] <= 524288, 'Invalid tile descriptor');
-            }
-        }
-
-        return $c;
     }
 
     private function circle(array $catalog, array $release, float $x, float $y, int $radius, array $window, array &$valid, bool $collect): array

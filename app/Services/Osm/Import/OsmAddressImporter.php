@@ -3,6 +3,7 @@
 namespace App\Services\Osm\Import;
 
 use App\Services\Gis\GeoJsonBoundary;
+use App\Services\Local\ImportFile;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -20,8 +21,8 @@ class OsmAddressImporter
         if (DB::getDriverName() !== 'pgsql') {
             throw new RuntimeException('Address import requires PostgreSQL/PostGIS.');
         }
-        $contents = $this->readFile($file);
-        $boundaryContents = $this->readFile($boundaryFile);
+        $contents = ImportFile::read($file);
+        $boundaryContents = ImportFile::read($boundaryFile);
         $document = $this->reader->read($contents);
         $configuration = [
             'importer_version' => 1, 'boundary_sha256' => hash('sha256', $boundaryContents),
@@ -161,19 +162,6 @@ class OsmAddressImporter
             FROM jsonb_to_recordset(?::jsonb) AS x(osm_type text, osm_id bigint, osm_version integer, osm_updated_at timestamptz,
                 street text, place text, house_number text, locality text, postcode text, label text,
                 geometry jsonb, point_method text, raw_data jsonb)", [$this->json($selected)]);
-    }
-
-    private function readFile(string $path): string
-    {
-        if (! is_file($path) || ! is_readable($path)) {
-            throw new RuntimeException('Not a readable local file: '.$path);
-        }
-        $contents = file_get_contents($path);
-        if ($contents === false) {
-            throw new RuntimeException('Cannot read file: '.$path);
-        }
-
-        return $contents;
     }
 
     private function json(array $value): string

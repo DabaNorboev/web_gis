@@ -28,9 +28,9 @@ async function setSystemColorScheme(page, colorScheme) {
     await expect(page.locator('html')).toHaveAttribute('data-site-theme', colorScheme)
 }
 
-async function expectReadableText(locator, { pseudo = null, minSize = 13 } = {}) {
+async function measureContrast(locator, property, pseudo = null) {
     await expect(locator).toBeVisible()
-    const { contrast, fontSize } = await locator.evaluate((element, pseudo) => {
+    return locator.evaluate((element, { property, pseudo }) => {
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 1
         const context = canvas.getContext('2d', { willReadFrequently: true })
@@ -52,14 +52,18 @@ async function expectReadableText(locator, { pseudo = null, minSize = 13 } = {})
         const background = luminance()
         const style = getComputedStyle(element, pseudo)
         context.globalAlpha = Number(style.opacity)
-        context.fillStyle = style.color
+        context.fillStyle = style[property]
         context.fillRect(0, 0, 1, 1)
         const foreground = luminance()
         return {
             contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
             fontSize: parseFloat(style.fontSize),
         }
-    }, pseudo)
+    }, { property, pseudo })
+}
+
+async function expectReadableText(locator, { pseudo = null, minSize = 13 } = {}) {
+    const { contrast, fontSize } = await measureContrast(locator, 'color', pseudo)
     expect(contrast, `Text contrast for ${locator}`).toBeGreaterThanOrEqual(4.5)
     expect(fontSize, `Text size for ${locator}`).toBeGreaterThanOrEqual(minSize)
 }
@@ -525,6 +529,19 @@ test('station radius and pins affect only air and keep the selected station outs
     await openPointAir(page)
     const radius = page.getByRole('spinbutton', { name: 'Радиус поиска станций, м' })
     await expect(radius).toHaveValue('5000')
+    const beforeInvalid = calls.length
+    for (const value of ['999', '20001', '1000.5', '']) {
+        await radius.fill(value)
+        await radius.press('Tab')
+        await expect(radius).toHaveValue(value)
+        await expect(radius).toHaveAttribute('aria-invalid', 'true')
+        await expect(radius).toHaveAccessibleDescription('Введите целое число от 1000 до 20 000 м.')
+    }
+    expect(calls).toHaveLength(beforeInvalid)
+    await radius.fill('5000')
+    await radius.press('Enter')
+    await expect(radius).toHaveAttribute('aria-invalid', 'false')
+    expect(calls).toHaveLength(beforeInvalid)
     await stationButton(page, 'Станция Бета').click()
     await stationButton(page, 'Добавить в выбранные').click()
     await expect(stationButton(page, 'Убрать из выбранных')).toBeVisible()
@@ -614,6 +631,13 @@ test('exact address and keyboard station choice show zero and two distinct gaps'
         const bins = page.locator('.pa-chart__bin')
         await bins.first().focus()
         await bins.first().press('ArrowRight')
+        await expect(bins.nth(1)).toBeFocused()
+        for (const scheme of ['dark', 'light']) {
+            await setSystemColorScheme(page, scheme)
+            await expect(bins.nth(1)).toHaveCSS('outline-style', 'solid')
+            const { contrast } = await measureContrast(bins.nth(1), 'outlineColor')
+            expect(contrast, `Keyboard focus in ${scheme} theme`).toBeGreaterThanOrEqual(3)
+        }
         await expect(page.locator('.pa-chart__series .pa-chart__reading strong')).toHaveText('Пустое значение')
         await bins.nth(1).press('Tab')
         await expect(page.locator('.pa-chart__series .pa-chart__reading')).toHaveCount(0)

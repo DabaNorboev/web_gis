@@ -28,6 +28,29 @@ test('independent delivery and retry do not wait for or reset other blocks', asy
     finish(pending[3]); await retry
     assert.equal(state.blocks.poi.response, before); assert.equal(state.blocks.air.phase, 'unavailable'); cleanup()
 })
+test('the first current circle survives a POI timeout, a late reply and a retry', async t => {
+    const { state, pending, cleanup } = setup()
+    t.after(cleanup)
+    const previous = state.load('poi')
+    state.setInput({ ...input, radius_m: 1000 })
+    const all = state.loadAll()
+    finish(pending[2], { satellite: 'READY' })
+    await nextTurn()
+    const circle = state.map.value
+    assert.equal(circle.radius_m, 1000)
+    assert.equal(state.blocks.poi.phase, 'loading')
+    finish(pending[0], { poi: 'READY' })
+    pending[1].reject(new errors.ApiRequestError('timeout'))
+    finish(pending[3], { air: 'READY' })
+    await Promise.all([previous, all])
+    assert.equal(state.blocks.poi.phase, 'error')
+    assert.equal(state.map.value, circle)
+    const retry = state.load('poi')
+    finish(pending[4], { poi: 'READY' })
+    await retry
+    assert.equal(state.blocks.poi.phase, 'ready')
+    assert.equal(state.map.value, circle)
+})
 test('unavailable sources and invalid parameters forbid a retry but allow a new analysis', async () => {
     const { state, pending, cleanup } = setup()
     const first = state.loadAll()

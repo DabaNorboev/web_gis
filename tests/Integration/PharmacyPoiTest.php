@@ -244,11 +244,11 @@ class PharmacyPoiTest extends PostgisTestCase
         if (! ($file = getenv('A8_PHARMACY_FILE'))) {
             $this->markTestSkipped('Explicit local pharmacy fixture required.');
         }
-        $boundary = base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson');
-        $grocery = app(OsmGroceryImporter::class)->import(base_path('data/prepared/grocery/a8-scope-v2-20261104-01/grocery.json'), $boundary);
+        $boundary = (getenv('A8_BOUNDARY_FILE') ?: base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'));
+        $grocery = app(OsmGroceryImporter::class)->import((getenv('A8_GROCERY_FILE') ?: base_path('data/prepared/grocery/a8-scope-v2-20261104-01/grocery.json')), $boundary);
         $before = DB::table('osm_grocery')->where('dataset_import_id', $grocery['import_id'])->count();
         $result = app(OsmPharmacyImporter::class)->import($file, $boundary);
-        $this->assertSame(663, $before);
+        $this->assertSame(getenv('A8_GROCERY_FILE') ? $grocery['report']['accepted_objects'] : 663, $before);
         $this->assertSame($before, DB::table('osm_grocery')->where('dataset_import_id', $grocery['import_id'])->count());
         $this->assertSame($grocery['import_id'], DB::table('dataset_imports')->where('dataset_key', 'grocery')->where('is_active', true)->value('id'));
         // Manual source review anchors: unknown label, named/addressed node,

@@ -289,8 +289,10 @@ class RefreshTest(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] in ('publish-fixture', 'fail-publication'):
+    if len(sys.argv) == 3 and sys.argv[1] in ('publish-fixture', 'update-fixture', 'fail-publication'):
         root = Path(sys.argv[2])
+        if sys.argv[1] == 'update-fixture':
+            sys.exit(0 if refresh(root, lambda u, p: source(u, p, 17)) == 'ready' else 1)
         if sys.argv[1] == 'fail-publication':
             with patch.object(REFRESH, 'write_atomic', side_effect=broken_publication):
                 try:

@@ -9,6 +9,7 @@
     --pa-surface: light-dark(#fff, #172923);
     --pa-on-accent: light-dark(#fff, #10271a);
     --pa-focus: light-dark(#2d6450, #9ce1b7);
+    --pa-marker-shadow: 0 2px 8px #1d33284d;
     --pa-line: light-dark(#edf1ed, #2e4036);
     --pa-info: light-dark(#245565, #a7d7e5);
     --pa-control-border: light-dark(#cbd7ce, #50665a);

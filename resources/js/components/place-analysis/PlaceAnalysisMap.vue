@@ -1,27 +1,15 @@
 <script setup lang="ts">
 import MapViewSettings from '@/components/place-analysis/MapViewSettings.vue'
 import BuildingShadowControls from '@/components/place-analysis/BuildingShadowControls.vue'
-import { useMapTheme } from '@/composables/useMapTheme'
+import { useMapCanvas } from '@/composables/useMapCanvas'
+import { useMapPicking, type MapEvents } from '@/composables/useMapPicking'
 import { currentShadowDate } from '@/utils/buildingShadows'
 import { useBuildingPreferences } from '@/composables/useAnalysisPreferences'
 import MapPoiGroupList from './MapPoiGroupList.vue'
 import MapToolbar from './MapToolbar.vue'
-import { panelOptions } from './asyncPanel'
-import { computed, defineAsyncComponent, useTemplateRef, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useTemplateRef, ref, watch } from 'vue'
 import MapAlert from './MapAlert.vue'
-import {
-    Map as MapLibreMap,
-    ScaleControl,
-    setWorkerUrl,
-    type MapSourceDataEvent,
-} from 'maplibre-gl'
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import 'maplibre-gl/dist/maplibre-gl.css'
-import '@/maps/ndviFilter'
-import { baseStyle, useVectorBasemap } from '@/composables/useVectorBasemap'
 import googleMapsLogo from '@/maps/google-maps-attribution.png'
-import { useImageryBasemap } from '@/composables/useImageryBasemap'
-import { applyBasemapTheme, themedBasemap } from '@/utils/mapTheme'
 import {
     type MapDraft,
     type AnalysisLayer,
@@ -37,69 +25,112 @@ import type { Polygon } from 'geojson'
 import { useMapTerrain } from '@/composables/useMapTerrain'
 import { useMapBuildings } from '@/composables/useMapBuildings'
 import { useMapBuildingShadows } from '@/composables/useMapBuildingShadows'
-import { firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
+import { vectorBasemapSourceId } from '@/utils/buildingMap'
 import { addWindLayers, useMapAir, type AirOverlay } from '@/composables/useMapAir'
-import { useMapCamera, scaleControlWidth } from '@/composables/useMapCamera'
+import { useMapCamera } from '@/composables/useMapCamera'
 import { addPoiLayers, useMapPois, type PoiOverlay } from '@/composables/useMapPois'
 
-const props = withDefaults(defineProps<{
+const input = withDefaults(defineProps<{
     objects: PoiOverlay
     highlightedStation: string | null
     air: AirOverlay
     satellite: SatelliteOverlay
-    hasSelection: boolean
     addressPreview?: AddressSearchPreview | null
-    showPlacePin?: boolean
-    geometryStale?: boolean
-    center: AnalysisPoint
-    bottomInset?: () => number
-    coveredBottom?: number
-    radius: number
-    analysisArea?: Polygon | null
-    analysisBounds?: [number, number, number, number] | null
-    showRadius: boolean
-    showServiceBoundary: boolean
+    frame: { center: AnalysisPoint; area: Polygon | null; bounds: [number, number, number, number] | null; radius: number; stale: boolean }
+    visibility: { placePin: boolean; radius: boolean; serviceBoundary: boolean }
+    viewport: { bottomInset: () => number; coveredBottom: number }
     layerOrder: AnalysisLayer[]
     draft: MapDraft
-}>(), { showPlacePin: true, geometryStale: false, analysisArea: null, analysisBounds: null, addressPreview: null })
+}>(), { addressPreview: null })
+const emit = defineEmits<MapEvents>()
 
-const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'highlight-station': [id: string | null, source: 'pointer' | 'focus']; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
+// Keep layer watches on individual fields when the parent replaces a frame.
+const props = {
+    get center() { return input.frame.center },
+    get radius() { return input.frame.radius },
+    get analysisArea() { return input.frame.area },
+    get analysisBounds() { return input.frame.bounds },
+    get geometryStale() { return input.frame.stale },
+    get showPlacePin() { return input.visibility.placePin },
+    get showRadius() { return input.visibility.radius },
+    get showServiceBoundary() { return input.visibility.serviceBoundary },
+    get bottomInset() { return input.viewport.bottomInset },
+    get coveredBottom() { return input.viewport.coveredBottom },
+    get objects() { return input.objects },
+    get air() { return input.air },
+    get satellite() { return input.satellite },
+    get layerOrder() { return input.layerOrder },
+    get highlightedStation() { return input.highlightedStation },
+    get addressPreview() { return input.addressPreview },
+    get draft() { return input.draft },
+}
 const toolbar = useTemplateRef<InstanceType<typeof MapToolbar>>('toolbar')
-const { theme, setTheme: setMapTheme } = useMapTheme()
 const { buildingShadowsEnabled } = useBuildingPreferences()
 const buildingShadowDate = ref(currentShadowDate())
 const buildingShadowTime = ref('12:00')
 
 const container = ref<HTMLElement | null>(null)
-const imageryAttributionTarget = ref<HTMLElement | null>(null)
 const serviceBoundaryUrl = new URL('../../../gis/krasnoyarsk-boundary.geojson', import.meta.url).href
 
-let map: MapLibreMap | null = null
-const mapReady = ref(false)
-const { mapStatus, mapStatusText, startMapLoading, syncBasemapStatus, retryMapLoading, onBasemapError } =
-    useVectorBasemap(() => map, mapReady, theme, focusMap)
-const imageryBasemap = useImageryBasemap({
-    map: () => map,
-    replacedBaseLayers: () => baseStyle().layers.filter(layer => layer.id !== 'road_label').map(layer => layer.id),
-    // Anchor inside the basemap. getStyle() omits the custom layers masking NDVI.
-    beforeLayer: instance => firstLabelLayer(instance) ?? baseStyle().layers.at(-1)?.id,
-})
-const { mode: basemapMode, imagery, error: basemapError, select: selectBasemap } = imageryBasemap
-const readyMap = () => mapReady.value ? map : null
+const { theme, setMapTheme, basemapMode, imagery, basemapError, selectBasemap, imageryAttributionTarget,
+    mapStatus, mapStatusText, retryMapLoading, mapReady, readyMap, getMap, focusMap, showCity } =
+    useMapCanvas(container, {
+        center: () => props.center,
+        bind(map) {
+            syncZoom()
+            map.on('zoom', syncZoom)
+            map.on('move', positionDraftCard)
+            map.on('moveend', spaceAddressMarkers)
+            map.on('moveend', syncVisibleMarkers)
+            map.on('moveend', scheduleBuildingShadows)
+            map.on('zoom', syncBuildingsVisibility)
+            map.on('click', mapClick)
+        },
+        ready(map) {
+            addBoundary(map, serviceBoundaryUrl)
+            addAddressLayers(map)
+            addPoiLayers(map)
+            addWindLayers(map)
+            addRadii(map)
+            addBuildingShadows(map)
+            syncWind()
+            addSatelliteClips(map)
+            syncPoiGeometry()
+            syncSatelliteRasters(true)
+            syncPoiMarkers()
+            syncStationMarkers()
+            syncAddressPreview()
+            fitContext()
+        },
+        source(event) {
+            if (event.sourceId === vectorBasemapSourceId && buildingShadowsEnabled.value) scheduleBuildingShadows()
+            onTerrainSourceData(event)
+        },
+        rasterError: sourceId => onRasterError(sourceId),
+        resize() {
+            positionDraftCard()
+            if (props.objects.showObjects && props.objects.selectedPoi
+                && !props.draft.draftMode && !props.draft.moveMode && !props.addressPreview) {
+                centerPoi(props.objects.selectedPoi)
+            } else fitContext()
+            syncVisibleMarkers()
+        },
+    })
+const { mapKeydown, mapClick } = useMapPicking(getMap, props, emit)
 const { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations } =
     useMapAir(readyMap, props, {
-        select: id => emit('select-station', id), openWind: () => emit('open-wind'),
-        highlight: (id, source) => emit('highlight-station', id, source),
+        select: id => emit('select-marker', 'station', id), openWind: () => emit('open-wind'),
+        highlight: (id, source) => emit('highlight-marker', 'station', id, source),
     })
 const { visiblePoiIds, activePoiGroup, poiGroupListId, setPoiGroup, poiPosition,
     syncVisiblePois, syncPoiGeometry, syncPoiMarkers, orderPois } = useMapPois(readyMap, props, {
-    select: id => emit('select-poi', id),
-    highlight: (id, source) => emit('highlight-poi', id, source),
+    select: id => emit('select-marker', 'poi', id),
+    highlight: (id, source) => emit('highlight-marker', 'poi', id, source),
     focusMap,
 })
 const { fitContext, fitStation, fitPlace, keepStationClearOfWind, draftCardPosition, positionDraftCard,
     centerPoi, syncZoom, zoomMap, canZoomIn, canZoomOut } =
-    useMapCamera(() => map, readyMap, container, props, { selectedStationElement, poiPosition })
+    useMapCamera(getMap, readyMap, container, props, { selectedStationElement, poiPosition })
 
 function syncVisibleMarkers() {
     syncVisibleStations()
@@ -118,142 +149,25 @@ const { buildingShadowHint, buildingShadowDaylight, addBuildingShadows, schedule
         date: buildingShadowDate.value,
         time: buildingShadowTime.value,
     }))
-let resizeObserver: ResizeObserver | null = null
 const { addBoundary, addRadii } = useMapAreas(readyMap, props)
 const { restorePendingPoint } = useMapPlaceMarkers(readyMap, props, point => emit('drag-point', point))
 const { rasterError, syncSatelliteRasters, addSatelliteClips, onRasterError } = useMapSatellite(readyMap, props, applyLayerOrder)
 
-// Project the same polygon used by the raster mask and constrain the divider
-// to the part of its horizontal span visible on the map.
-
-setWorkerUrl(workerUrl)
-
 function applyLayerOrder() {
-    if (!map || !mapReady.value) return
+    const map = readyMap()
+    if (!map) return
     orderAnalysisLayers(map, props.layerOrder)
     orderPois()
     orderStations()
     map.triggerRepaint()
 }
 
-function mapKeydown(event: KeyboardEvent) {
-    if (!props.draft.pickMode && !props.draft.moveMode && !props.draft.draftMode) return
-    const target = event.target
-    if (target instanceof HTMLElement && target.closest('button')) return
-    if (event.key === 'Enter' && (props.draft.pickMode || props.draft.moveMode)) {
-        const center = map?.getCenter()
-        if (!center) return
-        event.preventDefault()
-        event.stopPropagation()
-        const point = { lon: center.lng, lat: center.lat }
-        if (props.draft.moveMode) emit('drag-point', point)
-        else emit('select-point', point)
-    } else if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        emit('cancel-pick')
-    }
-}
-
 const { syncAddressPreview, spaceAddressMarkers } = useMapAddressPreview(
     readyMap,
     () => props.addressPreview,
-    (id, source) => emit('highlight-address', id, source),
-    id => emit('select-address', id),
+    (id, source) => emit('highlight-marker', 'address', id, source),
+    id => emit('select-marker', 'address', id),
 )
-
-function initMap() {
-    if (!container.value || map) return
-    map = new MapLibreMap({
-        container: container.value,
-        style: themedBasemap(baseStyle(), theme.value),
-        center: [props.center.lon, props.center.lat],
-        zoom: 12.5,
-        pitch: 0,
-        maxPitch: 0,
-        bearing: 0,
-        attributionControl: { compact: false },
-        locale: { 'ScaleControl.Meters': 'м', 'ScaleControl.Kilometers': 'км' },
-    })
-    startMapLoading()
-    syncZoom()
-    map.on('zoom', syncZoom)
-    map.on('move', positionDraftCard)
-    map.addControl(new ScaleControl({ maxWidth: scaleControlWidth, unit: 'metric' }), 'bottom-left')
-    imageryAttributionTarget.value = container.value.querySelector('.maplibregl-ctrl-bottom-right')
-    map.on('moveend', spaceAddressMarkers)
-    map.on('moveend', syncVisibleMarkers)
-    map.on('moveend', scheduleBuildingShadows)
-    map.on('moveend', imageryBasemap.onMoveEnd)
-    map.on('zoom', syncBuildingsVisibility)
-    map.on('click', event => {
-        if (props.draft.moveMode) return
-        if (!props.draft.pickMode && props.addressPreview && map?.getLayer('pa-address-fill')) {
-            const ids = new Set(map.queryRenderedFeatures(event.point, { layers: ['pa-address-fill', 'pa-address-point', 'pa-address-outline'] })
-                .map(feature => feature.properties?.id as string))
-            if (ids.size) {
-                const [id] = ids
-                if (ids.size === 1 && id) emit('select-address', id)
-                return
-            }
-        }
-        if (!props.draft.pickMode && !props.addressPreview && map?.getLayer('pa-poi-fill')) {
-            const feature = map.queryRenderedFeatures(event.point, { layers: ['pa-poi-fill'] })[0]
-            if (typeof feature?.properties?.id === 'string') { emit('select-poi', feature.properties.id); return }
-        }
-        emit('select-point', { lon: event.lngLat.lng, lat: event.lngLat.lat })
-    })
-    map.on('style.load', () => {
-        if (!map || mapReady.value) return
-        mapReady.value = true
-        startMapLoading()
-        applyBasemapTheme(map, baseStyle(), theme.value)
-        addBoundary(map, serviceBoundaryUrl)
-        addAddressLayers(map)
-        addPoiLayers(map)
-        addWindLayers(map)
-        addRadii(map)
-        addBuildingShadows(map)
-        syncWind()
-        addSatelliteClips(map)
-        syncPoiGeometry()
-        syncSatelliteRasters(true)
-        syncPoiMarkers()
-        syncStationMarkers()
-        syncAddressPreview()
-        fitContext()
-    })
-    map.on('render', syncBasemapStatus)
-    map.on('sourcedata', event => {
-        imageryBasemap.onSourceData(event)
-        if (event.sourceId === vectorBasemapSourceId && buildingShadowsEnabled.value) scheduleBuildingShadows()
-        onTerrainSourceData(event)
-    })
-    map.on('error', event => {
-        const { sourceId, tile } = event as typeof event & Partial<Pick<MapSourceDataEvent, 'sourceId' | 'tile'>>
-        imageryBasemap.onError({ sourceId })
-        onRasterError(sourceId)
-        onBasemapError(sourceId, tile, event.error)
-    })
-    if (typeof ResizeObserver !== 'undefined') {
-        resizeObserver = new ResizeObserver(() => {
-            map?.resize()
-            positionDraftCard()
-            if (props.objects.showObjects && props.objects.selectedPoi
-                && !props.draft.draftMode && !props.draft.moveMode && !props.addressPreview) {
-                centerPoi(props.objects.selectedPoi)
-            } else fitContext()
-            syncVisibleMarkers()
-        })
-        resizeObserver.observe(container.value)
-    }
-}
-
-watch(theme, value => {
-    if (!map || !mapReady.value) return
-    applyBasemapTheme(map, baseStyle(), value)
-    map.triggerRepaint()
-})
 
 watch(() => props.addressPreview, (next, previous) => {
     syncAddressPreview()
@@ -261,29 +175,11 @@ watch(() => props.addressPreview, (next, previous) => {
 })
 
 watch(() => props.layerOrder, () => applyLayerOrder(), { deep: true })
-function focusMap() {
-    container.value?.focus({ preventScroll: true })
-}
-
-function showCity(point: AnalysisPoint) {
-    map?.jumpTo({ center: [point.lon, point.lat], zoom: 12 })
-    focusMap()
-}
 
 defineExpose({
-    focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
-    fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady,
-    closeMenus: () => toolbar.value?.closeMenus(),
-})
-
-onMounted(initMap)
-onBeforeUnmount(() => {
-    imageryBasemap.dispose()
-    resizeObserver?.disconnect()
-    resizeObserver = null
-    map?.remove()
-    map = null
-    mapReady.value = false
+    focusMap, showCity, visibleStationIds, visiblePoiIds, restorePendingPoint,
+    camera: { fitContext, fitStation, fitPlace, keepStationClearOfWind, centerPoi },
+    draftCardPosition, mapReady, closeMenus: () => toolbar.value?.closeMenus(),
 })
 </script>
 
@@ -315,9 +211,9 @@ onBeforeUnmount(() => {
             @keydown="mapKeydown"
         ></div>
         <MapPoiGroupList v-if="activePoiGroup" ref="poiGroupList" :id="poiGroupListId"
-            :items="activePoiGroup.items" :selected-poi="objects.selectedPoi" :covered-bottom="coveredBottom"
-            @highlight="(id, origin) => emit('highlight-poi', id, origin)"
-            @close="setPoiGroup(null, true)" @select="emit('select-poi', $event)" />
+            :items="activePoiGroup.items" :selected-poi="objects.selectedPoi" :covered-bottom="viewport.coveredBottom"
+            @highlight="(id, origin) => emit('highlight-marker', 'poi', id, origin)"
+            @close="setPoiGroup(null, true)" @select="emit('select-marker', 'poi', $event)" />
         <Teleport v-if="basemapMode === 'satellite' && imagery && imageryAttributionTarget" :to="imageryAttributionTarget">
             <div class="maplibregl-ctrl pa-imagery-credit" aria-label="Источник спутниковой подложки">
                 <img class="pa-imagery-credit__logo" :src="googleMapsLogo" alt="Google Maps">

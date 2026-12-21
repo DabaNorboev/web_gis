@@ -114,7 +114,7 @@
 .pa-chart__bars { display: grid; position: relative; height: 100%; cursor: crosshair; }
 .pa-chart__bin { position: relative; min-width: 0; padding: 0; border: 0; background: none; cursor: inherit; }
 .pa-chart__bin[aria-pressed="true"] { background: light-dark(#30755640, #8dd5aa2e); }
-.pa-chart__bin:focus-visible { outline: 2px solid #245d45; outline-offset: 1px; z-index: 1; }
+.pa-chart__bin:focus-visible { outline: 2px solid var(--pa-focus); outline-offset: 1px; z-index: 1; }
 .pa-chart__bin.is-active::after { content: ''; position: absolute; inset-block: 0; left: 50%; border-inline-start: 1px solid light-dark(#307556, #8dd5aa); pointer-events: none; }
 .pa-air-metrics { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 7px; }
 .pa-air-metrics button[aria-pressed="true"] { background: var(--pa-accent); color: var(--pa-on-accent); }

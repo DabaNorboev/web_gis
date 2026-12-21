@@ -2,12 +2,33 @@
 
 namespace App\Services\Satellite;
 
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 final class SatelliteDelivery
 {
+    public function __construct(private readonly ?array $published = null) {}
+
+    public static function releaseDirectory(string $version): string
+    {
+        $root = config('satellite.releases');
+        if (! is_string($root) || ! str_starts_with($root, '/') || ! preg_match('/^[a-f0-9]{64}$/D', $version)) {
+            throw new RuntimeException('DELIVERY_UNAVAILABLE');
+        }
+
+        return rtrim($root, '/').'/'.$version;
+    }
+
     public function catalog(?string $root = null, ?string $pin = null, ?string $readerPin = null): array
     {
+        if ($this->published !== null) {
+            $raw = $this->published['delivery'];
+            if (! hash_equals($this->published['version'], hash('sha256', $raw))) {
+                throw new RuntimeException('DELIVERY_UNTRUSTED');
+            }
+
+            return $this->validateCatalog($raw, $this->published['reader_sha256']);
+        }
         $root ??= config('satellite.delivery');
         $pin ??= config('satellite.delivery_sha256');
         $readerPin ??= config('satellite.sha256');
@@ -15,6 +36,12 @@ final class SatelliteDelivery
             throw new RuntimeException('DELIVERY_UNAVAILABLE');
         }
         $raw = $this->read($root, 'catalog.json', 2 * 1024 * 1024, $pin);
+
+        return $this->validateCatalog($raw, $readerPin);
+    }
+
+    private function validateCatalog(string $raw, ?string $readerPin): array
+    {
         $c = json_decode($raw, true);
         if (! is_array($c) || ($c['schema_version'] ?? null) !== 1 || ($c['reader_sha256'] ?? null) !== $readerPin || ($c['legend_version'] ?? null) !== 'ndvi-fixed-v2' || ($c['legend'] ?? null) !== config('satellite.legend')) {
             throw new RuntimeException('DELIVERY_UNTRUSTED');
@@ -30,7 +57,7 @@ final class SatelliteDelivery
         }
         $sources = [];
         foreach (['true-color', 'ndvi'] as $layer) {
-            $sources[$layer] = ['type' => 'raster', 'tiles' => ['/api/v1/satellite/'.config('satellite.delivery_sha256').'/'.$release['date'].'/'.$layer.'/{z}/{x}/{y}.png'],
+            $sources[$layer] = ['type' => 'raster', 'tiles' => ['/api/v1/satellite/'.($this->published['version'] ?? config('satellite.delivery_sha256')).'/'.$release['date'].'/'.$layer.'/{z}/{x}/{y}.png'],
                 'bounds' => $c['bounds'], 'tileSize' => 256, 'minzoom' => 10, 'maxzoom' => 13, 'scheme' => 'xyz', 'attribution' => 'Copernicus Sentinel-2 L2A'];
         }
 
@@ -39,7 +66,7 @@ final class SatelliteDelivery
 
     public function tile(string $pin, string $date, string $layer, string $z, string $x, string $y): string
     {
-        if ($pin !== config('satellite.delivery_sha256') || ! preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || ! in_array($layer, ['true-color', 'ndvi'], true)) {
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) || ! in_array($layer, ['true-color', 'ndvi'], true)) {
             throw new RuntimeException('TILE_UNAVAILABLE');
         }
         foreach ([$z, $x, $y] as $part) {
@@ -50,9 +77,18 @@ final class SatelliteDelivery
         if ((int) $z < 10 || (int) $z > 13 || (int) $x >= 2 ** (int) $z || (int) $y >= 2 ** (int) $z) {
             throw new RuntimeException('TILE_UNAVAILABLE');
         }
-        $c = $this->catalog();
         $key = "$date/$layer/$z/$x/$y";
-        return $this->readTile(config('satellite.delivery'), $c, $key);
+        if (config('placelens.postgres_publications')) {
+            $root = self::releaseDirectory($pin).'/delivery';
+            $tile = DB::table('satellite_tile_index')->where(['version' => $pin, 'tile' => $key])->first(['bytes', 'sha256']);
+
+            return $this->readTile($root, (array) $tile, $key);
+        }
+        if ($pin !== config('satellite.delivery_sha256')) {
+            throw new RuntimeException('TILE_UNAVAILABLE');
+        }
+
+        return $this->readTile(config('satellite.delivery'), $this->catalog()['tiles'][$key] ?? [], $key);
     }
 
     public function verifyPackage(string $root, string $pin, string $readerPin, array $runtime): int
@@ -81,7 +117,7 @@ final class SatelliteDelivery
                 || ! isset($releases[$parts[1]]) || $parts[4] >= 2 ** $parts[3] || $parts[5] >= 2 ** $parts[3]) {
                 throw new RuntimeException('DELIVERY_TILE_KEY');
             }
-            $raw = $this->readTile($root, $c, $key);
+            $raw = $this->readTile($root, $tile, $key);
             if (substr($raw, 12, 14) !== 'IHDR'.pack('NNCC', 256, 256, 8, 6)
                 || ! str_ends_with($raw, "\x00\x00\x00\x00IEND\xae\x42\x60\x82")) {
                 throw new RuntimeException('DELIVERY_PNG');
@@ -111,9 +147,8 @@ final class SatelliteDelivery
         return count($c['tiles']);
     }
 
-    private function readTile(string $root, array $c, string $key): string
+    private function readTile(string $root, array $tile, string $key): string
     {
-        $tile = $c['tiles'][$key] ?? null;
         if (! $tile || $tile['bytes'] > 300000) {
             throw new RuntimeException('TILE_UNAVAILABLE');
         }

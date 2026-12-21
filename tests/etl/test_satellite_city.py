@@ -46,7 +46,7 @@ class CityTest(unittest.TestCase):
             for key,array in arrays.items():
                 p=root/f'{tile_name}-{key}.tif';a=array[None] if array.ndim==2 else array
                 with rio.open(p,'w',driver='GTiff',width=a.shape[2],height=a.shape[1],count=len(a),dtype=a.dtype,
-                              crs=m.CRS,transform=affine*rio.Affine.scale(2 if key=='scl' else 1),
+                              crs=m.CRS,transform=affine @ rio.Affine.scale(2 if key=='scl' else 1),
                               nodata=None if key.endswith('_jp2') else 0) as f:f.write(a)
                 inputs[key]={'path':str(p),'bytes':p.stat().st_size,'sha256':m.sha256(p),'source':f'https://example.test/{sid}/{key}'}
             product_path=root/f'{tile_name}-product.xml'

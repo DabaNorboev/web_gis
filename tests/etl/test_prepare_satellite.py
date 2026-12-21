@@ -31,7 +31,7 @@ class SatelliteTest(unittest.TestCase):
         for key, array in arrays.items():
             a = array[None] if array.ndim == 2 else array
             with rio.open(root / f'{key}.tif', 'w', driver='GTiff', count=a.shape[0], width=a.shape[2],
-                          height=a.shape[1], crs='EPSG:32646', transform=affine * rio.Affine.scale(2 if key == 'scl' else 1),
+                          height=a.shape[1], crs='EPSG:32646', transform=affine @ rio.Affine.scale(2 if key == 'scl' else 1),
                           dtype=a.dtype, nodata=None if key.endswith('_jp2') else 0) as f:
                 f.write(a)
         (root / 'product.xml').write_text('<root><PRODUCT_URI>test.SAFE</PRODUCT_URI><PROCESSING_BASELINE>05.11</PROCESSING_BASELINE>'
@@ -90,7 +90,7 @@ class SatelliteTest(unittest.TestCase):
             expected_ndvi, expected_reasons = m.calculate(red[1:6, 1:6], nir[1:6, 1:6], expected_scl)
             with rio.open(out / 'scl.tif') as f:
                 np.testing.assert_array_equal(f.read(1), expected_scl)
-                self.assertEqual(f.transform, affine * rio.Affine.translation(1, 1))
+                self.assertEqual(f.transform, affine @ rio.Affine.translation(1, 1))
             with rio.open(out / 'ndvi.tif') as f:
                 np.testing.assert_array_equal(f.read(1), expected_ndvi)
                 self.assertEqual(f.nodata, m.NODATA)
@@ -145,7 +145,7 @@ class SatelliteTest(unittest.TestCase):
             root = Path(td)
             config, *_ = self.fixture(root)
             with rio.open(root / 'scl.tif', 'r+') as f:
-                f.transform = f.transform * rio.Affine.translation(.5, 0)
+                f.transform = f.transform @ rio.Affine.translation(.5, 0)
             config['inputs']['scl'].update(sha256=m.sha256(root / 'scl.tif'), bytes=(root / 'scl.tif').stat().st_size)
             (root / 'config.json').write_text(json.dumps(config))
             with self.assertRaisesRegex(ValueError, 'grid'):

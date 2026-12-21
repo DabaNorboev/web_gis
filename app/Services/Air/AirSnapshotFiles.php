@@ -69,6 +69,18 @@ final class AirSnapshotFiles
                 $metadata[$name] = $product;
             }
             $pm10Source = $includePm10 ? $this->pm10Source($folder, $inventory) : null;
+            flock($lock, LOCK_UN);
+            $observations = [];
+            foreach (explode("\n", rtrim($metadata['observations.jsonl'], "\n")) as $line) {
+                if ($line !== '') {
+                    $observations[] = json_decode($line, true, 64, JSON_THROW_ON_ERROR);
+                }
+            }
+            $coverage = json_decode($metadata['coverage.json'], true, 64, JSON_THROW_ON_ERROR);
+            $times = array_filter(array_column($coverage, 'last_observed_at_raw'), 'is_string');
+            if ($lastObserved !== ($times === [] ? null : max($times))) {
+                return null;
+            }
 
             return [
                 'snapshot_version' => $pin,
@@ -77,9 +89,11 @@ final class AirSnapshotFiles
                 'window_raw' => $manifest['window_raw'],
                 'station_catalog' => $stationCatalog,
                 'pm10_source' => $pm10Source,
-                'products' => $metadata,
+                'stations' => json_decode($metadata['stations.json'], true, 64, JSON_THROW_ON_ERROR),
+                'coverage' => $coverage,
+                'observations' => $observations,
             ];
-        } catch (JsonException|RuntimeException) {
+        } catch (JsonException|RuntimeException|\TypeError) {
             return null;
         } finally {
             fclose($lock);

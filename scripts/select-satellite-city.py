@@ -334,7 +334,7 @@ def previews(run, selection='selection-v2'):
                         win=from_bounds(max(xmin,b.left),max(ymin,b.bottom),min(xmax,b.right),min(ymax,b.top),src.transform).round_offsets().round_lengths()
                         out_h,out_w=math.ceil(win.height/10),math.ceil(win.width/10)
                         data=src.read(window=win,out_shape=(3,out_h,out_w),resampling=Resampling.nearest)
-                        at=src.window_transform(win)*rio.Affine.scale(win.width/out_w,win.height/out_h)
+                        at=src.window_transform(win) @ rio.Affine.scale(win.width/out_w,win.height/out_h)
                         warped=np.zeros(mosaic.shape,dtype='uint8')
                         reproject(data,warped,src_transform=at,src_crs=src.crs,dst_transform=affine,dst_crs=CRS,resampling=Resampling.nearest)
                         footprint=rasterize([(mapping(projected(item['geometry'])),1)],out_shape=(height,width),transform=affine).astype(bool)

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Air\AirPublication;
 use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Illuminate\Console\Command;
@@ -14,7 +15,7 @@ class RefreshAir extends Command
 
     protected $description = 'Refresh the local air snapshot for one bounded window';
 
-    public function handle(): int
+    public function handle(AirPublication $publisher): int
     {
         $root = config('air.root');
         $stations = config('air.stations');
@@ -51,6 +52,9 @@ class RefreshAir extends Command
             }
 
             if ($result->successful() && in_array(trim($result->output()), ['ready', 'busy'], true)) {
+                if (config('placelens.postgres_publications') && trim($result->output()) === 'ready') {
+                    $publisher->publish();
+                }
                 $this->info(trim($result->output()) === 'ready' ? 'Air snapshot verified.' : 'Air refresh already running.');
                 if ($result->errorOutput() !== '') {
                     $this->warn('Air snapshot retention cleanup incomplete.');

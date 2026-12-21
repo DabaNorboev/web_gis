@@ -1,0 +1,29 @@
+# Opt-in local overlay. Activate only after both source publications are verified.
+x-publication-env: &publication-env
+    PLACELENS_POSTGRES_PUBLICATIONS: "true"
+    SATELLITE_RELEASES: /var/www/html/data/satellite/publications
+    AIR_STATION_IDS: "${AIR_STATION_IDS:-3837,3841,3846,3847,3849,3851,3853,3854,3855,3856,3858,3859,3915,4228,4324,4325}"
+    AIR_WINDOW_HOURS: "168"
+    AIR_WINDOW_TIMEZONE: Asia/Krasnoyarsk
+    AIR_RETENTION_DAYS: "${AIR_RETENTION_DAYS:-3650}"
+    AIR_SCHEDULE_ENABLED: "true"
+    AIR_SCHEDULE_CRON: "20 * * * *"
+
+services:
+    php:
+        environment: *publication-env
+    air-scheduler:
+        image: ${COMPOSE_PROJECT_NAME}-php
+        command: ["php", "artisan", "schedule:work"]
+        init: true
+        restart: unless-stopped
+        environment:
+            <<: *publication-env
+            LOG_CHANNEL: stderr
+        depends_on:
+            db:
+                condition: service_healthy
+        volumes:
+            - .:/var/www/html:ro
+            - ./data/air:/var/www/html/data/air
+            - ./storage:/var/www/html/storage

@@ -32,7 +32,7 @@ const selectedDateInCatalog = computed(() => props.catalog?.releases.some(releas
         <button class="pa-sat-mode__button" :class="{ 'is-active': satelliteMode === 'ndvi' }" type="button"
             :disabled="!ndviAvailable" :aria-pressed="satelliteMode === 'ndvi'" @click="emit('satellite-mode', 'ndvi')">NDVI</button>
     </div>
-    <p v-if="date && catalog?.selected.date === date && catalog.selected.layers?.['true-color'] && !ndviAvailable" class="pa-note" role="status">Для этой даты слой NDVI недоступен. На карте остаётся снимок.</p>
+    <p v-if="date && catalog?.selected.date === date && catalog.selected.layers?.['true-color'] && !catalog.selected.layers.ndvi" class="pa-note" role="status">Для этой даты слой NDVI недоступен. Снимок доступен.</p>
     <div v-if="satelliteDates.length || date" class="pa-sat-controls">
         <div class="pa-sat-fields">
             <div class="pa-field pa-sat-field pa-sat-field--date">

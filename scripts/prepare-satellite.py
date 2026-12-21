@@ -125,7 +125,7 @@ def validate_identity(config, paths):
 
 
 def validate_grid(src, ref, factor=1, count=1, dtype='uint16', nodata=0, window=None):
-    expected_transform = ref.window_transform(window) if window else ref.transform * rio.Affine.scale(factor)
+    expected_transform = ref.window_transform(window) if window else ref.transform @ rio.Affine.scale(factor)
     expected_width = window.width if window else ref.width / factor
     expected_height = window.height if window else ref.height / factor
     require(src.crs == ref.crs and src.transform == expected_transform, 'Misaligned grid')

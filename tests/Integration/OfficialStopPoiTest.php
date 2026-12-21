@@ -141,7 +141,7 @@ class OfficialStopPoiTest extends PostgisTestCase
         if (! ($file = getenv('A8_OFFICIAL_STOPS_FILE'))) {
             $this->markTestSkipped('Explicit official CSV fixture required.');
         }
-        $boundary = base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson');
+        $boundary = (getenv('A8_BOUNDARY_FILE') ?: base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'));
         $result = app(OfficialStopsImporter::class)->import($file, $boundary, ['buffer_m' => 1000, 'source_version' => '20250531T1612']);
         $id = $result['import_id'];
         $snapshot = DB::table('dataset_imports')->where('id', $id)->first();
@@ -182,15 +182,15 @@ class OfficialStopPoiTest extends PostgisTestCase
             $this->markTestSkipped('Explicit official CSV fixture required.');
         }
         $this->assertSame('7ef6db18c365078c9db8e8b5fdeffb7e654e9249012d8aa35d6d6e2900a12e2c', hash_file('sha256', $file));
-        $boundary = base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson');
-        $grocery = app(OsmGroceryImporter::class)->import(base_path('data/prepared/grocery/a8-scope-v2-20261104-01/grocery.json'), $boundary);
-        $pharmacy = app(OsmPharmacyImporter::class)->import(base_path('data/prepared/pharmacy/a8-pharmacy-v2-20261105-01/pharmacy.json'), $boundary);
+        $boundary = (getenv('A8_BOUNDARY_FILE') ?: base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'));
+        $grocery = app(OsmGroceryImporter::class)->import((getenv('A8_GROCERY_FILE') ?: base_path('data/prepared/grocery/a8-scope-v2-20261104-01/grocery.json')), $boundary);
+        $pharmacy = app(OsmPharmacyImporter::class)->import((getenv('A8_PHARMACY_FILE') ?: base_path('data/prepared/pharmacy/a8-pharmacy-v2-20261105-01/pharmacy.json')), $boundary);
         $base = $this->response(92.855136533542, 56.011162843471, 1000)['blocks']['poi']['data']['items'];
         $result = app(OfficialStopsImporter::class)->import($file, $boundary, ['buffer_m' => 1000, 'source_version' => '20250531T1612', 'source_updated_at' => '2025-05-31']);
         $this->assertSame(1176, $result['report']['accepted_stops']);
         $this->assertSame(['2219', '2220'], $result['report']['invalid_coordinates']);
-        $this->assertSame(663, DB::table('osm_grocery')->where('dataset_import_id', $grocery['import_id'])->count());
-        $this->assertSame(158, DB::table('osm_pharmacy')->where('dataset_import_id', $pharmacy['import_id'])->count());
+        $this->assertSame(getenv('A8_GROCERY_FILE') ? $grocery['report']['accepted_objects'] : 663, DB::table('osm_grocery')->where('dataset_import_id', $grocery['import_id'])->count());
+        $this->assertSame(getenv('A8_PHARMACY_FILE') ? $pharmacy['report']['accepted_objects'] : 158, DB::table('osm_pharmacy')->where('dataset_import_id', $pharmacy['import_id'])->count());
         $source = app(OfficialStopsCsvReader::class)->read(file_get_contents($file));
         $anchors = ['3965', '3966', '3970', '3971', '3972'];
         $review = [];

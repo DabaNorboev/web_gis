@@ -1,0 +1,14 @@
+# Add only to compose.publications-test.yml, using explicit read-only inputs.
+services:
+    checks:
+        tmpfs:
+            - /releases:mode=1777,size=768m
+        volumes:
+            - ${REAL_AIR_ROOT:?air runtime required}:/inputs/air:ro
+            - ${REAL_RUNTIME_ROOT:?runtime required}:/inputs/runtime:ro
+            - ${REAL_DELIVERY_ROOT:?delivery required}:/inputs/delivery:ro
+        environment:
+            REAL_RUNTIME_SHA256: ${REAL_RUNTIME_SHA256:?runtime hash required}
+            REAL_DELIVERY_SHA256: ${REAL_DELIVERY_SHA256:?delivery hash required}
+            REAL_AIR_SHA256: ${REAL_AIR_SHA256:?air pin required}
+        command: ["php", "-d", "memory_limit=512M", "vendor/bin/phpunit", "--do-not-cache-result", "-c", "phpunit.postgis.xml", "tests/Acceptance/RealPublicationTest.php"]

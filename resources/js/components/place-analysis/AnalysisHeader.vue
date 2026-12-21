@@ -2,37 +2,37 @@
 import { computed } from 'vue'
 import { normalizeAnalysisRadius } from '@/place-analysis'
 import { ChevronDown, MapPin, Move } from '@lucide/vue'
-import type { AnalysisAddress, AnalysisPoint } from '@/types/placeAnalysis'
-import type { GeocodingSelection } from '@/types/geocoding'
 import type { useAnalysisHeader } from '@/composables/useAnalysisHeader'
+import type { AnalysisPoint } from '@/types/placeAnalysis'
+import type { usePrimarySelection } from '@/composables/usePrimarySelection'
 import type { useAnalysisSearch } from '@/composables/useAnalysisSearch'
-import LocalAddressSearch from './LocalAddressSearch.vue'
-import GeocodingSearch from './GeocodingSearch.vue'
-import AddressSearchMode from './AddressSearchMode.vue'
+import { useSiteTheme } from '@/composables/useSiteTheme'
+import AnalysisPreferences from '@/components/place-analysis/AnalysisPreferences.vue'
+import LocalAddressSearch from '@/components/place-analysis/LocalAddressSearch.vue'
+import GeocodingSearch from '@/components/place-analysis/GeocodingSearch.vue'
+import AddressSearchMode from '@/components/place-analysis/AddressSearchMode.vue'
+import PointAddressReference from '@/components/place-analysis/PointAddressReference.vue'
 
 const props = defineProps<{
     header: ReturnType<typeof useAnalysisHeader>
-    search: ReturnType<typeof useAnalysisSearch>
     searchInPanel: boolean
-    referencePoint: AnalysisPoint | null
-    selectionError: string | null
     selection: { label: string; selected: boolean; free: boolean; replacing: boolean }
     draft: { pickMode: boolean; moveMode: boolean; draftMode: boolean }
-    nextRadius: number
+    primary: ReturnType<typeof usePrimarySelection>
+    search: ReturnType<typeof useAnalysisSearch>
 }>()
-const radius = defineModel<number | string>('radius', { required: true })
+const { siteTheme } = useSiteTheme()
+const { preferencesOpen } = props.header
+const { searchMode, searchQuery, setSearchMode, previewGeocoding } = props.search
+const { referencePoint, acceptLocalAddress, acceptGeocodingSelection, commitRadius, pointReference, showPointReference } = props.primary
+const { radius, nextRadius, selectionError, retireGeocodingSelection, geocodingAuthorizationExpired } = props.primary.requests
+const { candidates: pointCandidates, status: pointStatus, transitionPending, transitionError } = pointReference
 const invalidRadius = computed(() => normalizeAnalysisRadius(Number(radius.value)) === null)
 const emit = defineEmits<{
-    local: [AnalysisAddress]
-    geocoded: [GeocodingSelection]
-    point: [AnalysisPoint]
-    authorizationExpired: [boolean]
-    retire: []
     activate: []
     pick: ['pick' | 'move']
-    commit: []
+    point: [AnalysisPoint]
 }>()
-const { searchMode, searchQuery, previewGeocoding, setSearchMode } = props.search
 const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen } = props.header
 </script>
 
@@ -47,10 +47,12 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
         </a>
         <Teleport defer to="#pa-panel-search" :disabled="!searchInPanel">
             <div class="pa-search-fields">
-                <LocalAddressSearch :ref="search.localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="emit('local', $event)"
-                    @external-search="setSearchMode('geoapify', true)" />
-                <GeocodingSearch :ref="search.geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
-                    @selected="emit('geocoded', $event)" @retired="emit('retire')" @authorization-expired="emit('authorizationExpired', $event)" @preview="previewGeocoding" @point="emit('point', $event)" />
+                <LocalAddressSearch :ref="search.localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'"
+                    @selected="acceptLocalAddress" @external-search="setSearchMode('geoapify', true)" />
+                <GeocodingSearch :ref="search.geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'"
+                    :point="referencePoint" :selection-error="selectionError" @selected="acceptGeocodingSelection"
+                    @retired="retireGeocodingSelection" @authorization-expired="geocodingAuthorizationExpired = $event"
+                    @preview="previewGeocoding" @point="emit('point', $event)" />
                 <AddressSearchMode :ref="search.modeMenu" :search-mode="searchMode" @select="setSearchMode" />
             </div>
         </Teleport>
@@ -69,7 +71,9 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
                     class="pa-place-menu" aria-label="Анализируемое место" tabindex="-1"
                     @focusout="leavePlaceMenu" @keydown.esc.stop="closePlaceMenu">
                     <h2>{{ selection.label }}</h2>
-                    <slot name="reference" />
+                    <PointAddressReference v-if="showPointReference" :candidates="pointCandidates" :status="pointStatus"
+                        :transition-pending="transitionPending" :transition-error="transitionError"
+                        @analyze="pointReference.analyzeAddress" @retry="pointReference.retry" />
                     <button v-if="selection.free" class="pa-outline" type="button" @click="emit('pick', 'move')">
                         <Move :size="15" aria-hidden="true" /> Сдвинуть текущий маркер
                     </button>
@@ -87,15 +91,15 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
                     <label for="pa-radius-number">Радиус анализа:</label>
                     <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="1"
                         :aria-invalid="invalidRadius" :aria-describedby="invalidRadius ? 'pa-radius-error' : undefined"
-                        @change="!invalidRadius && emit('commit')" @keydown.enter.prevent="!invalidRadius && emit('commit')">
+                        @change="!invalidRadius && commitRadius()" @keydown.enter.prevent="!invalidRadius && commitRadius()">
                     <span class="pa-radius__unit">м</span>
                     <span v-if="invalidRadius" id="pa-radius-error" role="alert">Введите целое число от 200 до 1000 м.</span>
                     <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50"
-                        aria-label="Радиус анализа" @change="emit('commit')">
+                        aria-label="Радиус анализа" @change="commitRadius()">
                 </div>
             </div>
 
         </div>
-        <slot />
+        <AnalysisPreferences v-model:open="preferencesOpen" v-model:theme="siteTheme" />
     </header>
 </template>

@@ -2,6 +2,7 @@
 
 namespace App\Services\Analysis;
 
+use App\Services\Publication\SourceReleases;
 use App\Services\Satellite\SatelliteCatalogReader;
 use App\Services\Satellite\SatelliteDelivery;
 use App\Services\Satellite\SceneCatalog;
@@ -12,7 +13,9 @@ class SatelliteProvider implements BlockProvider
 {
     public function isConnected(): bool
     {
-        return config('satellite.runtime') && config('satellite.sha256');
+        return config('placelens.postgres_publications')
+            ? (bool) config('satellite.releases')
+            : config('satellite.runtime') && config('satellite.sha256');
     }
 
     public function fetch(array $request, array $area): array
@@ -33,7 +36,18 @@ class SatelliteProvider implements BlockProvider
             return $block;
         }
         try {
-            $result = $this->read($point, $radius);
+            $release = null;
+            if (config('placelens.postgres_publications')) {
+                $release = SourceReleases::active('satellite');
+                if (! $release) {
+                    return $block;
+                }
+                $root = SatelliteDelivery::releaseDirectory($release['version']);
+                $reader = new SatelliteCatalogReader($root.'/runtime', $release['reader_sha256'], $release['runtime']);
+                $result = $reader->forPoint($point['lon'], $point['lat'], $radius, $point['ndvi_pair'] ?? null);
+            } else {
+                $result = $this->read($point, $radius);
+            }
             $catalog = new SceneCatalog($result);
             if ($catalog->status === 'SOURCE_UNAVAILABLE') {
                 $block['code'] = $catalog->reason;
@@ -49,7 +63,7 @@ class SatelliteProvider implements BlockProvider
             if ($scene) {
                 $selected = $area[$scene->capturedOn] + ['layers' => null];
             }
-            $delivery = new SatelliteDelivery;
+            $delivery = new SatelliteDelivery($release);
             $result['delivery_status'] = 'UNAVAILABLE';
             $result['ndvi_rasters'] = [];
             // Keep selected and the request echo unchanged for catalog clients.

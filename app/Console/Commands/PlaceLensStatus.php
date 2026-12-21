@@ -2,9 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Services\Air\AirSnapshotFiles;
+use App\Services\Air\AirPublication;
 use App\Services\Analysis\SatelliteProvider;
 use App\Services\Local\LocalDatasets;
+use App\Services\Publication\SourceReleases;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -14,12 +15,19 @@ class PlaceLensStatus extends Command
 
     protected $description = 'Inspect local source versions without downloading or importing data';
 
-    public function handle(LocalDatasets $local, AirSnapshotFiles $air, SatelliteProvider $satellite): int
+    public function handle(LocalDatasets $local, AirPublication $air, SatelliteProvider $satellite): int
     {
         $rows = [];
         $ready = true;
         try {
             $this->info('PostGIS: '.$local->database());
+            if (config('placelens.postgres_publications')) {
+                foreach (['satellite', 'air'] as $source) {
+                    $version = SourceReleases::version($source);
+                    $this->info("PostgreSQL {$source}: ".($version ?? 'not published'));
+                    $ready = $ready && $version !== null;
+                }
+            }
             foreach (config('placelens.datasets') as $name => $dataset) {
                 $import = $local->active($name, $dataset);
                 $flag = $dataset['flag'] ?? null;

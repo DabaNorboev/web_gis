@@ -310,15 +310,31 @@ class GroceryPoiTest extends PostgisTestCase
         $this->assertSame(1, DB::table('dataset_imports')->where('dataset_key', 'grocery')->where('status', 'failed')->count());
     }
 
-    public function test_explicit_saved_legacy_input_is_rejected_without_relabelling_coverage(): void
+    public function test_legacy_input_is_rejected_without_relabelling_coverage(): void
     {
         $file = getenv('A8_LEGACY_GROCERY_FILE');
+        $boundary = getenv('A8_BOUNDARY_FILE') ?: base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson');
         if (! $file) {
-            $this->markTestSkipped('Select a legacy input explicitly.');
+            $real = getenv('A8_GROCERY_FILE');
+            $document = $real ? json_decode(file_get_contents($real), true, flags: JSON_THROW_ON_ERROR)
+                : ['osm3s' => ['timestamp_osm_base' => '2026-10-18T20:25:06Z'], 'elements' => [$this->node(1)]];
+            if (! $real) {
+                $boundary = $this->directory.'/boundary.json';
+            }
+            $document['preparation'] = ['schema_version' => 1];
+            $file = $this->directory.'/legacy.json';
+            file_put_contents($file, json_encode($document, JSON_THROW_ON_ERROR));
         }
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Incompatible or missing grocery preparation');
-        app(OsmGroceryImporter::class)->import($file, base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'));
+        app(OsmGroceryImporter::class)->import($file, $boundary);
+    }
+
+    public function test_regional_import_requires_confirmed_database_and_valid_digest(): void
+    {
+        $this->artisan('osm:refresh', ['sha256' => str_repeat('a', 64), '--database' => 'web_gis'])
+            ->expectsOutputToContain('Confirm the connected database')->assertFailed();
+        $this->artisan('osm:refresh', ['sha256' => '../', '--database' => 'web_gis_test'])->assertFailed();
     }
 
     public function test_saved_real_snapshot_only_when_explicitly_selected(): void
@@ -327,9 +343,25 @@ class GroceryPoiTest extends PostgisTestCase
         if (! $file) {
             $this->markTestSkipped('Select an isolated prepared real snapshot explicitly.');
         }
-        $r = app(OsmGroceryImporter::class)->import($file, base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'));
+        $boundary = getenv('A8_BOUNDARY_FILE') ?: base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson');
+        if ($sha = getenv('A8_OSM_SHA256')) {
+            $args = ['sha256' => $sha, '--database' => 'web_gis_test'];
+            $command = config('placelens.datasets.park.command');
+            config(['placelens.datasets.park.command' => 'osm:import-pharmacy']);
+            $this->artisan('osm:refresh', $args)->assertFailed();
+            $this->assertFalse(DB::table('dataset_imports')->where('dataset_key', 'grocery')->where('is_active', true)->exists());
+            config(['placelens.datasets.park.command' => $command]);
+            $this->artisan('osm:refresh', $args + ['--check' => true])->assertSuccessful();
+            $this->assertFalse(DB::table('dataset_imports')->where('dataset_key', 'grocery')->where('is_active', true)->exists());
+            $this->artisan('osm:refresh', $args)->assertSuccessful();
+            $this->artisan('osm:refresh', $args)->assertSuccessful();
+            foreach (['grocery', 'pharmacy', 'park'] as $name) {
+                $this->assertSame(1, DB::table('dataset_imports')->where('dataset_key', $name)->where('is_active', true)->count());
+            }
+        }
+        $r = app(OsmGroceryImporter::class)->import($file, $boundary);
         $this->assertGreaterThan(0, $r['report']['accepted_objects']);
-        $this->assertSame('skipped', app(OsmGroceryImporter::class)->import($file, base_path('data/raw/boundaries/krasnoyarsk/2026-10-07/boundary.geojson'))['status']);
+        $this->assertSame('skipped', app(OsmGroceryImporter::class)->import($file, $boundary)['status']);
         $point = DB::selectOne('SELECT ST_X(ST_PointOnSurface(geom)) lon,ST_Y(ST_PointOnSurface(geom)) lat FROM osm_grocery WHERE dataset_import_id=? ORDER BY source_id LIMIT 1', [$r['import_id']]);
         foreach ([200, 1000] as $radius) {
             $b = $this->analyze($point->lon, $point->lat, $radius);

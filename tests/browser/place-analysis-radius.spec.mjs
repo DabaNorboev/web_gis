@@ -148,6 +148,38 @@ test('rate limit after resizing explains the failure and only retries the new ca
     expect(calls.at(-1)).toMatchObject({ radius_m: 800, blocks: ['satellite'] })
 })
 
+test('a failed POI request after resizing does not block the new satellite circle or NDVI', async ({ page }) => {
+    let failed = false
+    const calls = []
+    await page.route('**/api/v1/satellite/**', route => route.fulfill({ contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') }))
+    await page.route('**/api/v1/place-analysis', route => {
+        const request = route.request().postDataJSON()
+        calls.push(request.blocks[0])
+        if (!failed && request.radius_m === 1000 && request.blocks[0] === 'poi') {
+            failed = true
+            return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE' } })
+        }
+        return route.fulfill({ json: responseFor(request, { poi: 'READY', air: 'READY', satellite: 'READY' }) })
+    })
+    await page.goto('/')
+    await choosePoint(page)
+    await enterRadius(page, 500, 1000, () => {})
+    const retry = card(page, 'poi').getByRole('button', { name: 'Повторить загрузку объектов' })
+    await expect(retry).toBeVisible()
+    await expect(page.locator('.pa-map-radius-label')).toHaveText('1000 м')
+    await vegetationTab(page).click()
+    await page.getByLabel('Дата снимка').selectOption('2024-05-07')
+    await page.getByRole('button', { name: 'NDVI', exact: true }).click()
+    await showSatelliteInLayers(page)
+    await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map').getLayoutProperty('pa-satellite-ndvi-raster', 'visibility'))).toBe('visible')
+    await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
+    const beforeRetry = calls.length
+    await retry.click()
+    await expect(status(page, 'poi')).toHaveText('Готово')
+    expect(calls.slice(beforeRetry)).toEqual(['poi'])
+})
+
 test('radius refreshes all blocks and clears the previous scene while the catalog loads', async ({ page }, testInfo) => {
     const calls = [], tileRequests = []
     let pendingRecalculation

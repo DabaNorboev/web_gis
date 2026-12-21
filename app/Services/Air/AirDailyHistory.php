@@ -4,14 +4,39 @@ namespace App\Services\Air;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Illuminate\Support\Facades\DB;
 use PDO;
 use PDOException;
+use Throwable;
 
 class AirDailyHistory
 {
     public const MINIMUM_HOURS = 18;
 
     public function read(string $version, string $station, string $source, string $endRaw, bool $hourly): ?array
+    {
+        if (! config('placelens.postgres_publications')) {
+            return $this->readLocal($version, $station, $source, $endRaw, $hourly);
+        }
+        try {
+            $body = DB::table('air_station_archives')->where(['version' => $version, 'station_id' => $station])
+                ->value($hourly ? 'series' : 'days');
+            if ($source !== AirProvider::SOURCE || ! is_string($body)) {
+                return null;
+            }
+            $data = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
+            if (! $hourly) {
+                return $data;
+            }
+            $end = (new DateTimeImmutable($endRaw, new DateTimeZone('UTC')))->setTime(0, 0);
+
+            return ['begin' => $end->modify('-30 days'), 'end' => $end, 'series' => $data];
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    public function readLocal(string $version, string $station, string $source, string $endRaw, bool $hourly): ?array
     {
         $path = config('air.root').'/hourly-history.sqlite3';
         if (! in_array('sqlite', PDO::getAvailableDrivers(), true) || is_link($path) || ! is_file($path) || ! is_readable($path)) {

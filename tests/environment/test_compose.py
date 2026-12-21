@@ -20,10 +20,11 @@ class ComposeConfigurationTest(unittest.TestCase):
         (self.root / '.env').write_text('DB_DATABASE=fixture\nDB_USERNAME=fixture\nDB_PASSWORD=fixture\n')
         self.env = {key: os.environ[key] for key in ('PATH', 'HOME') if key in os.environ}
 
-    def config(self, variables=None, compose_file='docker-compose.yml'):
+    def config(self, variables=None, compose_file='docker-compose.yml', overlay=None):
+        extra = ['-f', str(self.root / overlay)] if overlay else []
         return subprocess.run(['docker', 'compose', '--project-name', 'placelens-config-test',
                                '--project-directory', str(self.root), '-f', str(self.root / compose_file),
-                               'config', '--format', 'json'],
+                               *extra, 'config', '--format', 'json'],
                               env=self.env | (variables or {}), capture_output=True, text=True)
 
     def assert_no_host_path_creation(self, mount):
@@ -75,6 +76,32 @@ class ComposeConfigurationTest(unittest.TestCase):
         self.assertFalse((self.root / 'data').exists())
         self.assertEqual(config['services']['node']['environment']['FRONTEND_ASSETS_MODE'], 'dev')
         self.assertEqual(config['services']['nginx']['depends_on']['node']['condition'], 'service_healthy')
+
+    def test_local_publications_share_the_hourly_schedule_and_keep_code_read_only(self):
+        result = self.config(overlay='docker/compose.publications-local.yml')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)['services']
+        scheduler = services['air-scheduler']
+        self.assertEqual(scheduler['command'], ['php', 'artisan', 'schedule:work'])
+        self.assertEqual(scheduler['restart'], 'unless-stopped')
+        self.assertEqual(scheduler['depends_on']['db']['condition'], 'service_healthy')
+        mounts = {mount['target']: mount for mount in scheduler['volumes']}
+        root = '/var/www/html'
+        self.assertTrue(mounts[root]['read_only'])
+        for path in ('data/air', 'storage'):
+            mount = mounts[f'{root}/{path}']
+            self.assertEqual(mount['source'], str(self.root / path))
+            self.assertFalse(mount.get('read_only', False))
+        for service in (scheduler, services['php']):
+            env = service['environment']
+            self.assertEqual(env['PLACELENS_POSTGRES_PUBLICATIONS'], 'true')
+            self.assertEqual(env['AIR_SCHEDULE_ENABLED'], 'true')
+            self.assertEqual(env['AIR_SCHEDULE_CRON'], '20 * * * *')
+            self.assertEqual(env['AIR_WINDOW_TIMEZONE'], 'Asia/Krasnoyarsk')
+            self.assertEqual(env['AIR_WINDOW_HOURS'], '168')
+        ids = scheduler['environment']['AIR_STATION_IDS']
+        self.assertEqual(ids, services['php']['environment']['AIR_STATION_IDS'])
+        self.assertEqual(len(set(ids.split(','))), 16)
 
     def test_fpm_profile_is_explicit_and_preserves_startup_checks(self):
         for profile, expected in [(None, 'php-fpm'), ('parallel', 'php-fpm -y /var/www/html/docker/php/parallel.conf')]:

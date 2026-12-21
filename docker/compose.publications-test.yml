@@ -1,0 +1,53 @@
+# Standalone test project. Never merge with the local application's Compose file.
+name: placelens-publication-test
+services:
+    db:
+        image: postgis/postgis:16-3.4
+        environment:
+            POSTGRES_DB: web_gis_test
+            POSTGRES_USER: synthetic
+            POSTGRES_PASSWORD: synthetic
+        tmpfs:
+            - /var/lib/postgresql/data:size=512m
+        healthcheck:
+            test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "synthetic", "-d", "web_gis_test"]
+            interval: 2s
+            timeout: 3s
+            retries: 30
+    checks:
+        image: ${PUBLICATION_TEST_IMAGE:-placelens-publication-test-php}
+        build: ./php
+        depends_on:
+            db:
+                condition: service_healthy
+        read_only: true
+        tmpfs:
+            - /tmp:mode=1777,size=256m
+        environment:
+            APP_ENV: testing
+            APP_CONFIG_CACHE: /tmp/config.php
+            APP_PACKAGES_CACHE: /tmp/packages.php
+            APP_SERVICES_CACHE: /tmp/services.php
+            APP_KEY: 'base64:YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE='
+            LOG_CHANNEL: stderr
+            DB_HOST: db
+            DB_PORT: 5432
+            DB_DATABASE: web_gis_test
+            DB_USERNAME: synthetic
+            DB_PASSWORD: synthetic
+        volumes:
+            - ../app:/var/www/html/app:ro
+            - ../bootstrap:/var/www/html/bootstrap:ro
+            - ../composer.json:/var/www/html/composer.json:ro
+            - ../config:/var/www/html/config:ro
+            - ../database/migrations:/var/www/html/database/migrations:ro
+            - ../phpunit.postgis.xml:/var/www/html/phpunit.postgis.xml:ro
+            - ../resources/gis:/var/www/html/resources/gis:ro
+            - ../routes:/var/www/html/routes:ro
+            - ../scripts/air:/var/www/html/scripts/air:ro
+            - ../tests:/var/www/html/tests:ro
+            - ../vendor:/var/www/html/vendor:ro
+        command: ["php", "vendor/bin/phpunit", "--do-not-cache-result", "-c", "phpunit.postgis.xml", "tests/Integration/SourcePublicationTest.php"]
+networks:
+    default:
+        internal: true
