@@ -193,6 +193,7 @@ final class SatelliteCatalogReader
         $this->check(is_int($grid['width']) && is_int($grid['height']) && $index['grid'] === $grid && count($entries) === count($catalog['releases'])
             && count($entries) === count($index['releases']), 'Index mismatch');
         foreach ($catalog['releases'] as $release) {
+            $this->verifySceneMetadata($release);
             $entry = $entries[$release['date']] ?? null;
             $annotation = $annotations['releases'][$release['release_id']] ?? null;
             $this->check(($entry['manifest_sha256'] ?? null) === $release['manifest_sha256']
@@ -213,6 +214,30 @@ final class SatelliteCatalogReader
         }
 
         return $catalog;
+    }
+
+    private function verifySceneMetadata(array $release): void
+    {
+        [$year, $month, $day] = array_map('intval', explode('-', $release['date']));
+        $this->check(checkdate($month, $day, $year) && trim($release['release_id']) !== '', 'Invalid release date or ID');
+        $this->check(array_is_list($release['scenes']) && array_is_list($release['warnings'])
+            && array_is_list($release['limitations']), 'Invalid release lists');
+        foreach ($release['scenes'] as $scene) {
+            foreach (['scene_id', 'product_uri', 'tile', 'platform', 'baseline', 'datatake'] as $field) {
+                $this->check(is_string($scene[$field] ?? null) && trim($scene[$field]) !== '', 'Incomplete scene metadata');
+            }
+            foreach (['acquired_at_catalog', 'acquired_at_granule'] as $field) {
+                $this->check(preg_match('/^(\d{4})-(\d\d)-(\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/D',
+                    $scene[$field] ?? '', $parts) === 1 && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]), 'Invalid scene time');
+            }
+        }
+        foreach ($release['warnings'] as $warning) {
+            $this->check(preg_match('/^[A-Z][A-Z0-9_]+$/D', $warning['code'] ?? '') === 1
+                && is_string($warning['message'] ?? null) && trim($warning['message']) !== '', 'Invalid scene warning');
+        }
+        foreach ($release['limitations'] as $line) {
+            $this->check(is_string($line), 'Invalid scene limitation');
+        }
     }
 
     private function validateCatalog(string $raw): array

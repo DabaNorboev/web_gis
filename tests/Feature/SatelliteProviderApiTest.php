@@ -61,6 +61,89 @@ class SatelliteProviderApiTest extends TestCase
         });
     }
 
+    public function test_rejected_candidate_preserves_active_catalog_circle_and_tiles(): void
+    {
+        $date = '2024-05-07';
+        $candidate = $this->root.'/candidate';
+        $index = ['grid' => $this->catalog['grid'], 'releases' => []];
+        $annotations = [];
+        foreach ($this->catalog['releases'] as $release) {
+            $index['releases'][] = ['date' => $release['date'], 'manifest_sha256' => $release['manifest_sha256'],
+                'scene_ids' => array_column($release['scenes'], 'scene_id')];
+            $annotations['releases'][$release['release_id']] = ['manifest_sha256' => $release['manifest_sha256'], 'warnings' => $release['warnings']];
+            $file = $release['tiles']['0-0']['path'];
+            mkdir(dirname($candidate.'/'.$file), 0777, true);
+            copy($this->root.'/'.$file, $candidate.'/'.$file);
+        }
+        $catalog = $this->catalog;
+        foreach (['source-index' => $index, 'annotations' => $annotations] as $name => $data) {
+            $path = $candidate.'/'.$name.'.json';
+            file_put_contents($path, json_encode($data, JSON_THROW_ON_ERROR));
+            $catalog[str_replace('-', '_', $name)] = ['sha256' => hash_file('sha256', $path)];
+        }
+        file_put_contents($candidate.'/catalog.json', json_encode($catalog, JSON_THROW_ON_ERROR));
+        $hash = hash_file('sha256', $candidate.'/catalog.json');
+        $this->assertNotSame(config('satellite.sha256'), $hash);
+        $active = $this->root.'/active-images';
+        $activePin = $this->writeDelivery($active, config('satellite.sha256'));
+        config(['satellite.delivery' => $active, 'satellite.delivery_sha256' => $activePin]);
+        $before = $this->requestDate($date)->assertOk()->assertJsonPath('blocks.satellite.data.delivery_status', 'READY')
+            ->json('blocks.satellite.data.selected');
+        $key = $date.'/ndvi/13/6209/2550.png';
+        $url = '/api/v1/satellite/'.$activePin.'/'.$key;
+        $png = $this->get($url)->assertOk()->getContent();
+
+        $images = $candidate.'/images';
+        $pin = $this->writeDelivery($images, $hash);
+        $args = ['--runtime' => $candidate, '--sha256' => $hash, '--delivery' => $images, '--delivery-sha256' => $pin];
+        $this->artisan('satellite:verify', $args)->assertSuccessful();
+        $catalog['releases'][0]['scenes'][0]['acquired_at_catalog'] = '2024-02-31T12:00:00Z';
+        file_put_contents($candidate.'/catalog.json', json_encode($catalog, JSON_THROW_ON_ERROR));
+        $this->artisan('satellite:verify', ['--sha256' => hash_file('sha256', $candidate.'/catalog.json')] + $args)
+            ->expectsOutput('Invalid scene time')->assertFailed();
+        $catalog['releases'][0]['scenes'][0]['acquired_at_catalog'] = $date.'T00:00:00Z';
+        file_put_contents($candidate.'/catalog.json', json_encode($catalog, JSON_THROW_ON_ERROR));
+        file_put_contents($images.'/'.$key, str_repeat('X', strlen($png)));
+        $this->artisan('satellite:verify', $args)->expectsOutput('DELIVERY_UNTRUSTED')->assertFailed();
+
+        // A producer can also pin an already truncated PNG. Hash matching alone cannot detect that.
+        $delivery = json_decode(file_get_contents($images.'/catalog.json'), true, flags: JSON_THROW_ON_ERROR);
+        $truncated = substr($png, 0, -12);
+        file_put_contents($images.'/'.$key, $truncated);
+        $delivery['tiles'][substr($key, 0, -4)] = ['bytes' => strlen($truncated), 'sha256' => hash('sha256', $truncated)];
+        file_put_contents($images.'/catalog.json', json_encode($delivery, JSON_THROW_ON_ERROR));
+        $this->artisan('satellite:verify', ['--delivery-sha256' => hash_file('sha256', $images.'/catalog.json')] + $args)
+            ->expectsOutput('DELIVERY_PNG')->assertFailed();
+
+        $this->assertSame($before, $this->requestDate($date)->assertOk()->json('blocks.satellite.data.selected'));
+        $this->assertSame($png, $this->get($url)->assertOk()->getContent());
+        $this->get('/api/v1/satellite/'.$pin.'/'.$key)->assertNotFound();
+    }
+
+    private function writeDelivery(string $root, string $readerPin): string
+    {
+        $chunk = static fn (string $type, string $data) => pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
+        $png = "\x89PNG\r\n\x1a\n".$chunk('IHDR', pack('NNCCCCC', 256, 256, 8, 6, 0, 0, 0))
+            .$chunk('IDAT', gzcompress(str_repeat("\0", 256 * 1025))).$chunk('IEND', '');
+        $catalog = ['schema_version' => 1, 'reader_sha256' => $readerPin, 'legend_version' => 'ndvi-fixed-v2',
+            'legend' => config('satellite.legend'), 'bounds' => [92.89999, 55.99999, 92.90001, 56.00001]];
+        foreach ($this->catalog['releases'] as $release) {
+            $date = $release['date'];
+            $catalog['releases'][$date] = ['manifest_sha256' => $release['manifest_sha256']];
+            foreach (['true-color', 'ndvi'] as $layer) {
+                foreach (['10/776/318', '11/1552/637', '12/3104/1275', '13/6209/2550'] as $xyz) {
+                    $key = "$date/$layer/$xyz";
+                    mkdir(dirname($root.'/'.$key), 0777, true);
+                    file_put_contents($root.'/'.$key.'.png', $png);
+                    $catalog['tiles'][$key] = ['bytes' => strlen($png), 'sha256' => hash('sha256', $png)];
+                }
+            }
+        }
+        file_put_contents($root.'/catalog.json', json_encode($catalog, JSON_THROW_ON_ERROR));
+
+        return hash_file('sha256', $root.'/catalog.json');
+    }
+
     private function pin(): void
     {
         file_put_contents($this->root.'/catalog.json', json_encode($this->catalog));

@@ -58,7 +58,14 @@ class SatelliteCatalogReaderTest extends TestCase
     {
         $index = ['grid' => $this->catalog['grid'], 'releases' => []];
         $annotations = [];
-        foreach ($this->catalog['releases'] as $r) {
+        foreach ($this->catalog['releases'] as $i => $r) {
+            foreach ($r['scenes'] as $j => $scene) {
+                $this->catalog['releases'][$i]['scenes'][$j] += [
+                    'product_uri' => 'synthetic.SAFE', 'tile' => '46VDH', 'platform' => 'sentinel-2a',
+                    'baseline' => '05.10', 'datatake' => 'synthetic', 'acquired_at_catalog' => $r['date'].'T00:00:00Z',
+                    'acquired_at_granule' => $r['date'].'T00:00:00Z',
+                ];
+            }
             $index['releases'][] = ['date' => $r['date'], 'scene_ids' => ['left', 'right'], 'manifest_sha256' => $r['manifest_sha256']];
             $annotations['releases'][$r['release_id']] = ['warnings' => $r['warnings'], 'manifest_sha256' => $r['manifest_sha256']];
         }

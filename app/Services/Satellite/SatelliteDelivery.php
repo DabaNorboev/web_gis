@@ -67,6 +67,10 @@ final class SatelliteDelivery
                 throw new RuntimeException('DELIVERY_MANIFEST');
             }
         }
+        if (! is_array($c['bounds'] ?? null) || ! array_is_list($c['bounds']) || count($c['bounds']) !== 4
+            || count(array_filter($c['bounds'], static fn ($value) => is_int($value) || is_float($value) && is_finite($value))) !== 4) {
+            throw new RuntimeException('DELIVERY_BOUNDS');
+        }
         [$west, $south, $east, $north] = $c['bounds'];
         if (! ($west >= -180 && $east <= 180 && $west < $east && $south > -85.051129 && $north < 85.051129 && $south < $north)) {
             throw new RuntimeException('DELIVERY_BOUNDS');
@@ -78,7 +82,8 @@ final class SatelliteDelivery
                 throw new RuntimeException('DELIVERY_TILE_KEY');
             }
             $raw = $this->readTile($root, $c, $key);
-            if (substr($raw, 12, 14) !== 'IHDR'.pack('NNCC', 256, 256, 8, 6)) {
+            if (substr($raw, 12, 14) !== 'IHDR'.pack('NNCC', 256, 256, 8, 6)
+                || ! str_ends_with($raw, "\x00\x00\x00\x00IEND\xae\x42\x60\x82")) {
                 throw new RuntimeException('DELIVERY_PNG');
             }
             $coverage[$parts[1]][$parts[2]][$parts[3]][$parts[4].'-'.$parts[5]] = true;
