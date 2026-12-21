@@ -5,7 +5,6 @@ use App\Http\Controllers\Api\V1\AddressResolverController;
 use App\Http\Controllers\Api\V1\AddressSearchController;
 use App\Http\Controllers\Api\V1\AirSnapshotHourController;
 use App\Http\Controllers\Api\V1\AirStationHistoryController;
-use App\Http\Controllers\Api\V1\BuildingMapController;
 use App\Http\Controllers\Api\V1\CurrentWeatherController;
 use App\Http\Controllers\Api\V1\GeocodingController;
 use App\Http\Controllers\Api\V1\ImageryBasemapController;
@@ -27,12 +26,6 @@ Route::post('v1/place-analysis/selection', [PlaceAnalysisController::class, 'sel
 
 Route::post('v1/place-analysis/wind-station', WindStationController::class)
     ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,wind-station']);
-
-Route::post('v1/place-analysis/buildings', BuildingMapController::class)
-    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,building-map']);
-
-Route::post('v1/place-analysis/comparison', [PlaceAnalysisController::class, 'comparison'])
-    ->middleware([LimitPlaceAnalysisRequest::class, 'throttle:60,1,place-comparison']);
 
 Route::get('v1/air/snapshots/{snapshot}/hour', AirSnapshotHourController::class)
     ->where('snapshot', '[a-f0-9]{64}')

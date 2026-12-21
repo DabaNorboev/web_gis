@@ -40,17 +40,4 @@ class PlaceServiceArea
             throw new PlaceAreaException('OUTSIDE_SERVICE_AREA');
         }
     }
-
-    public function compare(array $a, array $b): array
-    {
-        $this->requireCovered(['lon' => $a['lon'], 'lat' => $a['lat']]);
-        $this->requireCovered(['lon' => $b['lon'], 'lat' => $b['lat']]);
-
-        try {
-            return $this->area->compare($a, $b);
-        } catch (Throwable $error) {
-            AnalysisFailure::record('COMPARISON_ZONES_UNAVAILABLE', $error);
-            throw new PlaceAreaException('COMPARISON_ZONES_UNAVAILABLE');
-        }
-    }
 }

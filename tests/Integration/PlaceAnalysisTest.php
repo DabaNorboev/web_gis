@@ -15,36 +15,6 @@ class PlaceAnalysisTest extends PostgisTestCase
 {
     protected const READ_ONLY = true;
 
-    public function test_comparison_returns_only_current_circle_intersection_and_geography_distance(): void
-    {
-        $a = ['lon' => 92.8523, 'lat' => 56.0095, 'radius_m' => 500];
-        $compare = fn (array $b) => $this->postJson('/api/v1/place-analysis/comparison', ['a' => $a, 'b' => $b]);
-
-        $same = $compare($a)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer')->json();
-        $this->assertEqualsWithDelta(1.0, $same['overlap_fraction'], 1e-8);
-        $this->assertEquals(0.0, $same['distance_m']);
-        $this->assertSame('Polygon', $same['intersection']['type']);
-
-        $nested = $compare(array_replace($a, ['radius_m' => 250]))->assertOk()->json();
-        $this->assertEqualsWithDelta(0.25, $nested['overlap_fraction'], 1e-4);
-        $partial = $compare(array_replace($a, ['lon' => 92.8563]))->assertOk()->json();
-        $this->assertEqualsWithDelta(250, $partial['distance_m'], 3);
-        $this->assertGreaterThan(.5, $partial['overlap_fraction']);
-        $this->assertLessThan(.6, $partial['overlap_fraction']);
-        $this->assertSame('Polygon', $partial['intersection']['type']);
-
-        $disjoint = $compare(array_replace($a, ['lon' => 92.90]))->assertOk()->json();
-        $this->assertEquals(0.0, $disjoint['overlap_fraction']);
-        $this->assertNull($disjoint['intersection']);
-        $rules = (new \App\Http\Requests\PlaceComparisonRequest)->rules();
-        foreach (['b.radius_m' => array_replace($a, ['radius_m' => 199]), 'b.lon' => array_diff_key($a, ['lon' => true])] as $field => $invalid) {
-            $this->assertTrue(validator(['a' => $a, 'b' => $invalid], $rules)->errors()->has($field));
-            $compare($invalid)->assertUnprocessable()->assertJsonPath('code', 'INVALID_REQUEST')
-                ->assertJsonMissingPath('errors')->assertHeader('Cache-Control', 'no-store, private');
-        }
-        $compare(array_replace($a, ['lon' => 0, 'lat' => 0]))->assertUnprocessable()->assertJsonPath('code', 'OUTSIDE_SERVICE_AREA');
-    }
-
     public function test_air_stations_are_ordered_by_geography_distance_from_the_analysis_point(): void
     {
         $stations = [
