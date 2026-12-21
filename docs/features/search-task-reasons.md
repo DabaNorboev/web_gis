@@ -6,11 +6,11 @@ verified: code
 
 # Реестр причин для задачи поиска
 
-Реестр машинных причин и представлений в [search/reasons.ts](../../resources/js/search/reasons.ts). Он ещё не подключён к публичному UI. Этот документ задаёт точные объяснения и действия; [diagnostics](local-routing-diagnostics-contract.md) — формат и локализацию issues.
+Реестр машинных причин и представлений в [search/reasons.ts](https://github.com/DabaNorboev/web_gis/blob/b9c35d038f8503392309cede437cde2b49d7444a/resources/js/search/reasons.ts). Ссылка ведёт на прежнюю версию. Реестр не использовался в публичном интерфейсе и удалён из учебной ветки. Этот документ задаёт точные объяснения и действия; [diagnostics](local-routing-diagnostics-contract.md) — формат и локализацию issues.
 
 ## Источники и правила
 
-Авторитетный набор — [reason-codes.json](../../resources/contracts/reason-codes.json), version 1. Независимое представление — [search/reasons.ts](../../resources/js/search/reasons.ts). Таблицы ниже перечисляют точные коды, группируя одинаковые объяснения; wildcard не засчитывается как запись. Изменять набор нужно вместе с backend-производителями, UI-реестром и тестом покрытия, без разбора текста reason/message. Версия/пространство кода, режимы и допустимые статусы определяются соответствующим API и diagnostic issue, а не близостью координат.
+Авторитетный набор — [reason-codes.json](../../resources/contracts/reason-codes.json), version 1. Независимое представление — [search/reasons.ts](https://github.com/DabaNorboev/web_gis/blob/b9c35d038f8503392309cede437cde2b49d7444a/resources/js/search/reasons.ts). Таблицы ниже перечисляют точные коды, группируя одинаковые объяснения; wildcard не засчитывается как запись. Изменять набор нужно вместе с backend-производителями, UI-реестром и тестом покрытия, без разбора текста reason/message. Версия/пространство кода, режимы и допустимые статусы определяются соответствующим API и diagnostic issue, а не близостью координат.
 
 | Действие | Смысл и доступность |
 |---|---|

@@ -1,10 +1,12 @@
 ---
-status: current
-updated: 2026-12-18
-verified: code
+status: superseded
+updated: 2026-12-20
+verified: not verified
 ---
 
 # Сравнение двух адресов
+
+В учебной ветке сравнение и его API удалены. Ниже приведено описание прежнего варианта. Актуальный сценарий — [анализ одного места](place-analysis.md).
 
 ## Сравнение двух анализов
 
