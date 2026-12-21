@@ -179,7 +179,10 @@ function staticFiles(manifest, entry) {
 
 export function initialBytes(manifest, read) {
     const page = staticFiles(manifest, 'resources/js/app.js')
-    const worker = staticFiles(manifest, 'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs')
+    const worker = staticFiles(manifest, 'node_modules/maplibre-gl/src/source/worker.ts')
+    if (Object.values(manifest).some(chunk => ['maplibre', 'maplibre-shaders'].includes(chunk.name) && worker.has(chunk.file))) {
+        throw new Error('MapLibre worker must not import the page renderer')
+    }
     const shared = Object.values(manifest).some(chunk =>
         chunk.name === 'maplibre-shared' && page.has(chunk.file) && worker.has(chunk.file))
     if (!shared) throw new Error('Page and worker must share the same MapLibre chunk')

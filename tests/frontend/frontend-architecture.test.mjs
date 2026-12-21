@@ -30,7 +30,7 @@ test('initial JS counts shared chunks once and omits dynamic imports', () => {
     const manifest = {
         'resources/js/app.js': { file: 'app.js', imports: ['shared', 'view'], dynamicImports: ['lazy'] },
         shared: { file: 'shared.js', name: 'maplibre-shared' },
-        'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs': {
+        'node_modules/maplibre-gl/src/source/worker.ts': {
             file: 'worker.js', imports: ['shared'], dynamicImports: ['lazy-worker'],
         },
         view: { file: 'view.js', imports: ['shared'] },
@@ -42,7 +42,11 @@ test('initial JS counts shared chunks once and omits dynamic imports', () => {
     })
     manifest.shared.name = 'preload-helper'
     assert.throws(() => initialBytes(manifest, name => name), /same MapLibre chunk/)
-    delete manifest['node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs']
+    manifest.shared.name = 'maplibre-shared'
+    manifest.view.name = 'maplibre'
+    manifest['node_modules/maplibre-gl/src/source/worker.ts'].imports.push('view')
+    assert.throws(() => initialBytes(manifest, name => name), /page renderer/)
+    delete manifest['node_modules/maplibre-gl/src/source/worker.ts']
     assert.throws(() => initialBytes(manifest, name => name), /Missing build manifest entry/)
 })
 

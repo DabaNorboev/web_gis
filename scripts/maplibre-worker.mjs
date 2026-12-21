@@ -1,5 +1,10 @@
-// Build the module worker in the same graph as the page so both import
-// one hashed copy of MapLibre shared code. Keep Vite's native worker URL in dev.
+import { fileURLToPath } from 'node:url'
+import { transformWithOxc } from 'vite'
+
+// The published dist files are already bundled. Use the package's TypeScript
+// entries for production so Rolldown can share code at module boundaries.
+const source = new URL('./src/', import.meta.resolve('maplibre-gl/package.json'))
+
 export function mapLibreWorker() {
     const worker = 'maplibre-gl/dist/maplibre-gl-worker.mjs'
     const id = '\0placelens:map-worker-url'
@@ -9,19 +14,30 @@ export function mapLibreWorker() {
         enforce: 'pre',
         config() {
             const groups = [
-                { name: 'maplibre-shared', test: /\/maplibre-gl\/dist\/maplibre-gl-shared\.mjs$/, includeDependenciesRecursively: false },
-                { name: 'maplibre', test: /\/maplibre-gl\/dist\/maplibre-gl\.mjs$/, includeDependenciesRecursively: false },
+                { name: 'maplibre-style', test: /\/@maplibre\/maplibre-gl-style-spec\//, priority: 4, includeDependenciesRecursively: false },
+                { name: 'maplibre-shared', test: /\/maplibre-gl\/src\//, minShareCount: 2, priority: 3, includeDependenciesRecursively: true },
+                { name: 'maplibre-shaders', test: /\/maplibre-gl\/src\/shaders\//, priority: 2, includeDependenciesRecursively: false },
+                { name: 'maplibre', test: /\/maplibre-gl\/src\/index\.ts$/, includeDependenciesRecursively: true },
             ]
             return { build: { rolldownOptions: { output: { codeSplitting: { groups } } } } }
         },
-        resolveId(source) {
-            if (source === worker + '?worker&url') return id
+        resolveId(request) {
+            if (request === 'maplibre-gl') return fileURLToPath(new URL('index.ts', source))
+            if (request === worker + '?worker&url') return id
         },
-        async load(source) {
-            if (source !== id) return
-            const entry = await this.resolve(worker)
-            if (!entry) this.error('MapLibre worker entry not found')
-            const ref = this.emitFile({ type: 'chunk', id: entry.id, name: 'maplibre-gl-worker' })
+        transform(code, file) {
+            if (!file.includes('/maplibre-gl/src/') || !file.endsWith('.ts')) return
+            // StructArray initializes typed views in its base constructor.
+            // Emitting empty subclass fields would overwrite them with undefined.
+            return transformWithOxc(code, file, {
+                typescript: { removeClassFieldsWithoutInitializer: true },
+                assumptions: { setPublicClassFields: true },
+            })
+        },
+        load(request) {
+            if (request !== id) return
+            const entry = fileURLToPath(new URL('source/worker.ts', source))
+            const ref = this.emitFile({ type: 'chunk', id: entry, name: 'maplibre-gl-worker' })
             return 'export default import.meta.ROLLUP_FILE_URL_' + ref
         },
     }
