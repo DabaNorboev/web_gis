@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-20
+updated: 2026-12-21
 verified: not verified
 ---
 
@@ -13,7 +13,8 @@ PlaceLens — веб-ГИС для анализа одного места в К�
 ## Вход для владельца проекта
 
 - [Продукт](docs/product.md): цель, работающие возможности и ограничения.
-- [План](docs/plans/roadmap.md): следующий шаг и зависимости.
+- [Защита проекта](docs/plans/PlaceLens-defense.html) и [действия оператора](docs/plans/PlaceLens-operator.html). Откройте скачанные HTML-файлы в браузере.
+- [Итоги проверки на localhost](docs/mispisit/README.md#итоговая-сверка-пр1пр8) и [ограничения выпуска](docs/plans/mispisit.md#состояние-приёмки).
 - [Документация](docs/README.md): контракты, устройство и проверки.
 
 ## Как запустить
