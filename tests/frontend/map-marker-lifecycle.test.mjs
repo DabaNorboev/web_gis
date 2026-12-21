@@ -49,7 +49,7 @@ test('each map layer owns its visible IDs, keyboard order and marker cleanup', (
     assert.deepEqual(unmounted, removed)
 })
 
-test('camera fits an explicit station, ignores layer refresh and respects draft and comparison modes', async () => {
+test('camera fits an explicit station, ignores layer refresh and respects draft mode', async () => {
     class Bounds {
         points = []
         extend(point) { this.points.push(point) }
@@ -66,7 +66,7 @@ test('camera fits an explicit station, ignores layer refresh and respects draft 
         draft: { draftMode: false }, bottomInset: () => 200, air: { stations: [], stationContext: null } })
     const scope = vue.effectScope()
     const camera = scope.run(() => useMapCamera(() => map, () => map, container, props,
-        { poiPosition: id => id === 'gone' ? undefined : { center: [1, 2], zoomDelta: id === 'dense' ? 3 : 0 } }))
+        { selectedStationElement: () => undefined, poiPosition: id => id === 'gone' ? undefined : { center: [1, 2], zoomDelta: id === 'dense' ? 3 : 0 } }))
     try {
         props.air.stations = [{ id: 's', lon: 3, lat: 4 }, { id: 'other', lon: 8, lat: 9 }]
         props.air.showStations = true
@@ -82,14 +82,6 @@ test('camera fits an explicit station, ignores layer refresh and respects draft 
         await vue.nextTick()
         assert.equal(fits.length, 2)
         props.draft.draftMode = false
-        props.comparison = { points: [{ lon: 1, lat: 1, letter: 'А' }, { lon: 2, lat: 2, letter: 'Б' }], zones: null }
-        props.air.comparisonStationIds = ['s']
-        await vue.nextTick()
-        assert.deepEqual(fits[2], [[1, 1], [2, 2], [3, 4]])
-        props.comparison = { ...props.comparison, zones: { distance_m: 42 } }
-        await vue.nextTick()
-        assert.equal(fits.length, 3, 'late zone data must not move the camera')
-        props.comparison = null
         await vue.nextTick()
         camera.centerPoi('gone')
         camera.centerPoi('p')
@@ -104,7 +96,7 @@ test('camera fits an explicit station, ignores layer refresh and respects draft 
     } finally { scope.stop() }
     props.radius = 900
     await vue.nextTick()
-    assert.equal(fits.length, 3)
+    assert.equal(fits.length, 2)
 })
 
 test('vector basemap batches transient retries, ignores missing tiles and stops timers on unmount', () => {

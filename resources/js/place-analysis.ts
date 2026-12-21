@@ -104,5 +104,5 @@ export function formatPoiDistance(metres: number): string {
 }
 
 export function normalizeAnalysisRadius(value: number): number | null {
-    return Number.isFinite(value) ? Math.min(1000, Math.max(200, Math.round(value))) : null
+    return Number.isInteger(value) && value >= 200 && value <= 1000 ? value : null
 }

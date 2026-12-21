@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, reactive, readonly, shallowRef } from 'vue'
+import { onBeforeUnmount, reactive, readonly, shallowRef } from 'vue'
 import { analysisBlockKeys, fetchPlaceAnalysis, normalizeAnalysisInput } from '@/api/placeAnalysis'
 import { ApiRequestError, requestWithinBudget } from '@/api/errors'
 import type { AnalysisBlockKey, AnalysisRequest, PlaceAnalysisInput, PlaceAnalysisResponse } from '@/types/placeAnalysis'
@@ -33,15 +33,10 @@ function dependencies(input: AnalysisRequest, key: AnalysisBlockKey): string {
     return JSON.stringify([placeIdentity(input), key === 'air' ? null : input.radius_m, key === 'satellite' ? input.date : null,
         key === 'air' ? [input.stations.radius_m, [...input.stations.selected_ids].sort()] : null])
 }
-export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled?: boolean; comparison?: boolean } = {}) {
+export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled?: boolean } = {}) {
     const input = shallowRef<AnalysisRequest | null>(null)
     const blocks = reactive<Record<AnalysisBlockKey, AnalysisBlockState>>({ poi: empty(), satellite: empty(), air: empty() })
     const map = shallowRef<PlaceAnalysisResponse | null>(null)
-    // Comparison can use a current satellite contour while the single-place map waits for POI.
-    const comparisonMap = computed(() => {
-        const satellite = blocks.satellite.response
-        return map.value ?? (satellite?.radius_m === input.value?.radius_m ? satellite : null)
-    })
     const cancelledBlocks = shallowRef<readonly AnalysisBlockKey[]>([])
     const revision = shallowRef(0)
     let attempt = 0
@@ -86,14 +81,11 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         const tokenChanged = previous?.analysis_version === 2 && next?.analysis_version === 2
             && JSON.stringify(previous.place) !== JSON.stringify(next.place)
         for (const key of analysisBlockKeys) {
-            if (!previous || !next || (radiusChanged && !options.comparison)
+            if (!previous || !next || radiusChanged
                 || dependencies(previous, key) !== dependencies(next, key) || tokenChanged && (controllers[key] || blocks[key].error?.code === 'SELECTION_EXPIRED')) {
-                const stale = previous && next && contextChanged && !options.comparison && blocks[key].phase !== 'idle'
-                const keepSatellite = options.comparison && key === 'satellite' && !placeChanged && radiusChanged && previous?.date === next?.date
-                    && blocks.satellite.response?.blocks.satellite?.status === 'READY'
-                invalidate(key, keepSatellite)
+                const stale = previous && next && contextChanged && blocks[key].phase !== 'idle'
+                invalidate(key)
                 if (stale) blocks[key].phase = 'stale'
-                if (keepSatellite) blocks.satellite.phase = 'ready'
             }
         }
         if (placeChanged || radiusChanged) {
@@ -118,7 +110,7 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         blocks[key].request = request
         const expected = dependencies(snapshot, key)
         const current = () => !disposed && blocks[key].request?.id === request.id
-            && (revision.value === request.revision || options.comparison && key === 'air')
+            && revision.value === request.revision
             && input.value !== null && dependencies(input.value, key) === expected
         const controller = new AbortController()
         controllers[key] = controller
@@ -174,9 +166,6 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         if (blocks[key].retryable === false && !needsRecovery) return Promise.resolve()
         return needsRecovery ? loadAll() : loadOne(key, options)
     }
-    function loadRadiusBlocks() {
-        return needsRecovery ? loadAll() : Promise.all([loadOne('poi'), loadOne('satellite')])
-    }
     function setSatelliteEnabled(enabled: boolean) {
         if (satelliteEnabled === enabled) return
         satelliteEnabled = enabled
@@ -212,6 +201,6 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         map.value = null
     }
     onBeforeUnmount(dispose)
-    return { input, revision: readonly(revision), blocks, map, comparisonMap, cancelledBlocks: readonly(cancelledBlocks), setInput, load, loadAll, loadRadiusBlocks,
+    return { input, revision: readonly(revision), blocks, map, cancelledBlocks: readonly(cancelledBlocks), setInput, load, loadAll,
         setSatelliteEnabled, cancelLoading, dispose, retireSelection }
 }

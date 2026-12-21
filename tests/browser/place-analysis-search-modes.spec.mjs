@@ -102,6 +102,33 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     await switchAddressMode(page); await expect(input(page)).toHaveValue('Тестовая улица, 1')
     await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0); expect(f.requests).toHaveLength(3)
 })
+test('a vanished address requires another explicit choice and never falls back to coordinates', async ({ page }) => {
+    const f = await local(page)
+    const missing = []
+    await page.route('**/api/v1/place-analysis', route => {
+        const { place } = route.request().postDataJSON()
+        if (place.address_id !== places.a.id) return route.fallback()
+        missing.push(place)
+        return route.fulfill({ status: 404, json: { code: 'ADDRESS_NOT_FOUND', message: 'Объект отсутствует' } })
+    })
+    await page.goto('/')
+    const select = async label => {
+        await input(page).fill(label)
+        await page.getByRole('button', { name: label, exact: true }).click()
+    }
+    await select(places.a.label)
+    await expect(ready(page)).toHaveText('Адрес не найден в активном наборе')
+    await expect.poll(() => missing.length).toBe(3)
+    await expect(page.locator('[data-analysis-block="poi"]').getByRole('button', { name: /Повторить/ })).toHaveCount(0)
+    expect(f.requests).toHaveLength(0)
+    expect(f.resolutions).toEqual([places.a.id])
+    await select(places.b.label)
+    await expect(ready(page)).toHaveText('Готово')
+    await expect.poll(() => f.requests.length).toBe(3)
+    expect(f.requests.every(r => r.place.kind === 'address' && r.place.address_id === places.b.id)).toBe(true)
+    expect(f.resolutions).toEqual([places.a.id, places.b.id])
+})
+
 test('local place stays in private POST bodies and is not restored after reload', async ({ page }) => {
     const f = await local(page)
     const requests = []

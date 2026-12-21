@@ -183,6 +183,8 @@ test('malformed satellite descriptors, legend, selected release and coverage fra
         r => r.blocks.satellite.data.selected.layers.ndvi.tileSize = 512,
         r => r.blocks.satellite.data.selected.layers.ndvi.tiles[0] = '/api/v1/satellite/short/2024-05-07/ndvi/{z}/{x}/{y}.png',
         r => r.blocks.satellite.data.selected.coverage.usable_fraction = 1.2,
+        r => r.blocks.satellite.data.selected.coverage.usable_fraction = 0.123,
+        r => Object.assign(r.blocks.satellite.data.selected.coverage, { geographic_pixels: 0, geographic_fraction: 0 }),
         r => r.blocks.satellite.data.selected.coverage.prepared_pixels = 99999,
         r => r.blocks.satellite.data.selected.mean_ndvi = 2,
         r => r.blocks.satellite.data.selected.date = '2024-08-15',

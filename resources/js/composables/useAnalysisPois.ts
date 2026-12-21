@@ -10,7 +10,7 @@ export function mapPoiItem(poi: AnalysisPoi) {
     }
 }
 
-export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['poi']>, activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>, showObjects: Ref<boolean>) {
+export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['poi']>, activeTab: Ref<AnalysisTab>, showObjects: Ref<boolean>) {
     const activeCategory = ref<PoiCategory | 'all'>('all')
     const shownPoiCategories = defaultPoiCategories
     const failedPoiCategories = computed(() => realPoi.value?.status === 'READY'
@@ -27,9 +27,9 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
 
     const hiddenCategories = ref<PoiCategory[]>([])
     const hiddenMapCategories = computed({
-        get: () => comparing.value || showObjects.value ? hiddenCategories.value : [...shownPoiCategories],
+        get: () => showObjects.value ? hiddenCategories.value : [...shownPoiCategories],
         set: (hidden: PoiCategory[]) => {
-            if (!comparing.value) showObjects.value = shownPoiCategories.some(key => !hidden.includes(key))
+            showObjects.value = shownPoiCategories.some(key => !hidden.includes(key))
             hiddenCategories.value = hidden
         },
     })
@@ -37,7 +37,6 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
         ? realPoi.value.data.items.filter(poi => shownPoiCategories.includes(poi.category)).map(mapPoiItem) : [])
     const mapPois = computed(() => {
         const visible = eligibleMapPois.value.filter(poi => !hiddenMapCategories.value.includes(poi.category))
-        if (comparing.value) return visible
         return uniquePois(activeTab.value === 'objects' && activeCategory.value !== 'all'
             ? visible.filter(poi => poi.category === activeCategory.value) : visible)
     })

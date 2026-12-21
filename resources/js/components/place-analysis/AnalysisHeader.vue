@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { normalizeAnalysisRadius } from '@/place-analysis'
 import { ChevronDown, MapPin, Move } from '@lucide/vue'
 import type { AnalysisAddress, AnalysisPoint } from '@/types/placeAnalysis'
 import type { GeocodingSelection } from '@/types/geocoding'
@@ -11,7 +13,6 @@ import AddressSearchMode from './AddressSearchMode.vue'
 const props = defineProps<{
     header: ReturnType<typeof useAnalysisHeader>
     search: ReturnType<typeof useAnalysisSearch>
-    comparing: boolean
     searchInPanel: boolean
     referencePoint: AnalysisPoint | null
     selectionError: string | null
@@ -20,6 +21,7 @@ const props = defineProps<{
     nextRadius: number
 }>()
 const radius = defineModel<number | string>('radius', { required: true })
+const invalidRadius = computed(() => normalizeAnalysisRadius(Number(radius.value)) === null)
 const emit = defineEmits<{
     local: [AnalysisAddress]
     geocoded: [GeocodingSelection]
@@ -44,7 +46,7 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
             <span>Place<span>Lens</span></span>
         </a>
         <Teleport defer to="#pa-panel-search" :disabled="!searchInPanel">
-            <div class="pa-search-fields" :inert="comparing">
+            <div class="pa-search-fields">
                 <LocalAddressSearch :ref="search.localSearchRef" v-model:query="searchQuery" :enabled="searchMode === 'local'" @selected="emit('local', $event)"
                     @external-search="setSearchMode('geoapify', true)" />
                 <GeocodingSearch :ref="search.geocodingRef" v-model:query="searchQuery" :enabled="searchMode === 'geoapify'" :point="referencePoint" :selection-error="selectionError"
@@ -52,7 +54,7 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
                 <AddressSearchMode :ref="search.modeMenu" :search-mode="searchMode" @select="setSearchMode" />
             </div>
         </Teleport>
-        <div class="pa-place-controls" :inert="comparing">
+        <div class="pa-place-controls">
             <div class="pa-place-menu-anchor">
                 <button :ref="header.placeButton" class="pa-search-point pa-header-action" type="button"
                     :aria-pressed="!selection.selected || draft.pickMode || draft.moveMode ? draft.pickMode || draft.moveMode : undefined"
@@ -79,14 +81,17 @@ const { placeMenuOpen, leavePlaceMenu, closePlaceMenu, closeRadius, radiusOpen }
             <div v-if="selection.selected" class="pa-radius" @keydown.esc.stop="closeRadius">
                 <button :ref="header.radiusToggle" class="pa-outline pa-radius__toggle pa-header-action" type="button" :aria-expanded="radiusOpen"
                     :disabled="draft.pickMode || draft.moveMode" aria-controls="pa-radius-options" @click="radiusOpen = !radiusOpen">
-                    Радиус{{ comparing ? ' А' : '' }} {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
+                    Радиус {{ nextRadius }} м <ChevronDown :size="14" aria-hidden="true" />
                 </button>
                 <div v-show="radiusOpen" id="pa-radius-options" class="pa-radius__options">
-                    <label for="pa-radius-number">{{ comparing ? 'Радиус места А:' : 'Радиус анализа:' }}</label>
-                    <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="1" @change="emit('commit')" @keydown.enter.prevent="emit('commit')">
+                    <label for="pa-radius-number">Радиус анализа:</label>
+                    <input id="pa-radius-number" v-model.number="radius" class="pa-radius__number" type="number" min="200" max="1000" step="1"
+                        :aria-invalid="invalidRadius" :aria-describedby="invalidRadius ? 'pa-radius-error' : undefined"
+                        @change="!invalidRadius && emit('commit')" @keydown.enter.prevent="!invalidRadius && emit('commit')">
                     <span class="pa-radius__unit">м</span>
+                    <span v-if="invalidRadius" id="pa-radius-error" role="alert">Введите целое число от 200 до 1000 м.</span>
                     <input v-model.number="radius" class="pa-radius__range" type="range" min="200" max="1000" step="50"
-                        :aria-label="comparing ? 'Радиус места А' : 'Радиус анализа'" @change="emit('commit')">
+                        aria-label="Радиус анализа" @change="emit('commit')">
                 </div>
             </div>
 

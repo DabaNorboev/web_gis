@@ -1,14 +1,11 @@
-import type { ComparisonOverlay } from './useMapComparison'
 import type { MapDraft } from '@/place-analysis'
 import { onBeforeUnmount, watch } from 'vue'
 import { Marker, type Map as MapLibreMap } from 'maplibre-gl'
 import type { AnalysisPoint } from '@/place-analysis'
-import { markerElement } from './useMapComparison'
 
 type PlaceMarkers = {
     center: AnalysisPoint
     showPlacePin: boolean
-    comparison: ComparisonOverlay | null
     draft: Pick<MapDraft, 'pendingPoint' | 'pendingDraggable' | 'moveMode'>
     showRadius: boolean
     analysisArea: unknown
@@ -32,11 +29,10 @@ export function useMapPlaceMarkers(readyMap: () => MapLibreMap | null, props: Pl
     let pending: Marker | null = null
     const longitude = () => props.center.lon
     const latitude = () => props.center.lat
-    const single = () => !props.comparison?.points.length
 
-    const stopPin = watch([readyMap, longitude, latitude, single, () => props.showPlacePin],
-        ([map, lon, lat, alone, visible], _, cleanup) => {
-            if (!map || !alone || !visible) return
+    const stopPin = watch([readyMap, longitude, latitude, () => props.showPlacePin],
+        ([map, lon, lat, visible], _, cleanup) => {
+            if (!map || !visible) return
             const element = document.createElement('div')
             element.className = 'pa-map-pin'
             element.innerHTML = '<span class="pa-map-pin__pulse"></span><span class="pa-map-pin__dot"></span>'
@@ -66,11 +62,14 @@ export function useMapPlaceMarkers(readyMap: () => MapLibreMap | null, props: Pl
             })
         })
 
-    const stopLabel = watch([readyMap, longitude, latitude, single, () => props.showRadius && !!props.analysisArea,
-        () => props.radius, () => props.geometryStale], ([map, lon, lat, alone, visible, radius, stale], _, cleanup) => {
-        if (!map || !alone || !visible) return
+    const stopLabel = watch([readyMap, longitude, latitude, () => props.showRadius && !!props.analysisArea,
+        () => props.radius, () => props.geometryStale], ([map, lon, lat, visible, radius, stale], _, cleanup) => {
+        if (!map || !visible) return
         const anchor = circlePoint({ lon, lat }, radius, 42)
-        const element = markerElement('pa-map-radius-label', `Радиус анализа ${radius} метров`)
+        const element = document.createElement('div')
+        element.className = 'pa-map-radius-label'
+        element.title = `Радиус анализа ${radius} метров`
+        element.setAttribute('aria-label', element.title)
         element.textContent = `${radius} м${stale ? ' · предыдущий' : ''}`
         const marker = new Marker({ element }).setLngLat([anchor.lon, anchor.lat]).addTo(map)
         cleanup(() => marker.remove())

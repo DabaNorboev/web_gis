@@ -162,9 +162,10 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         if (analysis.input.value) void analysis.load('satellite')
     }
 
-    watch(() => analysis.blocks.satellite.response, response => {
-        if (response?.radius_m !== appliedRadius.value) return
-        satelliteNeedsRadius.value = false
+    watch(() => analysis.blocks.satellite.phase, phase => {
+        if (phase === 'ready' || phase === 'error' || phase === 'unavailable') {
+            satelliteNeedsRadius.value = false
+        }
     })
 
     return {

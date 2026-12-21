@@ -1,4 +1,3 @@
-import type { ComparisonOverlay } from './useMapComparison'
 import { watch } from 'vue'
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import type { Feature, FeatureCollection, Polygon } from 'geojson'
@@ -8,7 +7,6 @@ import { layerFillGroups, serviceBoundaryLayers, setVisibility } from '@/utils/a
 interface MapAreas {
     analysisArea: Polygon | null
     draft: Pick<MapDraft, 'draftArea'>
-    comparison: ComparisonOverlay | null
     geometryStale: boolean
     showRadius: boolean
     showServiceBoundary: boolean
@@ -67,7 +65,7 @@ export function useMapAreas(readyMap: () => MapLibreMap | null, props: MapAreas)
     function syncVisibility() {
         const map = readyMap()
         if (!map) return
-        const visible = !props.comparison?.points.length && props.showRadius && !!props.analysisArea
+        const visible = props.showRadius && !!props.analysisArea
         for (const id of layerFillGroups.radius) setVisibility(map, id, visible)
     }
 
@@ -85,7 +83,7 @@ export function useMapAreas(readyMap: () => MapLibreMap | null, props: MapAreas)
 
     watch(() => props.draft.draftArea, area => updateArea('pa-draft-radius', area))
     watch(() => props.analysisArea, area => updateArea('pa-radius', area))
-    watch([() => !!props.analysisArea, () => props.showRadius, () => !!props.comparison?.points.length], syncVisibility)
+    watch([() => !!props.analysisArea, () => props.showRadius], syncVisibility)
     watch(() => props.geometryStale, syncOpacity)
     watch(() => props.showServiceBoundary, visible => {
         const map = readyMap()

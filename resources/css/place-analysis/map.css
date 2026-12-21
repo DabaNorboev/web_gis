@@ -368,6 +368,5 @@
 .pa-point-card p { margin: 5px 0; color: var(--pa-muted); font-size: 12px; }
 .pa-point-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
 .pa-point-actions > button { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 44px; margin: 0; padding: 7px 10px; font-size: 12px; }
-.pa-point-compare.pa-outline { min-height: 44px; margin-top: 8px; }
 .pa-icon-button { display: grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: light-dark(#f1f4ef, #24352b); color: var(--pa-muted); line-height: 0; }
 .pa-icon-button svg { width: 15px; height: 15px; }

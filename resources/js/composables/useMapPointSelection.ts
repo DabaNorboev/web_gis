@@ -2,7 +2,6 @@ import { computed, nextTick, useTemplateRef, type Ref } from 'vue'
 import type { AnalysisPoint, MapDraft } from '@/place-analysis'
 import { cityCenter, type usePrimarySelection } from './usePrimarySelection'
 import type { useAnalysisSearch } from './useAnalysisSearch'
-import type { useComparisonSession } from './useComparisonSession'
 import type { useAnalysisSheet } from './useAnalysisSheet'
 
 interface PointMap {
@@ -16,15 +15,13 @@ export function useMapPointSelection(
     options: {
         mapRef: Readonly<Ref<PointMap | null>>
         sheet: Pick<ReturnType<typeof useAnalysisSheet>, 'beginPicking' | 'endPicking'>
-        session: Pick<ReturnType<typeof useComparisonSession>, 'confirmPending' | 'cancelSecondSelection'>
         search: Pick<ReturnType<typeof useAnalysisSearch>, 'geocodingPreview' | 'geocodingStreetPreview' | 'clearSearchDraft' | 'previewGeocoding'>
-        pickingSecond: Ref<boolean>
         draftAnalysisRadius: Ref<number>
         closeMenus: (entering: boolean) => void
         focusPlaceControl: () => void
     },
 ) {
-    const { mapRef, sheet, session, search, pickingSecond, draftAnalysisRadius, closeMenus, focusPlaceControl } = options
+    const { mapRef, sheet, search, draftAnalysisRadius, closeMenus, focusPlaceControl } = options
     const { pointReference, commitPoint, hasSelection } = primary
     const { radius, appliedRadius } = primary.requests
     const { checkingSelection, pickMode, moveMode, movingPoint, pendingPoint, draftPreview,
@@ -80,12 +77,15 @@ export function useMapPointSelection(
         mapRef.value?.showCity(cityCenter)
     }
 
-    function confirmPoint(action: 'analyze' | 'compare' = 'analyze') {
-        if (session.confirmPending(action) === 'focus-place') void nextTick(focusPlaceControl)
+    function confirmPoint() {
+        const point = pendingPoint.value
+        if (!point || checkingSelection.value) return
+        cancelSelectionCheck()
+        commitPoint(point)
+        void nextTick(focusPlaceControl)
     }
 
     function cancelPoint() {
-        if (pickingSecond.value) { session.cancelSecondSelection(); return }
         if (hasSelection.value) radius.value = appliedRadius.value
         cancelSelectionCheck()
         pointReference.cancelTransition()

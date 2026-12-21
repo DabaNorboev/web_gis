@@ -102,7 +102,10 @@ function satelliteCoverage(v: any): boolean {
         && record(v.reason_counts) && Object.values(v.reason_counts).every(nonNegative)
         && record(v.source_pixels) && Object.values(v.source_pixels).every(nonNegative)
         && typeof v.scope === 'string' && v.scope.length > 0
-        && v.prepared_pixels <= v.circle_pixels && v.usable_pixels <= v.circle_pixels && v.geographic_pixels <= v.circle_pixels
+        && v.circle_pixels > 0 && v.prepared_pixels <= v.circle_pixels
+        && v.usable_pixels <= v.geographic_pixels && v.geographic_pixels <= v.prepared_pixels
+        && v.usable_fraction === v.usable_pixels / v.circle_pixels
+        && v.geographic_fraction === v.geographic_pixels / v.circle_pixels
 }
 function satelliteLegend(v: any): boolean {
     return record(v) && typeof v.version === 'string' && v.version.length > 0 && typeof v.units === 'string'
@@ -440,24 +443,6 @@ export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): 
     return v as PlaceAnalysisResponse
 }
 export type SelectionPreview = Pick<PlaceAnalysisResponse, 'analysis_area' | 'radius_m'>
-
-export type ComparisonZone = AnalysisPoint & { radius_m: number }
-export interface ComparisonZones {
-    distance_m: number
-    overlap_fraction: number
-    intersection: Polygon | MultiPolygon | null
-}
-
-export async function fetchComparisonZones(pair: { a: ComparisonZone; b: ComparisonZone }, signal: AbortSignal): Promise<ComparisonZones> {
-    const data = await requestJson('/api/v1/place-analysis/comparison', {
-        method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(pair),
-        signal, mode: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer',
-    })
-    if (!record(data) || !finite(data.distance_m) || data.distance_m < 0 || !fraction(data.overlap_fraction)
-        || (data.overlap_fraction === 0 ? data.intersection !== null
-            : !geometry(data.intersection) || !['Polygon', 'MultiPolygon'].includes(data.intersection.type))) return invalid()
-    return data as ComparisonZones
-}
 
 export async function checkPlaceServiceArea({ lon, lat }: AnalysisPoint, signal: AbortSignal, radius?: number): Promise<SelectionPreview | null> {
     const response = await requestJson('/api/v1/place-analysis/selection', {

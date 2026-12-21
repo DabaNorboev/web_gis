@@ -14,7 +14,6 @@ export interface AirOverlay {
     stations: MapStation[]
     showStations: boolean
     selectedStation: string | null
-    comparisonStationIds: readonly string[]
     airHourRows: ReadonlyMap<string, AirObservation> | null
     windArrow: { reference: AnalysisPoint; direction: number; label: string } | null
     windStationLine: StationLink | null
@@ -34,7 +33,6 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
     openWind: () => void
 }) {
     const { markers: stationMarkers, visibleIds: visibleStationIds, clear, project } = useMapMarkerSet('stationId')
-    const comparedStationIds = computed(() => new Set(props.air.comparisonStationIds))
     let windMarker: Marker | null = null
     let markerSyncBusy = false
     let markerSyncQueued = false
@@ -140,7 +138,7 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
             for (const station of props.air.stations) {
                 const element = document.createElement('button')
                 element.type = 'button'
-                const selected = comparedStationIds.value.size ? comparedStationIds.value.has(station.id) : station.id === props.air.selectedStation
+                const selected = station.id === props.air.selectedStation
                 element.className = `pa-map-station${selected ? ' is-selected' : ''}`
                 render(h(RadioTower, { size: 15, class: 'pa-map-station__icon', 'aria-hidden': 'true' }), element)
                 const caption = document.createElement('span')
@@ -151,7 +149,7 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
                     const name = document.createElement('span')
                     name.className = 'pa-map-station__name'
                     name.textContent = station.name
-                    if (!comparedStationIds.value.size && station.distance_m !== undefined) {
+                    if (station.distance_m !== undefined) {
                         const distance = airStationDistanceLabel(station.distance_m)
                         name.append(' · ', distance)
                         element.setAttribute('aria-description', distance)
@@ -180,7 +178,7 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
     watch(() => props.coveredBottom, syncVisibleStations)
     watch([() => props.air.windArrow, () => props.air.windStationLine], syncWind)
     watch(() => props.air.airHourRows, syncStationHourLabels)
-    watch([() => props.air.showStations, () => props.air.selectedStation, () => props.air.stations, () => props.air.comparisonStationIds], syncStationMarkers)
+    watch([() => props.air.showStations, () => props.air.selectedStation, () => props.air.stations], syncStationMarkers)
     onBeforeUnmount(clearWind)
 
     return { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations }

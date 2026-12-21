@@ -14,7 +14,6 @@ export function usePrimarySelection(analysis: ReturnType<typeof usePlaceAnalysis
     resolveAddress: (address: AnalysisAddress) => void
     clearAddress: () => void
     started: () => void
-    radiusChanged: () => void
 }) {
     const place = ref<PlaceSelection>({ id: null, label: 'Выберите место', ...cityCenter })
     const hasSelection = ref(false)
@@ -51,7 +50,7 @@ export function usePrimarySelection(analysis: ReturnType<typeof usePlaceAnalysis
         const { radius, nextRadius } = requests
         radius.value = nextRadius.value
         if (pendingPoint.value) void draft.refreshPreview(nextRadius.value)
-        else if (!draft.pickMode.value && !draft.moveMode.value && requests.applyRadius()) actions.radiusChanged()
+        else if (!draft.pickMode.value && !draft.moveMode.value) requests.applyRadius()
     }
 
     function commit(next: PlaceSelection, label = '', landmark: string | null = null) {
@@ -67,8 +66,7 @@ export function usePrimarySelection(analysis: ReturnType<typeof usePlaceAnalysis
 
     function acceptGeocodingSelection(value: GeocodingSelection) {
         cancelSelectionCheck()
-        const { renewed, radiusChanged } = requests.acceptAuthorization(value, !!pendingPoint.value)
-        if (radiusChanged) actions.radiusChanged()
+        const { renewed } = requests.acceptAuthorization(value, !!pendingPoint.value)
         if (!renewed) commit({ id: value.selection_id, label: value.place.label, ...value.place.point }, value.place.label)
     }
 

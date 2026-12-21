@@ -31,38 +31,6 @@ test('air markers require coordinates, nearest also requires distance and keeps 
     assert.deepEqual(airStationMarkers([unknown, point]), [{ id: 'point', name: 'Point', distance_m: null, lon: .12, lat: .23 }])
 })
 
-test('closing a comparison clears transient map selection and keeps the labels attached to their places', () => {
-    const { usePlaceComparisonView } = loadModule(file('composables/usePlaceComparisonView.ts'))
-    const comparison = { open: vue.ref(true), active: vue.ref('b'), second: vue.ref({}) }
-    const vegetation = vue.ref(false)
-    const view = usePlaceComparisonView(comparison, vegetation)
-    view.comparisonLabels.rename('b', 'Second')
-    assert.deepEqual(view.comparisonLabels.order, ['a', 'b'])
-    view.comparisonLabels.swap()
-    assert.deepEqual(view.comparisonLabels.order, ['b', 'a'])
-    assert.deepEqual(view.comparisonLabels.order.map(view.comparisonLetter), ['А', 'Б'])
-    assert.deepEqual(view.comparisonLabels.order.map(view.comparisonLabels.name), ['Second', ''])
-    view.openComparisonBlocksByDefault()
-    assert.equal(view.showingSecond.value, true)
-    assert.equal(view.comparisonLetter('b'), 'А')
-    assert.deepEqual([...view.openComparisonBlocks.value], ['poi', 'air'])
-    view.comparisonMapLayer.value = 'air'
-    view.comparisonStation.value = '123'
-    view.comparisonBoth.value = true
-    assert.equal(view.showingSecond.value, false)
-    view.clearComparisonView()
-    assert.equal(view.comparisonLabels.name('b'), 'Second')
-    assert.equal(view.comparisonLetter('b'), 'А')
-    assert.equal(view.comparisonMapLayer.value, null)
-    assert.equal(view.comparisonStation.value, null)
-    assert.equal(view.comparisonBoth.value, false)
-    assert.equal(comparison.active.value, 'a')
-    assert.equal(view.openComparisonBlocks.value.size, 0)
-    vegetation.value = true
-    view.openComparisonBlocksByDefault()
-    assert.equal(view.openComparisonBlocks.value.has('satellite'), true)
-})
-
 function airRequests(scope, data, refresh, loading = () => false) {
     const errors = loadModule(file('api/errors.ts'))
     const calls = []
@@ -229,13 +197,12 @@ test('retained contour and satellite catalog stay scoped to the same point and r
         blocks: { satellite: { status: 'READY', data: { selected: { layers: { ndvi: {} } } } } },
     }
     assert.ok(view.satelliteLayers.value.ndvi)
-    assert.ok(view.comparisonSatelliteCatalog.value)
+    assert.ok(view.satelliteCatalog.value)
     radius.value = 1000
     analysis.map.value = null
     assert.equal(view.geometryStale.value, true)
     assert.equal(view.displayedGeometry.value.radius_m, 500)
     assert.equal(view.satelliteLayers.value, null)
-    assert.equal(view.comparisonSatelliteCatalog.value, null)
     analysis.blocks.satellite.response = null
     assert.ok(view.satelliteCatalog.value)
     analysis.blocks.poi.error = { code: 'ADDRESS_POINT_CHANGED' }

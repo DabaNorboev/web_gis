@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
-import { ArrowLeftRight, X } from '@lucide/vue'
+import { X } from '@lucide/vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import PointAddressReference from './PointAddressReference.vue'
 import type { AnalysisPoint } from '@/place-analysis'
@@ -11,11 +11,8 @@ const props = defineProps<{
     draftAnalysisRadius: number
     checkingSelection: boolean
     pointReference: ReturnType<typeof useAnalysisPointAddress>
-    target: string | null
-    allowCompare: boolean
-    replaceLabel: string | null
 }>()
-const emit = defineEmits<{ cancel: []; confirm: ['analyze' | 'compare'] }>()
+const emit = defineEmits<{ cancel: []; confirm: [] }>()
 const { candidates: pointCandidates, status: pointStatus, transitionPending, transitionError } = props.pointReference
 const confirmPointButton = useTemplateRef<HTMLButtonElement>('confirmPointButton')
 defineExpose({ focus: () => confirmPointButton.value?.focus({ preventScroll: true }) })
@@ -36,10 +33,8 @@ function formatCoord(value: number) {
         <PointAddressReference :candidates="pointCandidates" :status="pointStatus" :transition-pending="transitionPending"
             :transition-error="transitionError" @analyze="pointReference.analyzeAddress">
             <template #point>
-                <button ref="confirmPointButton" class="pa-primary" type="button" :disabled="checkingSelection" @click="emit('confirm', 'analyze')">{{ target ? `Использовать точку для ${target}` : 'Использовать точку' }}</button>
+                <button ref="confirmPointButton" class="pa-primary" type="button" :disabled="checkingSelection" @click="emit('confirm')">Использовать точку</button>
             </template>
         </PointAddressReference>
-        <button v-if="allowCompare" class="pa-outline pa-point-compare" type="button" :disabled="checkingSelection"
-            @click="emit('confirm', 'compare')"><ArrowLeftRight :size="15" aria-hidden="true" />{{ replaceLabel ? `Заменить место ${replaceLabel} в сравнении` : 'Добавить в сравнение' }}</button>
     </div>
 </template>

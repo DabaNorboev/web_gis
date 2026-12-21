@@ -14,8 +14,7 @@ function analysisPreference(key: string, fallback: boolean) {
 
 export function useAnalysisPreferences() {
     const vegetationEnabled = ref(true)
-    const placeComparisonEnabled = ref(false)
-    return { vegetationEnabled, placeComparisonEnabled }
+    return { vegetationEnabled }
 }
 
 export function useBuildingPreferences() {

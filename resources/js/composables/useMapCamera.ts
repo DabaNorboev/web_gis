@@ -4,19 +4,17 @@ import { LngLatBounds, type LngLat, type Map as MapLibreMap } from 'maplibre-gl'
 import type { AnalysisPoint } from '@/place-analysis'
 import type { AddressSearchPreview } from '@/utils/addressMap'
 import type { AirOverlay } from './useMapAir'
-import type { ComparisonOverlay } from './useMapComparison'
 
 export const scaleControlWidth = 90
 
 interface CameraContext {
-    air: Pick<AirOverlay, 'stationContext' | 'stations' | 'showStations' | 'comparisonStationIds'>
+    air: Pick<AirOverlay, 'stationContext' | 'stations' | 'showStations'>
     center: AnalysisPoint
     radius: number
     bottomInset?: () => number
     analysisBounds: [number, number, number, number] | null
     addressPreview: AddressSearchPreview | null
     draft: Pick<MapDraft, 'draftMode' | 'moveMode' | 'pendingPoint' | 'pendingDraggable' | 'pendingStreet'>
-    comparison: ComparisonOverlay | null
 }
 
 export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => MapLibreMap | null,
@@ -27,32 +25,7 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
     const canZoomOut = ref(false)
 
     function fitContext() {
-        const map = getMap()
         if (props.draft.draftMode || props.draft.moveMode) return
-        if (props.comparison?.points.length === 2 && map) {
-            const bounds = new LngLatBounds()
-            for (const point of props.comparison.points) {
-                bounds.extend([point.lon, point.lat])
-                if (point.bounds) bounds.extend(point.bounds)
-            }
-            for (const station of props.air.stations) {
-                if (props.air.showStations && props.air.comparisonStationIds?.includes(station.id)) bounds.extend([station.lon, station.lat])
-            }
-            const padding = contextPadding()
-            if (padding && container.value && !bounds.isEmpty()) {
-                const mapTop = container.value.getBoundingClientRect().top
-                const sideSwitch = container.value.closest('.pa-map-shell')?.querySelector('.pa-comparison-map')
-                const stationPadding = props.air.showStations && sideSwitch ? sideSwitch.getBoundingClientRect().bottom - mapTop + 40 : 0
-                const covered = props.bottomInset?.() ?? 0
-                // In the narrow strip above a full sheet, keep room for both place markers.
-                const top = Math.max(70, Math.min(stationPadding, container.value.clientHeight - covered - 66))
-                const bottom = Math.min(Math.max(padding.bottom, covered + 16), container.value.clientHeight - top - 32)
-                // On mobile the scale sits just above the sheet, in the same strip as the markers.
-                const left = covered ? Math.max(padding.left, scaleControlWidth + 30) : padding.left
-                map.fitBounds(bounds, { padding: { ...padding, top, left, bottom: Math.max(0, bottom) }, maxZoom: 15.15, duration: 0 })
-            }
-            return
-        }
         fitMapBounds(false)
     }
 
@@ -106,13 +79,18 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
         const bottom = cameraBottomInset(area.height)
         const zoomBottom = frameStation ? shell?.querySelector('.pa-map-zoom')?.getBoundingClientRect().bottom : undefined
         const windWidth = frameStation ? shell?.querySelector('.pa-wind--map')?.getBoundingClientRect().width ?? 0 : 0
-        // Leave room for the station badge below the floating zoom buttons.
-        const top = Math.max(stacked ? 24 : 32, zoomBottom === undefined ? 0 : zoomBottom - area.top + 22)
+        // The station name is centred above the marker. It may mount after the first fit.
+        const label = frameStation ? anchors.selectedStationElement()?.querySelector<HTMLElement>('.pa-map-station__name') : null
+        const side = frameStation ? Math.min(area.width * .35, Math.max(52, (label?.offsetWidth || 224) / 2 + 8)) : 0
+        const controls = zoomBottom === undefined ? 0 : zoomBottom - area.top
+        const top = frameStation
+            ? Math.max(24, Math.min(controls + 32 + (label?.offsetHeight || 48), area.height - bottom - 80))
+            : stacked ? 24 : 32
         return {
             top,
-            left: stacked ? 16 : 32,
+            left: Math.max(side, stacked ? 16 : 32),
             bottom: (stacked ? 16 : 32) + bottom,
-            right: stacked ? 60 : Math.min(Math.max((menu?.clientWidth ?? 0) + 32, windWidth ? windWidth + 48 : 0), area.width - 120),
+            right: stacked ? Math.max(side, 60) : Math.min(Math.max(side, (menu?.clientWidth ?? 0) + 32, windWidth ? windWidth + 48 : 0), area.width - 120),
         }
     }
 
@@ -166,10 +144,6 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
         if (!target || !map || !area) return
         const { center, zoomDelta } = target
         const inset = cameraBottomInset(area.clientHeight)
-        if (props.comparison) {
-            map.easeTo({ center, offset: [0, -inset / 2], duration: 0 })
-            return
-        }
         const zoom = map.getZoom()
         const nextZoom = Math.max(zoom, Math.min(18, map.getMaxZoom(), zoom + zoomDelta))
         const { x, y } = map.project(center)
@@ -180,8 +154,6 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
         map.easeTo({ center, zoom: nextZoom, offset: [0, -inset / 2], duration: 0 })
     }
 
-    watch([() => props.comparison?.points, () => props.air.comparisonStationIds],
-        () => { if (props.comparison?.points.length === 2) fitContext() }, { flush: 'post' })
     watch([() => props.center.lon, () => props.center.lat, () => props.radius], ([lon, lat], [oldLon, oldLat]) => {
         if (lon !== oldLon || lat !== oldLat) getMap()?.jumpTo({ center: [lon, lat] })
         fitContext()

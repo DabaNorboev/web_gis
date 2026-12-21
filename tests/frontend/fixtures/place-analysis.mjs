@@ -39,8 +39,8 @@ export function satelliteCoverage(circle = 1600, usable = circle) {
     return {
         circle_pixels: circle, source_footprint_pixels: circle, prepared_pixels: circle,
         outside_rectangle_pixels: 0, inside_rectangle_outside_target_pixels: 0,
-        geographic_pixels: circle, usable_pixels: usable,
-        source_footprint_fraction: 1, prepared_fraction: 1, geographic_fraction: 1, usable_fraction: usable / circle,
+        geographic_pixels: usable, usable_pixels: usable,
+        source_footprint_fraction: 1, prepared_fraction: 1, geographic_fraction: usable / circle, usable_fraction: usable / circle,
         reason_counts: Object.fromEntries(['valid', 'nodata', 'ambiguous_COG_DN1', 'saturated', 'cloud_shadow', 'cloud_or_cirrus',
             'unclassified', 'SCL2_dark_or_shadow', 'snow', 'defective', 'numerical', 'unsupported_SCL', 'outside_target',
             'outside_source_footprints'].map((key, index) => [key, index === 0 ? usable : index === 1 ? circle - usable : 0])),

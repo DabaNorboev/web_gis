@@ -5,7 +5,6 @@ import { Marker, type Map as MapLibreMap, type GeoJSONSource } from 'maplibre-gl
 import type { Feature, Polygon } from 'geojson'
 import { categoryMeta, formatPoiDistance, type AnalysisLayer, type PoiCategory } from '@/place-analysis'
 import { setVisibility } from '@/utils/analysisLayerOrder'
-import { comparisonColor, type ComparisonOverlay } from './useMapComparison'
 import { linkMarkerHighlight } from './useMarkerHighlight'
 import { poiSpacing, useMapPoiGroups, type MapPoi } from './useMapPoiGroups'
 import { markerRank, useMapMarkerSet } from './useMapMarkerSet'
@@ -24,7 +23,6 @@ interface PoiLayer {
     layerOrder: readonly AnalysisLayer[]
     coveredBottom?: number
     draft: Pick<MapDraft, 'pickMode' | 'moveMode'>
-    comparison: ComparisonOverlay | null
     analysisArea: Polygon | null
 }
 
@@ -51,10 +49,8 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         const instance = readyMap()
         if (!instance) return
         const visiblePois = project(instance, props.coveredBottom)
-        const areas = props.comparison?.points.length
-            ? props.comparison.points.map(point => point.area?.coordinates[0] ?? [])
-            : [props.analysisArea?.coordinates[0] ?? []]
-        syncPoiGroups(instance, poiMarkers, props.draft.pickMode || props.draft.moveMode ? [] : visiblePois, areas, props.comparison ? null : props.objects.selectedPoi)
+        const areas = [props.analysisArea?.coordinates[0] ?? []]
+        syncPoiGroups(instance, poiMarkers, props.draft.pickMode || props.draft.moveMode ? [] : visiblePois, areas, props.objects.selectedPoi)
         orderPois()
     }
 
@@ -68,7 +64,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
             .map(p => ({
                 type: 'Feature',
                 properties: { id: p.id, selected: p.id === props.objects.selectedPoi || p.id === props.objects.highlightedPoi,
-                    color: p.comparisonSides ? comparisonColor(p.comparisonSides[0]) : categoryMeta[p.category].color },
+                    color: categoryMeta[p.category].color },
                 geometry: p.geometry!,
             }))
         if (hasPoiGeometry || features.length) {
@@ -87,10 +83,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         element.setAttribute('aria-label', label)
         element.setAttribute('aria-pressed', String(poi.id === props.objects.selectedPoi))
         element.dataset.poiId = poi.id
-        if (poi.comparisonSides?.length) {
-            element.classList.add(poi.comparisonSides[0] === 'Б' && poi.comparisonSides.length === 1 ? 'is-comparison-b' : 'is-comparison-a')
-            if (poi.comparisonSides.length > 1) element.classList.add('is-comparison-shared')
-        } else element.style.backgroundColor = categoryMeta[poi.category].color
+        element.style.backgroundColor = categoryMeta[poi.category].color
         element.addEventListener('click', event => {
             event.stopPropagation()
             actions.select(poi.id)
@@ -101,13 +94,11 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         number.className = 'pa-map-marker__number'
         number.setAttribute('aria-hidden', 'true')
         element.append(number)
-        if (!poi.comparisonSides) {
-            const caption = document.createElement('span')
-            caption.className = 'pa-map-marker__caption'
-            caption.setAttribute('aria-hidden', 'true')
-            caption.textContent = label
-            element.append(caption)
-        }
+        const caption = document.createElement('span')
+        caption.className = 'pa-map-marker__caption'
+        caption.setAttribute('aria-hidden', 'true')
+        caption.textContent = label
+        element.append(caption)
         return element
     }
 
@@ -139,8 +130,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
                 if (filter && poi.category !== filter) continue
                 const element = poiMarkerElement(
                     poi,
-                    poi.comparisonSides ? `${poi.name} · ${poi.comparisonSides.join(' и ')}`
-                        : `${poi.name} · ${formatPoiDistance(poi.distance_m)}`,
+                    `${poi.name} · ${formatPoiDistance(poi.distance_m)}`,
                 )
                 poiMarkers.push(new Marker({ element }).setLngLat([poi.lon, poi.lat]).addTo(instance))
             }
@@ -153,7 +143,6 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         const map = readyMap()
         const center = poiMarkers.find(item => item.getElement().dataset.poiId === id)?.getLngLat()
         if (!center || !map) return
-        if (props.comparison) return { center, zoomDelta: 0 }
         const anchor = map.project(center)
         let gap = poiSpacing
         for (const marker of poiMarkers) {
@@ -166,7 +155,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
 
     watch(() => props.objects.selectedPoi, syncVisiblePois)
     watch([() => props.coveredBottom, () => props.draft.pickMode, () => props.draft.moveMode,
-        () => props.analysisArea, () => props.comparison?.points], syncVisiblePois)
+        () => props.analysisArea], syncVisiblePois)
     watch([() => props.objects.selectedPoi, () => props.objects.highlightedPoi], () => {
         if (hasPoiGeometry) syncPoiGeometry()
         syncPoiSelection()

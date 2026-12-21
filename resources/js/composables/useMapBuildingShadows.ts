@@ -1,14 +1,13 @@
-import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue'
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import type { Feature, Geometry, Polygon } from 'geojson'
-import { buildingsMinZoom, emptyBuildings, firstLabelLayer, vectorBasemapSourceId, type BuildingResponse } from '@/utils/buildingMap'
+import { buildingsMinZoom, emptyBuildings, firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
 import { boundedShadowProjection, projectedShadow, shadowDaylight, shadowDirection, shadowInstant } from '@/utils/buildingShadows'
 
 const buildingShadowLayer = 'pa-building-shadows'
 
 export function useMapBuildingShadows(
     getMap: () => MapLibreMap | null,
-    categorizedVolumes: Readonly<Ref<BuildingResponse['geometry']['features'] | null>>,
     settings: () => { enabled: boolean; date: string; time: string },
 ) {
     const buildingShadowHint = ref('')
@@ -55,18 +54,17 @@ export function useMapBuildingShadows(
         if (!direction) return clear('В это время солнце за горизонтом.')
         if (instance.getZoom() < buildingsMinZoom) return clear('Приблизьте карту, чтобы увидеть тени.')
 
-        const local = categorizedVolumes.value
-        const buildings: readonly Feature<Geometry, Record<string, unknown> | null>[] = local ?? (instance.getSource(vectorBasemapSourceId)
-            ? instance.querySourceFeatures(vectorBasemapSourceId, { sourceLayer: 'building' }) : [])
+        const buildings: readonly Feature<Geometry, Record<string, unknown> | null>[] = instance.getSource(vectorBasemapSourceId)
+            ? instance.querySourceFeatures(vectorBasemapSourceId, { sourceLayer: 'building' }) : []
         const polygons: Polygon[] = []
         let vertices = 0
         let limited = false
         let incomplete = false
         for (const { geometry, properties } of buildings) {
             if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') continue
-            const height: unknown = properties?.[local ? 'height_m' : 'render_height']
-            const base: unknown = properties?.[local ? 'base_m' : 'render_min_height']
-            if ((!local && ['true', '1'].includes(String(properties?.hide_3d)))
+            const height: unknown = properties?.render_height
+            const base: unknown = properties?.render_min_height
+            if ((['true', '1'].includes(String(properties?.hide_3d)))
                 || typeof height !== 'number' || !Number.isFinite(height)
                 || typeof base !== 'number' || !Number.isFinite(base) || base < 0 || height <= base) continue
             const projection = boundedShadowProjection(direction, height, base)
@@ -90,7 +88,7 @@ export function useMapBuildingShadows(
             : 'Нет зданий с пригодной высотой.'
     }
 
-    watch([settings, categorizedVolumes], scheduleBuildingShadows)
+    watch(settings, scheduleBuildingShadows)
     onBeforeUnmount(() => cancelAnimationFrame(shadowFrame))
     return { buildingShadowHint, buildingShadowDaylight, addBuildingShadows, scheduleBuildingShadows }
 }

@@ -126,7 +126,7 @@ test('pending card stays above markers; selected marker stays at its geographic 
  await expect(page.getByRole('banner').getByRole('button', { name: 'Точка на карте', exact: true })).toBeVisible()
  await expect(page.locator('[data-geocoding] button').filter({hasText:'Найти адрес поблизости'})).toHaveCount(1)
  await expect(page.locator('.pa-point-reference')).toHaveCount(1)
- await page.getByRole('tab',{name:'Что рядом',exact:true}).click();await page.getByRole('button',{name:'Аптеки (1)',exact:true}).click()
+ await page.getByRole('tab',{name:'Объекты',exact:true}).click();await page.getByRole('button',{name:'Аптеки (1)',exact:true}).click()
  const marker=page.locator('.pa-map-marker[data-poi-id="osm:node:1"]')
  const center=()=>marker.evaluate(el=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})
  await page.locator('.pa-objects [data-poi-id="osm:node:1"] > button').click()
@@ -159,7 +159,7 @@ test('overview shows real counts and independent states; refresh and details are
  await expect(objectsTab).toHaveAccessibleDescription('Сбой части')
  await expect(poi.getByRole('button', { name: 'Повторить загрузку объектов', exact: true })).toBeVisible()
  const old = calls.length
- await poi.click({ position: { x: 12, y: 16 } });await expect(page.getByRole('tab',{name:'Что рядом',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByRole('tab',{name:'Что рядом',exact:true})).toBeFocused()
+ await poi.click({ position: { x: 12, y: 16 } });await expect(page.getByRole('tab',{name:'Объекты',exact:true})).toHaveAttribute('aria-selected','true');await expect(page.getByRole('tab',{name:'Объекты',exact:true})).toBeFocused()
  const reason = page.getByRole('status').filter({ hasText: 'Не загрузились категории' })
  await expect(reason).toContainText('Остановки')
  const pharmacy = page.locator('.pa-objects').getByRole('button', { name: /Synthetic API pharmacy/ })

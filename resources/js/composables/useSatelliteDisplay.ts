@@ -2,51 +2,34 @@ import { computed, ref, type Ref } from 'vue'
 import type { AnalysisTab, SatelliteMode } from '@/place-analysis'
 import { satelliteLayerLabel } from '@/utils/satellite'
 import type { useAnalysisMapData } from './useAnalysisMapData'
-import type { useComparisonGeometry } from './useComparisonGeometry'
-import type { usePlaceComparison } from './usePlaceComparison'
-import type { usePlaceComparisonView } from './usePlaceComparisonView'
 import type { SatelliteOverlay } from './useMapSatellite'
 
 export function useSatelliteDisplay(
     data: Pick<ReturnType<typeof useAnalysisMapData>, 'satelliteData' | 'satelliteLayers' | 'satelliteLegend'>,
-    geometry: Pick<ReturnType<typeof useComparisonGeometry>, 'secondSatelliteLayers' | 'comparisonRasters' | 'availableComparisonRasters'>,
-    comparison: Pick<ReturnType<typeof usePlaceComparison>, 'open' | 'satellite'>,
-    view: Pick<ReturnType<typeof usePlaceComparisonView>, 'showingSecond' | 'comparisonNdviLayer'>,
     activeTab: Ref<AnalysisTab>, replacingSelection: Ref<boolean>, vegetationEnabled: Ref<boolean>, showSatellite: Ref<boolean>,
 ) {
     const { satelliteData, satelliteLayers, satelliteLegend } = data
-    const { secondSatelliteLayers, comparisonRasters, availableComparisonRasters } = geometry
-    const { open: comparing, satellite: secondSatellite } = comparison
-    const { showingSecond, comparisonNdviLayer } = view
     const satelliteMode = ref<SatelliteMode>('snapshot')
     const satelliteOpacityOverride = ref<number | null>(null)
     const satelliteOpacity = computed({
-        get: () => satelliteOpacityOverride.value ?? (comparing.value || activeTab.value === 'satellite' ? 0.7 : 0.4),
+        get: () => satelliteOpacityOverride.value ?? (activeTab.value === 'satellite' ? 0.7 : 0.4),
         set: value => { satelliteOpacityOverride.value = value },
     })
     const satelliteScope = ref<'territory' | 'circle'>('circle')
     const mapSatelliteScope = computed(() => activeTab.value === 'satellite' && !replacingSelection.value
         ? satelliteScope.value : 'circle')
-    const activeSatelliteData = computed(() => showingSecond.value ? secondSatellite.value : satelliteData.value)
-    const activeSatelliteLegend = computed(() => showingSecond.value ? secondSatellite.value?.legend ?? null : satelliteLegend.value)
-    const activeSatelliteLayers = computed(() => showingSecond.value ? secondSatelliteLayers.value : satelliteLayers.value)
-    const previewAvailable = computed(() => !!activeSatelliteLayers.value?.[satelliteMode.value === 'ndvi' ? 'ndvi' : 'true-color'])
-    const mapSatelliteMode = computed<SatelliteMode>(() => comparing.value ? 'ndvi' : satelliteMode.value)
-    const satelliteLabel = computed(() => comparing.value
-        ? 'NDVI в зонах анализа' : satelliteLayerLabel(mapSatelliteMode.value, activeSatelliteData.value))
+    const previewAvailable = computed(() => !!satelliteLayers.value?.[satelliteMode.value === 'ndvi' ? 'ndvi' : 'true-color'])
+    const satelliteLabel = computed(() => satelliteLayerLabel(satelliteMode.value, satelliteData.value))
     const ndviLegendVisible = computed(() => showSatellite.value && satelliteOpacity.value > 0
-        && satelliteMode.value === 'ndvi' && !!activeSatelliteLayers.value?.ndvi && !!activeSatelliteLegend.value)
+        && satelliteMode.value === 'ndvi' && !!satelliteLayers.value?.ndvi && !!satelliteLegend.value)
     const satelliteOverlay = computed<SatelliteOverlay>(() => ({
-        comparisonRasters: comparisonRasters.value,
-        visible: vegetationEnabled.value && (comparing.value ? comparisonNdviLayer.value : showSatellite.value),
-        mode: mapSatelliteMode.value,
+        visible: vegetationEnabled.value && showSatellite.value,
+        mode: satelliteMode.value,
         scope: mapSatelliteScope.value,
         opacity: satelliteOpacity.value,
-        layers: comparing.value || !showSatellite.value ? null : activeSatelliteLayers.value,
+        layers: !showSatellite.value ? null : satelliteLayers.value,
     }))
-    const satelliteAvailable = computed(() => vegetationEnabled.value && (comparing.value
-        ? availableComparisonRasters.value.length > 0
-        : previewAvailable.value))
+    const satelliteAvailable = computed(() => vegetationEnabled.value && previewAvailable.value)
 
     function resetSatelliteDisplay() {
         satelliteMode.value = 'snapshot'
@@ -64,7 +47,7 @@ export function useSatelliteDisplay(
     }
 
     return {
-        satelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,
+        satelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend: satelliteLegend,
         ndviLegendVisible, satelliteMode, satelliteScope, satelliteOpacity, togglePreview, resetSatelliteDisplay,
     }
 }

@@ -43,12 +43,6 @@ test('UI hides only excluded records; unknown records still warn and found count
     })
     const components = new URL('../../resources/js/components/', import.meta.url)
     const categoryIcons = loadModule(new URL('place-analysis/categoryIcons.ts', components), { '@lucide/vue': icons })
-    const checkbox = loadComponent(new URL('place-analysis/PoiCategoryCheckbox.vue', components), {
-        '@/place-analysis': placeAnalysis, './categoryIcons': categoryIcons,
-    })
-    const settings = loadComponent(new URL('place-analysis/PoiCategorySettings.vue', components), {
-        '@lucide/vue': icons, '@/place-analysis': placeAnalysis, './PoiCategoryCheckbox.vue': checkbox,
-    })
     const poiCategoryChart = loadComponent(new URL('place-analysis/PoiCategoryChart.vue', components), {
         './categoryIcons': categoryIcons, '@/place-analysis': placeAnalysis,
         '@/utils/categoryRing': loadModule(new URL('../../resources/js/utils/categoryRing.ts', import.meta.url)),
@@ -66,7 +60,7 @@ test('UI hides only excluded records; unknown records still warn and found count
             '@/utils/observationDate': loadModule(new URL('../../resources/js/utils/observationDate.ts', import.meta.url)),
         }),
         './PoiCategoryChart.vue': poiCategoryChart,
-        './PoiCategorySettings.vue': settings, '@/components/place-analysis/categoryIcons': categoryIcons,
+        '@/components/place-analysis/categoryIcons': categoryIcons,
         './AnalysisOverview.vue': loadComponent(new URL('place-analysis/AnalysisOverview.vue', components), {
             './AirNearestReading.vue': airNearestReading, './PoiCategoryChart.vue': poiCategoryChart,
             '@/utils/satellite': satellite,

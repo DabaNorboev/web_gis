@@ -62,7 +62,7 @@ test('shadow updates share a frame, read the latest settings and cancel work on 
         getCenter: () => ({ lng: 93, lat: 56 }), getZoom: () => 10 }
     const enabled = vue.ref(false)
     const scope = vue.effectScope()
-    const shadows = scope.run(() => useMapBuildingShadows(() => map, vue.shallowRef(null),
+    const shadows = scope.run(() => useMapBuildingShadows(() => map,
         () => ({ enabled: enabled.value, date: '2026-06-21', time: '12:00' })))
     shadows.scheduleBuildingShadows()
     assert.equal(requests, 0)

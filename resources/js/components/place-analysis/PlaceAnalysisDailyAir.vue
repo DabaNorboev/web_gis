@@ -56,10 +56,10 @@ function dayAt(event: MouseEvent) {
     </div>
     <section v-else class="pa-daily-air" aria-label="Средние концентрации за сутки">
         <div class="pa-daily-air__header">
-            <strong>{{ metric === 'pm10' ? 'Частицы PM₁₀' : 'Мелкие частицы PM2,5' }} · мкг/м³</strong>
+            <strong>{{ metric === 'pm10' ? 'Частицы PM10' : 'Мелкие частицы PM2,5' }} · мкг/м³</strong>
             <select v-if="hasPm10" v-model="metric" class="pa-outline" aria-label="Показатель за 30 дней">
                 <option value="pm2_5">PM2,5</option>
-                <option value="pm10">PM₁₀</option>
+                <option value="pm10">PM10</option>
             </select>
         </div>
         <p class="pa-note">{{ airDateLabel(days[0]!.day) }} — {{ airDateLabel(days.at(-1)!.day) }} · среднее за сутки</p>

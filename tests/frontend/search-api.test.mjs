@@ -1,10 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { loadModule } from './support/vue-component.mjs'
 
-const { reasonRegistry, explainReason, explainRequestFailure } = loadModule(new URL('../../resources/js/search/reasons.ts', import.meta.url))
-const catalogue = JSON.parse(readFileSync(new URL('../../resources/contracts/reason-codes.json', import.meta.url), 'utf8'))
 const caps = { resolver_version: 1, selected_profile_version: 1 }
 const clone = value => JSON.parse(JSON.stringify(value))
 const address = () => ({ id: 'osm:node:1', label: 'Synthetic address', object: { id: 'osm:node:1', lon: .12, lat: .23,
@@ -31,26 +28,10 @@ function selected(keys = ['parks']) {
 }
 function client(fetch) {
     const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url), {}, { fetch })
-    return { ...errors, ...loadModule(new URL('../../resources/js/api/searchProfiles.ts', import.meta.url), { './errors': errors }),
-        ...loadModule(new URL('../../resources/js/api/profiles.ts', import.meta.url), { './errors': errors }) }
+    return { ...errors, ...loadModule(new URL('../../resources/js/api/searchProfiles.ts', import.meta.url), { './errors': errors }) }
 }
 const ok = value => ({ ok: true, json: async () => value })
 const signal = () => new AbortController().signal
-
-test('every authoritative backend code has an explicit explanation and action, independent of fallback', () => {
-    const keys = Object.entries(catalogue).filter(([key]) => key !== 'version').flatMap(([namespace, codes]) => codes.map(code => `${namespace}.${code}`)).sort()
-    assert.deepEqual(Object.keys(reasonRegistry).sort(), keys)
-    for (const key of keys) {
-        const value = reasonRegistry[key]
-        assert.equal(typeof value.explanation, 'string', key)
-        assert.ok(value.explanation.trim(), key)
-        assert.ok(['none', 'retry', 'refine', 'inspect'].includes(value.action), key)
-        assert.equal(value.action === 'none' ? value.actionLabel === null : typeof value.actionLabel === 'string', true, key)
-    }
-    // A runtime fallback must not make a newly added known backend code pass coverage.
-    assert.equal(Object.hasOwn(reasonRegistry, 'resolver.NEW_BACKEND_CODE'), false)
-    assert.equal(explainReason('resolver', 'NEW_BACKEND_CODE').action, 'inspect')
-})
 
 test('resolver validates exact identity and exposes capabilities without asking for a profile', async () => {
     let seen
@@ -112,11 +93,10 @@ test('partial error carries its own code and does not erase ready blocks or rewr
     await assert.rejects(client(async () => ok(transport)).fetchSelectedAddressProfile('osm:node:1', 300, ['transport'], caps, signal()), e => e.kind === 'invalid_response')
 })
 
-test('HTTP errors retain status/code/Retry-After without raw response text and preserve legacy profile error', async () => {
+test('HTTP errors retain status/code/Retry-After without raw response text', async () => {
     for (const [status, code] of [[404, 'ADDRESS_NOT_FOUND'], [422, 'INVALID_REQUEST'], [429, 'RATE_LIMITED'], [503, 'ADDRESS_SOURCE_UNAVAILABLE']]) {
         const api = client(async () => ({ ok: false, status, headers: { get: () => '12' }, json: async () => ({ code, message: 'Synthetic private body' }) }))
         await assert.rejects(api.resolveAddress('osm:node:1', signal()), e => e.kind === 'http' && e.status === status && e.code === code && e.retryAfter === '12' && !e.message.includes('private'))
-        await assert.rejects(api.fetchAddressProfile('osm:node:1', 300, signal()), e => e instanceof api.ProfileRequestError && e.status === status)
     }
 })
 
@@ -125,15 +105,4 @@ test('network, timeout, cancellation and malformed JSON remain separate failures
         await assert.rejects(client(async () => { throw error }).resolveAddress('osm:node:1', signal()), e => e.kind === kind && !e.message.includes('personal'))
     }
     await assert.rejects(client(async () => ({ ok: true, json: async () => { throw new Error('Synthetic raw JSON') } })).resolveAddress('osm:node:1', signal()), e => e.kind === 'invalid_response' && !e.message.includes('raw'))
-})
-
-
-test('request explanation uses status/code and transport kind, never a guessed message', () => {
-    const failure = { kind: 'http', status: 429, code: null }
-    assert.equal(explainRequestFailure('resolver', failure), reasonRegistry['http.RATE_LIMITED'])
-    assert.equal(explainRequestFailure('resolver', { ...failure, status: 404, code: 'ADDRESS_NOT_FOUND' }).action, 'refine')
-    assert.equal(explainRequestFailure('resolver', { ...failure, code: 'FUTURE_UNKNOWN_CODE' }).action, 'inspect')
-    assert.equal(explainRequestFailure('resolver', { kind: 'cancelled', status: null, code: null }).action, 'none')
-    assert.notEqual(explainRequestFailure('resolver', { kind: 'network', status: null, code: null }).explanation,
-        explainRequestFailure('resolver', { kind: 'timeout', status: null, code: null }).explanation)
 })

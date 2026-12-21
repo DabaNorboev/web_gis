@@ -24,6 +24,37 @@ async function enterRadius(page, from, to, beforeCommit) {
     await radius.press('Escape')
 }
 
+test('invalid radius keeps the last analysis until an integer within inclusive bounds is committed', async ({ page }) => {
+    const calls = []
+    await page.route('**/api/v1/place-analysis', route => {
+        const request = route.request().postDataJSON()
+        calls.push(request.radius_m)
+        return route.fulfill({ json: responseFor(request, { poi: 'READY' }) })
+    })
+    await page.goto('/')
+    await showAnalysisSheet(page)
+    await choosePoint(page)
+    await expect.poll(() => calls.length).toBe(3)
+    await page.getByRole('button', { name: 'Радиус 500 м', exact: true }).click()
+    const field = page.locator('#pa-radius-number')
+    for (const value of ['199', '1001', '500.5', '']) {
+        await field.fill(value)
+        await field.press('Enter')
+        await field.press('Tab')
+        await expect(field).toHaveAttribute('aria-invalid', 'true')
+        await expect(page.locator('#pa-radius-error')).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Радиус 500 м', exact: true })).toBeVisible()
+    }
+    await page.waitForTimeout(450) // Wait past the 350 ms debounce to detect an unexpected request.
+    expect(calls).toEqual([500, 500, 500])
+    for (const value of [200, 1000]) {
+        await field.fill(String(value))
+        await field.press('Enter')
+        await expect(page.locator('#pa-radius-error')).toHaveCount(0)
+        await expect.poll(() => calls.filter(r => r === value).length).toBe(3)
+    }
+})
+
 test('all three blocks run even with a legacy opt-out and a late air response', async ({ page }) => {
     const calls = [], tiles = []
     await page.addInitScript(() => localStorage.setItem('placelens:vegetation:v1', 'false'))
@@ -86,6 +117,35 @@ test('all three blocks run even with a legacy opt-out and a late air response', 
     await expect(vegetationTab(page)).toHaveCount(0)
     await choosePoint(page)
     await expect(vegetationTab(page)).toBeVisible()
+})
+
+test('rate limit after resizing explains the failure and only retries the new catalog', async ({ page }) => {
+    const calls = []
+    let limited = true
+    await page.route('**/api/v1/place-analysis', route => {
+        const request = route.request().postDataJSON()
+        calls.push(request)
+        if (limited && request.radius_m === 800 && request.blocks[0] === 'satellite') {
+            limited = false
+            return route.fulfill({ status: 429, headers: { 'Retry-After': '2' }, json: {} })
+        }
+        return route.fulfill({ json: responseFor(request, { poi: 'READY', air: 'READY', satellite: 'READY' }) })
+    })
+    await page.goto('/')
+    await showAnalysisSheet(page)
+    await choosePoint(page)
+    await enterRadius(page, 500, 800, () => expect(calls).toHaveLength(3))
+    await expect(status(page, 'satellite')).toHaveText('Лимит запросов. Подождите перед повтором.')
+    await expect(status(page, 'poi')).toHaveText('Готово')
+    await expect(status(page, 'air')).toHaveText('Готово')
+    const retry = card(page, 'satellite').getByRole('button', { name: 'Повторить загрузку растительности' })
+    await expect(retry).toBeDisabled()
+    await expect(retry).toBeEnabled()
+    expect(calls).toHaveLength(6)
+    await retry.click()
+    await expect(status(page, 'satellite')).toHaveText('Дата не выбрана')
+    expect(calls).toHaveLength(7)
+    expect(calls.at(-1)).toMatchObject({ radius_m: 800, blocks: ['satellite'] })
 })
 
 test('radius refreshes all blocks and clears the previous scene while the catalog loads', async ({ page }, testInfo) => {

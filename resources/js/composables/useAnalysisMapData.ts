@@ -24,8 +24,6 @@ export function useAnalysisMapData(
         vegetationEnabled.value && satelliteStaleRadius.value === null && !satelliteNeedsRadius.value
             && displayedGeometry.value?.radius_m === appliedRadius.value ? satelliteSelected.value?.layers ?? null : null)
     const satelliteCatalogData = computed(() => satelliteData.value ?? satelliteCatalog.value)
-    const comparisonSatelliteCatalog = computed(() => !satelliteNeedsRadius.value && satelliteStaleRadius.value === null
-        && lastSatelliteCatalog.value?.radius === appliedRadius.value ? lastSatelliteCatalog.value.data : null)
     const satelliteLegend = computed(() => satelliteCatalogData.value?.legend ?? null)
     watch(analysis.map, value => { if (value) displayedGeometry.value = value }, { flush: 'sync' })
     watch(satelliteData, value => {
@@ -46,6 +44,6 @@ export function useAnalysisMapData(
 
     return {
         displayedGeometry, geometryStale, satelliteCatalog, satelliteData, satelliteStaleRadius,
-        satelliteLayers, comparisonSatelliteCatalog, satelliteLegend, clearPlace, clearCatalog,
+        satelliteLayers, satelliteLegend, clearPlace, clearCatalog,
     }
 }

@@ -28,14 +28,20 @@ const selectedWarningList = computed(() => satelliteWarningMessages(props.select
             </div>
             <div class="pa-sat-context">
                 <dt class="sr-only">Дата снимка и радиус</dt>
-                <dd>А · <time :datetime="selected.date ?? undefined">{{ observationDate(selected.date) }}</time> · Радиус {{ radius }} м</dd>
+                <dd><time :datetime="selected.date ?? undefined">{{ observationDate(selected.date) }}</time> · Радиус {{ radius }} м</dd>
             </div>
             <div v-if="selectedCoverage" data-satellite-coverage>
                 <dt class="sr-only">Пригодные данные NDVI</dt>
                 <dd>Данные для {{ formatCircleFraction(selectedCoverage.usable_fraction) }} круга</dd>
             </div>
+            <div v-if="selectedCoverage" data-satellite-gaps>
+                <dt class="sr-only">Пропуски NDVI в круге</dt>
+                <dd>Исключено маской {{ formatCircleFraction((selectedCoverage.geographic_pixels - selectedCoverage.usable_pixels) / selectedCoverage.circle_pixels) }}
+                    · Нет данных {{ formatCircleFraction((selectedCoverage.circle_pixels - selectedCoverage.geographic_pixels) / selectedCoverage.circle_pixels) }}</dd>
+            </div>
             <div class="pa-sat-source"><dt class="sr-only">Источник</dt><dd>Copernicus Sentinel-2 L2A</dd></div>
         </dl>
+        <p v-if="selected.mean_ndvi !== null" class="pa-note">NDVI — индекс, а не процент растительности.</p>
         <div v-if="selectedWarningList.length" class="pa-alert pa-alert--warning" role="status">
             <TriangleAlert :size="16" aria-hidden="true" />
             <div><p v-for="message in selectedWarningList" :key="message">{{ message }}</p></div>

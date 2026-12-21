@@ -227,8 +227,8 @@ function reloadAirSummary() {
                 <strong>{{ satelliteImageUnavailable ? 'Изображения недоступны' : satelliteReadFailed ? 'Не удалось прочитать спутниковые данные' : blocks.satellite.phase === 'unavailable' ? 'Спутниковый источник недоступен' : status('satellite') }}</strong>
                 <p v-if="satelliteImageUnavailable">Аналитика по кругу сохранена.</p>
             </div>
-            <button v-if="blocks.satellite.retryable !== false" class="pa-outline" type="button" :disabled="!canLoad || !canLoadSatellite || blocks.satellite.retryBlocked"
-                @click="emit('load', 'satellite')">{{ satelliteImageUnavailable ? 'Повторить загрузку изображений' : retryLabels.satellite }}</button>
+            <button v-if="satelliteLoadFailed && blocks.satellite.retryable === true" class="pa-outline" type="button" :disabled="!canLoad || !canLoadSatellite || blocks.satellite.retryBlocked"
+                @click="emit('load', 'satellite')">{{ retryLabels.satellite }}</button>
         </div>
         <p v-if="satelliteInfo && !satelliteDates.length" class="pa-note">В каталоге нет пригодных для этого круга дат.</p>
     </div>

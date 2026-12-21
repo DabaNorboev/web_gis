@@ -34,17 +34,15 @@ import { useMapSatellite, type SatelliteOverlay } from '@/composables/useMapSate
 import { addAddressLayers, useMapAddressPreview } from '@/composables/useMapAddressPreview'
 import type { AddressSearchPreview } from '@/utils/addressMap'
 import type { Polygon } from 'geojson'
-import { addComparisonLayers, useMapComparison, type ComparisonOverlay } from '@/composables/useMapComparison'
 import { useMapTerrain } from '@/composables/useMapTerrain'
 import { useMapBuildings } from '@/composables/useMapBuildings'
 import { useMapBuildingShadows } from '@/composables/useMapBuildingShadows'
-import { buildingCategoryLayer, firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
+import { firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
 import { addWindLayers, useMapAir, type AirOverlay } from '@/composables/useMapAir'
 import { useMapCamera, scaleControlWidth } from '@/composables/useMapCamera'
 import { addPoiLayers, useMapPois, type PoiOverlay } from '@/composables/useMapPois'
 
 const props = withDefaults(defineProps<{
-    comparison: ComparisonOverlay | null
     objects: PoiOverlay
     highlightedStation: string | null
     air: AirOverlay
@@ -84,8 +82,7 @@ const imageryBasemap = useImageryBasemap({
     map: () => map,
     replacedBaseLayers: () => baseStyle().layers.filter(layer => layer.id !== 'road_label').map(layer => layer.id),
     // Anchor inside the basemap. getStyle() omits the custom layers masking NDVI.
-    beforeLayer: instance => instance.getLayer(buildingCategoryLayer)
-        ? buildingCategoryLayer : firstLabelLayer(instance) ?? baseStyle().layers.at(-1)?.id,
+    beforeLayer: instance => firstLabelLayer(instance) ?? baseStyle().layers.at(-1)?.id,
 })
 const { mode: basemapMode, imagery, error: basemapError, select: selectBasemap } = imageryBasemap
 const readyMap = () => mapReady.value ? map : null
@@ -114,12 +111,9 @@ const { terrainEnabled, terrainError, setTerrainMode, onSourceData: onTerrainSou
     () => ({ center: props.center, bounds: props.analysisBounds, focus: props.showPlacePin && !props.addressPreview && !props.draft.pendingPoint }),
     fitPlace,
 )
-const {
-    categorizedVolumes,
-    addBuildingCategories, syncBuildingCategories, syncBuildingsVisibility,
-} = useMapBuildings(readyMap, terrainEnabled, theme, ref(false), props)
+const { syncBuildingsVisibility } = useMapBuildings(readyMap, terrainEnabled, theme)
 const { buildingShadowHint, buildingShadowDaylight, addBuildingShadows, scheduleBuildingShadows } =
-    useMapBuildingShadows(readyMap, categorizedVolumes, () => ({
+    useMapBuildingShadows(readyMap, () => ({
         enabled: buildingShadowsEnabled.value && terrainEnabled.value && basemapMode.value === 'map',
         date: buildingShadowDate.value,
         time: buildingShadowTime.value,
@@ -131,30 +125,6 @@ const { rasterError, syncSatelliteRasters, addSatelliteClips, onRasterError } = 
 
 // Project the same polygon used by the raster mask and constrain the divider
 // to the part of its horizontal span visible on the map.
-const dateSwipeBounds = ref<readonly [number, number] | null>(null)
-function syncDateSwipeBounds() {
-    if (!map || !props.satellite.dateSwipe || props.satellite.scope !== 'circle') return
-    const ring = props.analysisArea?.coordinates[0]
-    const { clientWidth: width, clientHeight: height } = map.getCanvas()
-    if (!ring?.length || !width || !height) {
-        dateSwipeBounds.value = null
-        return
-    }
-    const projected = ring.map(point => map!.project([point[0]!, point[1]!]))
-    const minX = Math.max(0, Math.min(...projected.map(point => point.x)))
-    const maxX = Math.min(width, Math.max(...projected.map(point => point.x)))
-    const span = maxX - minX
-    if (span < 12 || Math.max(...projected.map(point => point.y)) < 0
-        || Math.min(...projected.map(point => point.y)) > height) {
-        dateSwipeBounds.value = null
-        return
-    }
-    const lower = (minX + span * .06) / width
-    const upper = (maxX - span * .06) / width
-    const previous = dateSwipeBounds.value
-    if (!previous || previous[0] !== lower || previous[1] !== upper) dateSwipeBounds.value = [lower, upper]
-}
-watch([() => !!props.satellite.dateSwipe, () => props.satellite.scope, () => props.analysisArea], syncDateSwipeBounds)
 
 setWorkerUrl(workerUrl)
 
@@ -185,7 +155,6 @@ function mapKeydown(event: KeyboardEvent) {
     }
 }
 
-const { syncComparisonMap, spaceComparisonMarkers } = useMapComparison(readyMap, props)
 const { syncAddressPreview, spaceAddressMarkers } = useMapAddressPreview(
     readyMap,
     () => props.addressPreview,
@@ -210,14 +179,10 @@ function initMap() {
     syncZoom()
     map.on('zoom', syncZoom)
     map.on('move', positionDraftCard)
-    map.on('move', syncDateSwipeBounds)
-    map.on('resize', syncDateSwipeBounds)
     map.addControl(new ScaleControl({ maxWidth: scaleControlWidth, unit: 'metric' }), 'bottom-left')
     imageryAttributionTarget.value = container.value.querySelector('.maplibregl-ctrl-bottom-right')
     map.on('moveend', spaceAddressMarkers)
-    map.on('moveend', spaceComparisonMarkers)
     map.on('moveend', syncVisibleMarkers)
-    map.on('moveend', syncBuildingCategories)
     map.on('moveend', scheduleBuildingShadows)
     map.on('moveend', imageryBasemap.onMoveEnd)
     map.on('zoom', syncBuildingsVisibility)
@@ -248,10 +213,7 @@ function initMap() {
         addPoiLayers(map)
         addWindLayers(map)
         addRadii(map)
-        addComparisonLayers(map)
-        addBuildingCategories(map)
         addBuildingShadows(map)
-        syncComparisonMap()
         syncWind()
         addSatelliteClips(map)
         syncPoiGeometry()
@@ -277,7 +239,7 @@ function initMap() {
         resizeObserver = new ResizeObserver(() => {
             map?.resize()
             positionDraftCard()
-            if (!props.comparison && props.objects.showObjects && props.objects.selectedPoi
+            if (props.objects.showObjects && props.objects.selectedPoi
                 && !props.draft.draftMode && !props.draft.moveMode && !props.addressPreview) {
                 centerPoi(props.objects.selectedPoi)
             } else fitContext()
@@ -311,7 +273,6 @@ function showCity(point: AnalysisPoint) {
 defineExpose({
     focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
     fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady,
-    dateSwipeBounds,
     closeMenus: () => toolbar.value?.closeMenus(),
 })
 
