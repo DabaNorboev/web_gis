@@ -30,7 +30,7 @@ function setThreshold(event: Event, field: 'epsilon' | 'threshold') {
             <input type="number" min="-1" max="1" step="any" required class="pa-select" :value="comparison.threshold"
                 @change="setThreshold($event, 'threshold')">
         </label>
-        <p>{{ comparison.mode === 'changes' ? 'Превышение порога не доказывает статистическую значимость изменения.'
+        <p>{{ comparison.mode === 'changes' ? 'Превышение порога не доказывает статистическую значимость. Узкие полосы вдоль границ объектов могут возникать из-за смещения снимков на один пиксель (10 м).'
             : 'Площадь выше порога не подтверждает площадь растительности.' }}</p>
         <p v-if="comparison.pending" role="status">Сравниваем пиксели…</p>
         <template v-else-if="comparison.error">

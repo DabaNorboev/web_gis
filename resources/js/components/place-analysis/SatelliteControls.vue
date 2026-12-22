@@ -52,7 +52,7 @@ const comparableSatelliteDates = computed(() => {
         <div v-if="swipe.pair && !disabled" class="pa-ndvi-pair__result">
             <template v-if="swipe.pair.common_pixels">
                 <div class="pa-ndvi-delta">Разница NDVI (Б − А) <strong>{{ deltaLabel(swipe.pair.delta_ndvi) }}</strong></div>
-                <p>Средние по общим пикселям · {{ formatCircleFraction(swipe.pair.common_fraction) }} круга</p>
+                <p>Для обеих дат пригодно {{ formatCircleFraction(swipe.pair.common_fraction) }} круга. Средние рассчитаны по этой части.</p>
                 <dl class="pa-ndvi-dates" aria-label="Средний NDVI по общим пикселям">
                     <div><dt>А · {{ observationDate(date) }}</dt><dd>{{ formatMeanNdvi(swipe.pair.meanA) }}</dd></div>
                     <div><dt>Б · {{ observationDate(swipe.dateB) }}</dt><dd>{{ formatMeanNdvi(swipe.pair.meanB) }}</dd></div>
