@@ -84,7 +84,7 @@ class RetailPoiProvider
             'message' => $ready ? 'Категории рассчитаны независимо; доступность и покрытие указаны отдельно. Расстояния прямые, не пешая доступность.' : 'Нет доступных результатов POI.',
             'calculated_at' => CarbonImmutable::now('UTC')->toISOString(),
             'method_version' => match (true) {
-                (bool) $extended => 'poi-v5-infrastructure',
+                (bool) $extended => 'poi-v6-infrastructure',
                 (bool) $education => 'poi-v4-geography-source-geometry-education',
                 (bool) config('place_analysis.parks_enabled') => 'poi-v3-geography-source-geometry-park-outer-aliases',
                 (bool) config('place_analysis.official_stops_enabled') => 'poi-v2-geography-source-geometry-independent-categories',

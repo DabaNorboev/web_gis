@@ -25,6 +25,7 @@ class InfrastructurePoiTest extends PostgisTestCase
                 $tag = array_key_first($tags);
                 $attributes = match ($category) {
                     'food', 'sport' => ['amenity' => 'cafe', 'leisure' => 'sports_centre'],
+                    'mfc' => ['office' => 'government', 'government' => 'public_service', 'brand' => 'Мои документы'],
                     'finance' => ['amenity' => 'bank', 'atm' => 'yes'],
                     'playground' => ['leisure' => 'playground', 'access' => 'private'],
                     'medical' => ['amenity' => 'doctors', 'healthcare' => 'laboratory'],
@@ -37,6 +38,13 @@ class InfrastructurePoiTest extends PostgisTestCase
                     $nodes[] = ['type' => 'node', 'id' => $metres, 'tags' => $attributes] + (array) $point;
                 }
                 $counts = ['node' => 3, 'way' => 0, 'relation' => 0];
+                if ($category === 'mfc') {
+                    foreach ([['office' => 'insurance', 'name' => 'МФЦ'],
+                        ['office' => 'government', 'government' => 'public_service', 'name' => 'Другая служба']] as $tags) {
+                        $nodes[] = ['id' => 100 + count($nodes), 'tags' => $tags] + $nodes[0];
+                        $counts['node']++;
+                    }
+                }
                 $outcomes = [];
                 if ($category === 'sport') {
                     // Same exterior, distinct inner service. The exterior intersects the circle.
@@ -72,7 +80,7 @@ class InfrastructurePoiTest extends PostgisTestCase
             $provider = app(RetailPoiProvider::class);
             $read = fn ($lon) => $provider->analyze(['lon' => $lon, 'lat' => 56], 200);
             $block = $read(93);
-            $this->assertSame('poi-v5-infrastructure', $block['method_version']);
+            $this->assertSame('poi-v6-infrastructure', $block['method_version']);
             $this->artisan('placelens:setup', $params)->assertSuccessful();
             $this->assertSame($block['data']['dataset_by_category'], $read(93)['data']['dataset_by_category']);
             $empty = $read(93.5);
@@ -84,6 +92,7 @@ class InfrastructurePoiTest extends PostgisTestCase
                 $this->assertSame('PARTIAL', $partial['coverage']['by_category'][$key]['status']);
             }
             $items = collect($block['data']['items']);
+            $this->assertSame('public_service', $items->firstWhere('category', 'mfc')['subtype']);
             $this->assertSame('bank', $items->firstWhere('category', 'finance')['subtype']);
             $this->assertSame('conflict', $items->firstWhere('category', 'medical')['subtype']);
             $this->assertSame('private', $items->firstWhere('category', 'playground')['access']);
