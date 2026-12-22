@@ -77,7 +77,7 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
             ? visible.filter(poi => poi.category === activeCategory.value) : visible)
     })
 
-    watch(realMapPois, () => {
+    watch(realPoi, () => {
         selectedPoiId.value = null
         if (realPoi.value?.status === 'READY' && activeCategory.value !== 'all'
             && !shownPoiCategories.value.includes(activeCategory.value)) activeCategory.value = 'all'
