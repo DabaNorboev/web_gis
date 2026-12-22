@@ -412,6 +412,25 @@ function validNdviPair(data: any, request: AnalysisRequest): boolean {
     return true
 }
 
+function validDining(value: unknown, radius: number): boolean {
+    if (!record(value)) return false
+    if (value.status === 'ERROR' || value.status === 'UNAVAILABLE') return value.data === null
+    const d = value.data
+    if (value.status !== 'READY' || !record(d) || !integer(d.snapshot, 1) || typeof d.version !== 'string' || !d.version
+        || !['COVERED', 'PARTIAL', 'UNKNOWN', 'OUTSIDE_SERVICE_AREA'].includes(d.coverage)
+        || d.completeness !== 'UNKNOWN' || d.observed_at !== null || !Array.isArray(d.places)) return false
+    const ids = new Set<number>()
+    let distance = 0
+    for (const p of d.places) {
+        if (!record(p) || !integer(p.id, 1) || ids.has(p.id) || !point(p)
+            || ![p.name, p.kind, p.cuisine].every(v => typeof v === 'string' && v.trim())
+            || !finite(p.price) || p.price <= 0 || !finite(p.distance_m) || p.distance_m < distance || p.distance_m > radius) return false
+        ids.add(p.id)
+        distance = p.distance_m
+    }
+    return true
+}
+
 export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): PlaceAnalysisResponse {
     if (!record(v) || v.analysis_version !== (request.analysis_version ?? 1) || v.radius_m !== request.radius_m || v.date !== request.date || !utc(v.calculated_at)
         || !record(v.place) || v.place.kind !== request.place.kind || !point(v.place.point)
@@ -425,6 +444,10 @@ export function validateAnalysisResponse(v: unknown, request: AnalysisRequest): 
     } else if (request.place.kind === 'point' ? v.place.address !== null || v.place.label !== null || v.place.point.lon !== request.place.lon || v.place.point.lat !== request.place.lat
         : !('address_id' in request.place) || !address(v.place.address, request.place.address_id) || v.place.label !== v.place.address.label
             || v.place.point.lon !== v.place.address.object.lon || v.place.point.lat !== v.place.address.object.lat) return invalid()
+    // A malformed optional snapshot must not discard other sources.
+    if (v.blocks.poi?.dining !== undefined && !validDining(v.blocks.poi.dining, request.radius_m)) {
+        v.blocks.poi = { ...v.blocks.poi, dining: { status: 'ERROR', data: null } }
+    }
     // Structural bbox/contour consistency, never a replacement GIS circle or coverage calculation.
     const positions = v.analysis_area.coordinates.flat() as number[][]
     const extent = [Math.min(...positions.map(p => p[0]!)), Math.min(...positions.map(p => p[1]!)), Math.max(...positions.map(p => p[0]!)), Math.max(...positions.map(p => p[1]!))]

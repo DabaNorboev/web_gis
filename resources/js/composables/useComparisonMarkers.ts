@@ -3,7 +3,8 @@ import type { AirData, AnalysisPoint, PoiCategory } from '@/types/placeAnalysis'
 import type { PlaceComparisonSummary } from '@/utils/placeComparisonSummary'
 import type { usePlaceComparison } from '@/composables/usePlaceComparison'
 import type { usePlaceComparisonView } from '@/composables/usePlaceComparisonView'
-import { mapPoiItem } from '@/composables/useAnalysisPois'
+import { differentFoodSources } from '@/place-analysis'
+import { poiMarkers, type mapPoiItem } from '@/composables/useAnalysisPois'
 import { airStationMarkers } from '@/utils/airObservation'
 
 type MarkerInputs = {
@@ -23,13 +24,13 @@ export function useComparisonMarkers(
     const { mapPois, hiddenMapCategories, mapStations, airData, firstSummary, secondSummary } = inputs
     const { comparisonBoth, showingSecond, comparisonLetter, comparisonStation, comparisonAirLayer } = view
     const secondPoiBlock = computed(() => comparison.state.blocks.poi.response?.blocks.poi)
-    const secondMapPois = computed(() => secondPoiBlock.value?.status === 'READY'
-        ? secondPoiBlock.value.data.items.map(mapPoiItem) : [])
+    const secondMapPois = computed(() => poiMarkers(secondPoiBlock.value, true))
     const secondMapStations = computed(() => airStationMarkers(comparison.air.value?.stations))
     const secondReadings = computed(() => new Map(comparison.air.value?.stations.flatMap(station =>
         station.latest ? [[station.id, station.latest] as const] : []) ?? []))
     const comparisonPois = computed(() => {
         const markers = new Map<string, ReturnType<typeof mapPoiItem> & { comparisonSides: string[] }>()
+        const hideFood = comparisonBoth.value && differentFoodSources(firstSummary.value.poi, secondSummary.value?.poi)
         const sides = [
             { side: 'a' as const, visible: comparisonBoth.value || !showingSecond.value, items: mapPois.value },
             { side: 'b' as const, visible: comparisonBoth.value || showingSecond.value,
@@ -38,6 +39,7 @@ export function useComparisonMarkers(
         for (const { side, visible, items } of sides) {
             if (!visible) continue
             for (const poi of items) {
+                if (hideFood && poi.category === 'food') continue
                 if (view.comparisonCategory?.value && view.comparisonCategory.value !== poi.category) continue
                 const letter = comparisonLetter(side)
                 const existing = markers.get(poi.id)

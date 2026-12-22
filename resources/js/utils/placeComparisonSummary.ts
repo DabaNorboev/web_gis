@@ -1,8 +1,8 @@
-import { categoryOrder, financeSummary, type PoiCategory } from '@/place-analysis'
+import { categoryOrder, financeSummary, foodSource, type PoiCategory } from '@/place-analysis'
 import { airHourLabel, airReadingLabel, nearestAirStation } from '@/utils/airObservation'
 import { formatCircleFraction, formatMeanNdvi, formatObservationDate, satelliteReasonLabel } from '@/utils/satellite'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
-import type { AnalysisBlockKey } from '@/types/placeAnalysis'
+import type { AnalysisBlockKey, DiningResult } from '@/types/placeAnalysis'
 
 const distanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
 export function comparisonDistanceLabel(metres: number) {
@@ -10,7 +10,7 @@ export function comparisonDistanceLabel(metres: number) {
 }
 
 export interface PlaceComparisonSummary {
-    poi: { finance: string | null; hasErrors: boolean; reasons: Partial<Record<PoiCategory, string>>; loading: boolean; text: string; counts: Partial<Record<PoiCategory, number | null>>; condition: string | null; version: string | null }
+    poi: { foodSource: ReturnType<typeof foodSource>; dining?: DiningResult; finance: string | null; hasErrors: boolean; reasons: Partial<Record<PoiCategory, string>>; loading: boolean; text: string; counts: Partial<Record<PoiCategory, number | null>>; condition: string | null; version: string | null }
     satellite: { loading: boolean; text: string; value: number | null; date: string | null; dateMissing: boolean; coverage: string | null; version: string | null }
     air: { loading: boolean; text: string; value: number | null; stationId: string | null; station: string | null; distance: number | null; hour: string | null; version: string | null }
 }
@@ -31,8 +31,10 @@ export function placeComparisonSummary(
     const poi = blocks.poi.response?.blocks.poi
     const poiData = blocks.poi.response?.radius_m === radius && poi?.status === 'READY' ? poi.data : null
     const reasons: Partial<Record<PoiCategory, string>> = {}
-    let hasErrors = false
+    const source = foodSource(poi)
+    let hasErrors = poi?.dining?.status === 'ERROR'
     for (const key of categoryOrder) {
+        if (key === 'food' && source === 'Cafe_QGIS') continue
         if (poiData?.counts_by_category[key] !== null) continue
         const status = poi?.availability_by_category?.[key]?.status
         if (status === 'ERROR') {
@@ -53,6 +55,8 @@ export function placeComparisonSummary(
     const ndvi = selected?.status === 'READY' ? selected.mean_ndvi : null
     return {
         poi: {
+            foodSource: blocks.poi.response?.radius_m === radius ? source : null,
+            dining: blocks.poi.response?.radius_m === radius ? poi?.dining : undefined,
             loading: blocks.poi.phase === 'loading',
             hasErrors, reasons,
             text: phaseText(blocks.poi, cancelled.includes('poi')) ?? (hasErrors ? 'Сбой части категорий' : ''),

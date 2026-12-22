@@ -162,7 +162,8 @@ test('zone requests belong to the pair and radii, independent of labels, visibil
 test('merged air markers never combine readings from different snapshots', () => {
     const { useComparisonMarkers } = loadModule(file('composables/useComparisonMarkers'), {
         '@/utils/airObservation': loadModule(file('utils/airObservation')),
-        '@/composables/useAnalysisPois': { mapPoiItem: item => item },
+        '@/place-analysis': loadModule(file('place-analysis')),
+        '@/composables/useAnalysisPois': { poiMarkers: block => block.data.items },
     })
     const { comparison, view } = comparisonState()
     const air = (version, id) => ({ snapshot_version: version, stations: [
@@ -172,6 +173,7 @@ test('merged air markers never combine readings from different snapshots', () =>
     comparison.air = vue.shallowRef(air('old', '2'))
     comparison.state = { blocks: { poi: { response: { blocks: { poi: { status: 'READY', data: { items: [poi] } } } } } } }
     const markers = useComparisonMarkers({
+        firstSummary: vue.ref({ poi: {} }), secondSummary: vue.ref({ poi: {} }),
         mapPois: vue.ref([poi]), hiddenMapCategories: vue.ref([]), airData: vue.ref(air('new', '1')),
         mapStations: vue.ref([{ id: '1' }]),
     }, comparison, view)

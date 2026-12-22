@@ -1,0 +1,37 @@
+.pa-dining {
+    margin-block: 10px;
+    padding: 12px;
+    background: var(--pa-surface);
+    border: 1px solid var(--pa-border);
+    border-radius: var(--pa-control-radius);
+    color: var(--pa-ink);
+    font-size: 14px;
+}
+.pa-dining summary { cursor: pointer; font-weight: 600; }
+.pa-dining__body { display: grid; gap: 10px; margin-top: 10px; }
+.pa-dining__body small, .pa-dining__item span { color: var(--pa-muted); }
+.pa-dining__body label { display: flex; align-items: center; gap: 8px; }
+.pa-dining__body .pa-outline { flex: 1; min-width: 0; width: 0; }
+.pa-dining__item {
+    display: grid;
+    width: 100%;
+    padding-block: 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--pa-border);
+    overflow-wrap: anywhere;
+}
+.pa-dining__item:hover { background: var(--pa-accent-soft); }
+.pa-dining-marker {
+    background: var(--pa-accent);
+    color: var(--pa-on-accent);
+    border: 2px solid var(--pa-surface);
+    border-radius: 50%;
+    width: 28px;
+    height: 28px;
+    font-weight: bold;
+}
+.pa-page .pa-dining-popup .maplibregl-popup-content {
+    background: var(--pa-surface);
+    color: var(--pa-ink);
+    padding: 16px 24px 16px 12px;
+}

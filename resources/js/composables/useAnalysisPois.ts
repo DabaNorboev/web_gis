@@ -1,6 +1,6 @@
 import { useMarkerHighlight } from './useMarkerHighlight'
 import { computed, ref, watch, type Ref } from 'vue'
-import { categoryOrder, defaultPoiCategories, poiName, uniquePois, type PoiPreset, type AnalysisTab, type PoiCategory } from '@/place-analysis'
+import { categoryOrder, defaultPoiCategories, foodSource, poiName, uniquePois, type PoiPreset, type AnalysisTab, type PoiCategory } from '@/place-analysis'
 import type { AnalysisPoi, PlaceAnalysisResponse } from '@/types/placeAnalysis'
 
 export function mapPoiItem(poi: AnalysisPoi) {
@@ -8,6 +8,21 @@ export function mapPoiItem(poi: AnalysisPoi) {
         id: poi.id, category: poi.category, name: poiName(poi), ...poi.point,
         distance_m: poi.distance_m, geometry: poi.geometry,
     }
+}
+
+export function poiMarkers(block: PlaceAnalysisResponse['blocks']['poi'], comparing: boolean) {
+    const places = block?.dining?.data
+    const items = block?.data?.items ?? []
+    if (!places) return items.map(mapPoiItem)
+    const markers = items.filter(p => p.category !== 'food').map(mapPoiItem)
+    if (comparing) {
+        for (const p of places.places) markers.push({
+            id: `dining:${places.snapshot}:${p.id}`, category: 'food', name: p.name,
+            lon: p.lon, lat: p.lat, distance_m: p.distance_m,
+            geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+        })
+    }
+    return markers
 }
 
 export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['poi']>, activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>, showObjects: Ref<boolean>) {
@@ -24,8 +39,10 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
         try { window.localStorage.setItem(poiCategoryStorageKey, JSON.stringify(enabled)) } catch { /* Keep the choice in this page. */ }
     })
     function poiCategories(block: PlaceAnalysisResponse['blocks']['poi']) {
-        return categoryOrder.filter(category =>
-            ['grocery', 'pharmacy', 'park', 'official_stop'].includes(category) || block?.coverage?.by_category?.[category] !== undefined)
+        return categoryOrder.filter(category => {
+            if (category === 'food' && foodSource(block) === 'Cafe_QGIS') return false
+            return ['grocery', 'pharmacy', 'park', 'official_stop'].includes(category) || block?.coverage?.by_category?.[category] !== undefined
+        })
     }
     const availablePoiCategories = computed(() => poiCategories(realPoi.value))
     const failedPoiCategories = computed(() => realPoi.value?.status === 'READY'
@@ -49,7 +66,7 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
             hiddenCategories.value = hidden
         },
     })
-    const realMapPois = computed(() => realPoi.value?.status === 'READY' ? realPoi.value.data.items.map(mapPoiItem) : [])
+    const realMapPois = computed(() => poiMarkers(realPoi.value, comparing.value))
     const eligibleMapPois = computed(() => comparing.value
         ? realMapPois.value
         : realMapPois.value.filter(poi => enabledPoiCategories.value.includes(poi.category)))
@@ -60,7 +77,7 @@ export function useAnalysisPois(realPoi: Ref<PlaceAnalysisResponse['blocks']['po
             ? visible.filter(poi => poi.category === activeCategory.value) : visible)
     })
 
-    watch(realMapPois, () => {
+    watch(realPoi, () => {
         selectedPoiId.value = null
         if (realPoi.value?.status === 'READY' && activeCategory.value !== 'all'
             && !shownPoiCategories.value.includes(activeCategory.value)) activeCategory.value = 'all'

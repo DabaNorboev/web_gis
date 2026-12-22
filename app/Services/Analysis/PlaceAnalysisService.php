@@ -4,6 +4,7 @@ namespace App\Services\Analysis;
 
 use App\Services\Addresses\AddressResolverService;
 use App\Services\Air\AirProvider;
+use App\Services\Dining\DiningProvider;
 use App\Services\Geocoding\GeocodingTokens;
 use App\Services\Gis\AnalysisArea;
 use Carbon\CarbonImmutable;
@@ -23,6 +24,7 @@ class PlaceAnalysisService
         private GeocodingTokens $tokens,
         private SatelliteProvider $satellite,
         private AirProvider $air,
+        private DiningProvider $dining,
     ) {}
 
     public function analyze(array $input): array
@@ -68,6 +70,10 @@ class PlaceAnalysisService
                     'coverage' => null, 'completeness' => $key === 'satellite' ? null : ['status' => 'UNKNOWN', 'reason' => 'Расчёт блока завершился ошибкой.'],
                     'calculated_at' => CarbonImmutable::now('UTC')->toISOString()];
             }
+        }
+
+        if (isset($blocks['poi'])) {
+            $blocks['poi']['dining'] = $this->dining->analyze($point, $radius);
         }
 
         return ['analysis_version' => $version, 'place' => $selection ?? ['kind' => $place['kind'], 'label' => $address['label'] ?? null,
