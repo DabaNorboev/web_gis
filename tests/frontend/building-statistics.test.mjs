@@ -11,7 +11,7 @@ test('building statistics ignore a late response even when the map returns to th
     })
     const { useBuildingStatistics } = loadModule(new URL('../../resources/js/composables/useBuildingStatistics.ts', import.meta.url), {
         '@/api/errors': errors,
-        '@/api/buildings': loadModule(new URL('../../resources/js/api/buildings.ts', import.meta.url), { './errors': errors }),
+        '@/api/buildings': loadModule(new URL('../../resources/js/api/buildings.ts', import.meta.url), { './errors': errors, '@/utils/buildingMap': loadModule(new URL('../../resources/js/utils/buildingMap.ts', import.meta.url)) }),
         vue: { ...vue, onBeforeUnmount: action => { dispose = action } },
     }, {
         setTimeout: action => { scheduled = action; return 1 },
@@ -62,12 +62,14 @@ test('building totals require full coverage and consistent category counts', asy
     const errors = loadModule(new URL('../../resources/js/api/errors.ts', import.meta.url), {}, {
         fetch: async () => new Response(JSON.stringify(body)),
     })
-    const api = loadModule(new URL('../../resources/js/api/buildings.ts', import.meta.url), { './errors': errors })
+    const api = loadModule(new URL('../../resources/js/api/buildings.ts', import.meta.url), { './errors': errors, '@/utils/buildingMap': loadModule(new URL('../../resources/js/utils/buildingMap.ts', import.meta.url)) })
     const read = () => api.fetchBuildings({ scope: 'viewport' }, new AbortController(), 1000)
     assert.equal((await read()).total, null)
     body.total = 0
     await assert.rejects(read(), { kind: 'invalid_response' })
     body.total = null
-    body.counts.residential = 0
+    body.counts = { institutions: 1 }
+    await assert.rejects(read(), { kind: 'invalid_response' })
+    body.counts = { residential: 0 }
     await assert.rejects(read(), { kind: 'invalid_response' })
 })

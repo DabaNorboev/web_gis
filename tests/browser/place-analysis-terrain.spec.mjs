@@ -413,14 +413,14 @@ test('building categories color 3D roofs and walls and keep unknown heights flat
         geometry: { type: 'Polygon', coordinates: [[[west, 56.0108], [west + .0002, 56.0108],
             [west + .0002, 56.0111], [west, 56.0111], [west, 56.0108]]] },
     })
-    const features = [footprint('residential', 92.851, 18), footprint('institutions', 92.8515, null)]
+    const features = [footprint('residential', 92.851, 18), footprint('education', 92.8515, null), footprint('unknown', 92.852, 12)]
     await page.route(terrainTiles, route => route.fulfill(terrainReply))
     await page.route('**/api/v1/basemap/imagery/viewport', route => route.fulfill({ json: { provider: 'google_direct' } }))
     await page.route(/^https:\/\/mt1\.google\.com\/vt\//, route =>
         route.fulfill({ ...terrainReply, body: imageryPng }))
     await page.route('**/api/v1/place-analysis/buildings', route => route.fulfill({ json: {
-        scope: route.request().postDataJSON().scope, snapshot_id: 7, total: 2, found: 2, coverage: 'COVERED',
-        counts: { residential: 1, institutions: 1 }, map_limited: false,
+        scope: route.request().postDataJSON().scope, snapshot_id: 7, total: 3, found: 3, coverage: 'COVERED',
+        counts: { residential: 1, education: 1, unknown: 1 }, map_limited: false,
         geometry: { type: 'FeatureCollection', features },
     } }))
     const { flat, relief } = await openAnalysis(page)
@@ -429,7 +429,7 @@ test('building categories color 3D roofs and walls and keep unknown heights flat
     await checkbox.check()
     const buildingDetails = page.getByRole('button', { name: 'Статистика зданий в радиусе' })
     await buildingDetails.press('Enter')
-    await expect(page.getByRole('region', { name: 'Статистика по зданиям' })).toContainText('Всего в наборе: 2')
+    await expect(page.getByRole('region', { name: 'Статистика по зданиям' })).toContainText('Всего в наборе: 3')
     await buildingDetails.press('Space')
     await expect(checkbox).toBeChecked()
     await openMapSettings(page)
@@ -442,17 +442,37 @@ test('building categories color 3D roofs and walls and keep unknown heights flat
         window.__smokeMapIn('.pa-map').jumpTo({ center: [92.8513, 56.011], zoom: 16 })
     })
     await zoomToFootprints()
-    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['institutions', 'residential'])
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['education'])
     await expect.poll(() => categories(layer)).toEqual([])
+    await openMapLayers(page)
+    const expand = async () => {
+        if (!await page.locator('.pa-building-filter[open]').count()) await page.locator('.pa-building-filter summary').click()
+    }
+    await expand()
+    const homes = page.getByRole('checkbox', { name: 'Жилые', exact: true })
+    await expect(homes).not.toBeChecked()
+    await homes.check()
+    const unknown = page.getByRole('checkbox', { name: 'Без категории' })
+    await unknown.check()
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['education', 'residential', 'unknown'])
+    await unknown.uncheck()
+    await openMapSettings(page)
     await relief.click()
     await zoomToFootprints()
-    await expect.poll(() => categories(layer)).toEqual(['residential'])
-    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['institutions'])
+    await expect.poll(() => categories(layer)).toEqual(['residential', 'unknown'])
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['education'])
     const color = await page.evaluate(id => window.__smokeMapIn('.pa-map').getPaintProperty(id, 'fill-extrusion-color'), layer)
     expect(color).toEqual(expect.arrayContaining(['residential', '#88715c']))
+    expect(color.at(-1)).not.toBe('#717780')
+    await openMapLayers(page)
+    await expand()
+    await unknown.check()
+    await expect.poll(() => page.evaluate(id => window.__smokeMapIn('.pa-map').getPaintProperty(id, 'fill-extrusion-color'), layer)).toContain('#717780')
+    await unknown.uncheck()
+    await openMapSettings(page)
     await page.getByRole('button', { name: 'Спутниковый фон', exact: true }).click()
     await expect(page.locator('.pa-imagery-credit')).toBeVisible()
-    await expect.poll(() => categories(layer)).toEqual(['residential'])
+    await expect.poll(() => categories(layer)).toEqual(['residential', 'unknown'])
     expect(await page.evaluate(id => {
         const ids = window.__smokeMapIn('.pa-map').getStyle().layers.map(layer => layer.id)
         return ids.indexOf('pa-imagery-basemap') < ids.indexOf(id)
@@ -461,11 +481,11 @@ test('building categories color 3D roofs and walls and keep unknown heights flat
     await checkbox.uncheck()
     await expect.poll(() => categories(layer)).toEqual([])
     await checkbox.check()
-    await expect.poll(() => categories(layer)).toEqual(['residential'])
+    await expect.poll(() => categories(layer)).toEqual(['residential', 'unknown'])
     await openMapSettings(page)
     await flat.click()
     await expect.poll(() => categories(layer)).toEqual([])
-    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['institutions', 'residential'])
+    await expect.poll(() => categories('pa-categorized-buildings')).toEqual(['education', 'residential'])
 })
 
 test('3D buildings follow the map theme and render on both basemaps', async ({ page }) => {

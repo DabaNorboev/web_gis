@@ -1,4 +1,8 @@
 .pa-building-layer { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--pa-border); }
+.pa-building-filter { padding-inline-start: 20px; font-size: 13px; }
+.pa-building-filter summary { cursor: pointer; padding: 7px 0; }
+.pa-building-filter > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.pa-building-filter .pa-outline { font-size: 12px; padding: 4px 7px; }
 .pa-building-layer svg { flex: none; }
 .pa-building-preview { margin: 0 0 4px; }
 .pa-start .pa-building-stats h2 { font-size: 15px; }
@@ -8,4 +12,4 @@
 .pa-building-distribution .pa-building-ring { flex: 0 0 60px; width: 60px; font-size: 11px; font-variant-numeric: tabular-nums; }
 .pa-building-stats ul { display: grid; flex: 1 1 155px; min-width: 0; gap: 4px; padding: 0; list-style: none; }
 .pa-building-stats li { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 6px; }
-.pa-building-stats li i { width: 9px; height: 9px; border-radius: 50%; }
+.pa-building-filter i, .pa-building-stats li i { flex: none; width: 9px; height: 9px; border-radius: 50%; }

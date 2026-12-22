@@ -59,6 +59,9 @@ class BuildingMap
                         b.raw_data #>> '{tags,amenity}' AS amenity,
                         b.raw_data #>> '{tags,office}' AS office,
                         b.raw_data #>> '{tags,leisure}' AS leisure,
+                        b.raw_data #>> '{tags,shop}' AS shop,
+                        b.raw_data #>> '{tags,tourism}' AS tourism,
+                        b.raw_data #>> '{tags,healthcare}' AS healthcare,
                         b.raw_data #>> '{tags,height}' AS height,
                         b.raw_data #>> '{tags,building:levels}' AS levels,
                         b.raw_data #>> '{tags,min_height}' AS min_height,
@@ -68,22 +71,26 @@ class BuildingMap
                         AND $matches
                 ), classified AS MATERIALIZED (
                     SELECT osm_type, osm_id, geom, height, levels, min_height, min_level, CASE
-                        WHEN building IN ('industrial','warehouse','manufacture','factory')
-                            THEN 'industrial'
-                        WHEN building IN ('school','kindergarten','university','college','hospital','clinic')
-                            OR amenity IN ('school','kindergarten','university','college','hospital','clinic','doctors','dentist')
-                            THEN 'institutions'
-                        WHEN building IN ('sports_centre','sports_hall','stadium','grandstand','theatre','cinema')
-                            OR amenity IN ('cinema','theatre','arts_centre')
-                            OR leisure IN ('sports_centre','sports_hall','stadium','fitness_centre','swimming_pool')
-                            THEN 'leisure'
-                        WHEN building IN ('office','commercial','retail','supermarket','kiosk')
-                            OR amenity IN ('restaurant','cafe','fast_food','food_court','bar','pub')
-                            OR (office IS NOT NULL AND office NOT IN ('','no'))
-                            THEN 'business'
                         WHEN building IN ('residential','apartments','house','detached','semidetached_house',
-                            'terrace','dormitory','bungalow','static_caravan')
-                            THEN 'residential'
+                            'terrace','dormitory','bungalow','static_caravan') THEN 'residential'
+                        WHEN building IN ('garages','garage','parking') THEN 'parking'
+                        WHEN building IN ('industrial','warehouse','manufacture','factory') THEN 'industrial'
+                        WHEN building IN ('school','kindergarten','university','college')
+                            OR amenity IN ('school','kindergarten','university','college') THEN 'education'
+                        WHEN building IN ('hospital','clinic') OR amenity IN ('hospital','clinic','doctors','dentist')
+                            OR healthcare IN ('hospital','clinic','doctor','dentist') THEN 'medical'
+                        WHEN building IN ('theatre','cinema','museum','library') OR tourism = 'museum'
+                            OR amenity IN ('cinema','theatre','arts_centre','library') THEN 'culture'
+                        WHEN building IN ('sports_centre','sports_hall','stadium','grandstand')
+                            OR leisure IN ('sports_centre','sports_hall','stadium','fitness_centre','swimming_pool') THEN 'leisure'
+                        WHEN amenity IN ('restaurant','cafe','fast_food','food_court','bar','pub','ice_cream') THEN 'dining'
+                        WHEN building IN ('retail','supermarket','kiosk') OR amenity = 'marketplace'
+                            OR shop IN ('mall','supermarket','convenience','department_store','bakery','florist',
+                                'greengrocer','kiosk','car','car_parts','alcohol','electronics','butcher','yes') THEN 'retail'
+                        WHEN building IN ('government','police','fire_station','courthouse','civic','public')
+                            OR amenity IN ('townhall','police','fire_station','courthouse') OR office = 'government' THEN 'civic'
+                        WHEN building IN ('office','commercial') OR (office IS NOT NULL AND office NOT IN ('','no'))
+                            THEN 'business'
                         ELSE 'unknown' END AS category
                     FROM matched
                 )

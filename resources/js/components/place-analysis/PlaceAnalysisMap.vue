@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { useDiningMarkers } from '@/composables/useDiningMarkers'
-import type { DiningPlace } from '@/types/placeAnalysis'
 import { Building2, ChevronDown } from '@lucide/vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import MapViewSettings from '@/components/place-analysis/MapViewSettings.vue'
@@ -42,13 +40,12 @@ import { addComparisonLayers, useMapComparison, type ComparisonOverlay } from '@
 import { useMapTerrain } from '@/composables/useMapTerrain'
 import { useMapBuildings } from '@/composables/useMapBuildings'
 import { useMapBuildingShadows } from '@/composables/useMapBuildingShadows'
-import { buildingCategoryLayer, firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
+import { buildingCategories, buildingKeys, defaultBuildings, buildingCategoryLayer, firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
 import { addWindLayers, useMapAir, type AirOverlay } from '@/composables/useMapAir'
 import { useMapCamera, scaleControlWidth } from '@/composables/useMapCamera'
 import { addPoiLayers, useMapPois, type PoiOverlay } from '@/composables/useMapPois'
 
 const props = withDefaults(defineProps<{
-    dining?: DiningPlace[] | null
     comparison: ComparisonOverlay | null
     objects: PoiOverlay
     highlightedStation: string | null
@@ -74,7 +71,7 @@ const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point':
 const PlaceBuildingStats = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceBuildingStats.vue') })
 const toolbar = useTemplateRef<InstanceType<typeof MapToolbar>>('toolbar')
 const { theme, setTheme: setMapTheme } = useMapTheme()
-const { categorizedBuildingsEnabled, buildingShadowsEnabled } = useBuildingPreferences()
+const { categorizedBuildingsEnabled, buildingShadowsEnabled, selectedBuildings } = useBuildingPreferences()
 const showCategories = computed(() => categorizedBuildingsEnabled.value && !props.comparison)
 const canExpandBuildingStats = computed(() => showCategories.value && props.hasSelection)
 const buildingStatsOpen = ref(false)
@@ -101,7 +98,6 @@ const imageryBasemap = useImageryBasemap({
 })
 const { mode: basemapMode, imagery, error: basemapError, select: selectBasemap } = imageryBasemap
 const readyMap = () => mapReady.value ? map : null
-const showDining = useDiningMarkers(readyMap, () => props.dining)
 const { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations } =
     useMapAir(readyMap, props, {
         select: id => emit('select-station', id), openWind: () => emit('open-wind'),
@@ -130,11 +126,12 @@ const { terrainEnabled, terrainError, setTerrainMode, onSourceData: onTerrainSou
 const {
     buildingResult, buildingStatus, buildingRetryable, retryBuildings, categorizedVolumes,
     addBuildingCategories, syncBuildingCategories, syncBuildingsVisibility,
-} = useMapBuildings(readyMap, terrainEnabled, theme, showCategories, props)
+} = useMapBuildings(readyMap, terrainEnabled, theme, showCategories, selectedBuildings, props)
 const viewportBuildingStats = computed(() => showCategories.value && !props.hasSelection ? {
     result: buildingResult.value?.scope === 'viewport' ? buildingResult.value : null,
     status: buildingStatus.value || (buildingResult.value?.scope !== 'viewport' ? 'Ожидание области карты.' : ''),
     retryable: buildingRetryable.value,
+    selected: selectedBuildings.value,
 } : null)
 const { buildingShadowHint, buildingShadowDaylight, addBuildingShadows, scheduleBuildingShadows } =
     useMapBuildingShadows(readyMap, categorizedVolumes, () => ({
@@ -327,7 +324,6 @@ function showCity(point: AnalysisPoint) {
 }
 
 defineExpose({
-    focusDining: (place: DiningPlace) => showDining(place, props.bottomInset?.() ?? 0),
     focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
     fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
     dateSwipeBounds,
@@ -362,8 +358,21 @@ onBeforeUnmount(() => {
                         aria-controls="pa-building-details" label="Статистика зданий в радиусе"
                         @click="buildingStatsOpen = !buildingStatsOpen" />
                 </div>
+                <details v-if="showCategories" class="pa-building-filter">
+                    <summary>Типы зданий · {{ selectedBuildings.length }} из {{ buildingKeys.length }}</summary>
+                    <div>
+                        <button type="button" class="pa-outline" @click="selectedBuildings = [...buildingKeys]">Все</button>
+                        <button type="button" class="pa-outline" @click="selectedBuildings = []">Снять все</button>
+                        <button type="button" class="pa-outline" @click="selectedBuildings = [...defaultBuildings]">По умолчанию</button>
+                    </div>
+                    <label v-for="key in buildingKeys" :key="key" class="pa-layer-row">
+                        <input v-model="selectedBuildings" type="checkbox" :value="key">
+                        <i :style="{ backgroundColor: buildingCategories[key].color }"></i>
+                        <span>{{ buildingCategories[key].label }}</span>
+                    </label>
+                </details>
                 <div v-if="canExpandBuildingStats" v-show="buildingStatsOpen" id="pa-building-details">
-                    <PlaceBuildingStats v-if="buildingStatsOpen" :radius="radius" :retryable="buildingRetryable" @retry="retryBuildings()"
+                    <PlaceBuildingStats v-if="buildingStatsOpen" :selected="selectedBuildings" :radius="radius" :retryable="buildingRetryable" @retry="retryBuildings()"
                         :result="buildingResult?.scope === 'circle' ? buildingResult : null" :status="buildingStatus" />
                     <small v-if="terrainEnabled && buildingResult?.scope === 'circle' && buildingResult.geometry.features.length" class="pa-layer-sub">
                         Объём показан для зданий с высотой или этажностью в OpenStreetMap.
