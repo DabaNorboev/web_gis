@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\Air\AirStationDistances;
 use App\Services\Analysis\PlaceServiceArea;
 use App\Services\Analysis\RetailPoiProvider;
 use App\Services\Analysis\SatelliteProvider;
@@ -82,6 +83,7 @@ class AirSnapshotApiTest extends TestCase
             $this->assertSame('A11_OPERATOR_MAP_INTERPRETATION', $station['coordinate_reason']);
             $this->assertSame(['raw_file' => 'raw/air-project9-api.json', 'source_id' => $id], $station['coordinate_provenance']);
             $this->assertNull($station['distance_m']);
+            $this->assertArrayNotHasKey('recent_rows', $station);
             $this->assertSame('2026-08-15 23:00:00', $station['history']['last_observed_at_raw']);
             $history = $this->getJson($this->historyPath($version, $id))->assertOk()->assertJsonCount(168, 'rows')
                 ->assertJsonPath('station_id', $id)->assertJsonPath('timezone', null)->assertJsonPath('freshness', 'UNKNOWN')->json();
@@ -97,6 +99,18 @@ class AirSnapshotApiTest extends TestCase
         }
         $this->assertSame(10, $zeros);
         $this->exchange('a11', compact('request', 'summary', 'histories'));
+
+        $this->mock(AirStationDistances::class, fn ($mock) => $mock->shouldReceive('nearestFirst')
+            ->andReturnUsing(function ($stations) {
+                if (isset($stations[0]['lon'])) {
+                    $stations[0]['distance_m'] = 0;
+                }
+
+                return $stations;
+            }));
+        $this->postJson('/api/v1/place-analysis', $request)->assertOk()
+            ->assertJsonPath('blocks.air.data.stations.0.recent_rows', array_slice($histories[0]['rows'], -48))
+            ->assertJsonMissingPath('blocks.air.data.stations.1.recent_rows');
 
         $folder = $this->root.'/releases/'.$version;
         $catalogPath = $folder.'/input/raw/air-project9-api.json';
