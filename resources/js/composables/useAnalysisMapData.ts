@@ -2,13 +2,12 @@ import { computed, shallowRef, watch, type Ref } from 'vue'
 import type { PlaceAnalysisResponse, SatelliteData, SatelliteRasterSource } from '@/types/placeAnalysis'
 import type { usePlaceAnalysis } from './usePlaceAnalysis'
 
-// Keep the last contour and catalog while the same place is being refreshed.
+// Retain the contour and catalog only within the same place and radius.
 export function useAnalysisMapData(
     analysis: Pick<ReturnType<typeof usePlaceAnalysis>, 'map' | 'blocks'>,
     appliedRadius: Ref<number>, vegetationEnabled: Ref<boolean>, satelliteNeedsRadius: Ref<boolean>,
 ) {
     const displayedGeometry = shallowRef<PlaceAnalysisResponse | null>(null)
-    const geometryStale = computed(() => !!displayedGeometry.value && (displayedGeometry.value.radius_m !== appliedRadius.value || !analysis.map.value))
     const lastSatelliteCatalog = shallowRef<{ data: SatelliteData; radius: number } | null>(null)
     const satelliteCatalog = computed(() => lastSatelliteCatalog.value?.data ?? null)
     const satelliteData = computed<SatelliteData | null>(() => {
@@ -25,7 +24,8 @@ export function useAnalysisMapData(
             && displayedGeometry.value?.radius_m === appliedRadius.value ? satelliteSelected.value?.layers ?? null : null)
     const satelliteCatalogData = computed(() => satelliteData.value ?? satelliteCatalog.value)
     const satelliteLegend = computed(() => satelliteCatalogData.value?.legend ?? null)
-    watch(analysis.map, value => { if (value) displayedGeometry.value = value }, { flush: 'sync' })
+    watch(appliedRadius, clearPlace, { flush: 'sync' })
+    watch(analysis.map, value => { displayedGeometry.value = value }, { flush: 'sync' })
     watch(satelliteData, value => {
         const response = analysis.blocks.satellite.response
         if (value && response) lastSatelliteCatalog.value = { data: value, radius: response.radius_m }
@@ -43,7 +43,7 @@ export function useAnalysisMapData(
     }
 
     return {
-        displayedGeometry, geometryStale, satelliteCatalog, satelliteData, satelliteStaleRadius,
+        displayedGeometry, satelliteCatalog, satelliteData, satelliteStaleRadius,
         satelliteLayers, satelliteLegend, clearPlace, clearCatalog,
     }
 }

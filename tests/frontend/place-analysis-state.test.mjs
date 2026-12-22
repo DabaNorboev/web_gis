@@ -269,6 +269,31 @@ function setupRequests() {
     return { state, place, pending, requests, stop: () => { scope.stop(); cleanup() } }
 }
 
+test('repeat keeps the accepted parameters and revision, with new attempts and no duplicate in flight', async t => {
+    const { state, requests, pending, stop } = setupRequests()
+    t.after(stop)
+    requests.radius.value = 750
+    requests.start()
+    for (const call of pending) finish(call, { satellite: 'READY' })
+    await nextTurn()
+    requests.chooseSatelliteDate('2024-08-15')
+    requests.changeStations(3000, ['1001'])
+    for (const call of pending.slice(3)) finish(call, { satellite: 'READY' })
+    await nextTurn()
+    const revision = state.revision.value
+    const before = pending.length
+    const ids = Object.values(state.blocks).map(block => block.request.id)
+    requests.repeatAnalysis()
+    requests.repeatAnalysis()
+    const repeated = pending.slice(before).map(call => call.request)
+    assert.deepEqual(repeated.map(call => call.blocks[0]), ['poi', 'satellite', 'air'])
+    assert.ok(repeated.every(call => call.radius_m === 750 && call.place.lon === .1))
+    assert.equal(repeated[1].date, '2024-08-15')
+    assert.deepEqual(repeated[2].stations, { radius_m: 3000, selected_ids: ['1001'] })
+    assert.equal(state.revision.value, revision)
+    assert.ok(Object.values(state.blocks).every(block => !ids.includes(block.request.id)))
+})
+
 test('changing place or disposing the scope cancels a pending radius recalculation', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     const { requests, pending, place, stop } = setupRequests()

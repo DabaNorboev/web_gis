@@ -260,7 +260,7 @@ test('API blocks arrive and retry independently; real POI selection and server c
     expect(errors).toEqual([])
 })
 
-test('date change reloads only satellite; late replies are discarded and radius keeps a marked previous contour', async ({ page }) => {
+test('date change reloads only satellite; late replies are discarded and radius clears the previous contour', async ({ page }) => {
     const routes = []; const calls = []
     await page.route('**/api/v1/place-analysis', route => { calls.push(route.request().postDataJSON()); routes.push(route) })
     await page.goto('/analysis'); await choosePoint(page)
@@ -306,8 +306,8 @@ test('date change reloads only satellite; late replies are discarded and radius 
     await expect(page.getByRole('button', { name: 'Радиус 1000 м', exact: true })).toBeFocused()
     await expect(page.locator('.pa-map-marker')).toHaveCount(0)
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Загрузка…')
-    await expect(page.locator('.pa-map-radius-label')).toHaveText('500 м · предыдущий')
-    await expect(page.getByText('На карте прежний контур · 500 м', { exact: true })).toBeVisible()
+    await expect(page.locator('.pa-map-radius-label')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.__smokeMapIn('.pa-map')?.getSource('pa-radius')?.serialize().data.features)).toEqual([])
     await expect.poll(() => calls.length).toBe(8)
     expect(calls.slice(5).map(call => call.blocks[0]).sort()).toEqual(['air', 'poi', 'satellite'])
     const airIndex = calls.findIndex(call => call.radius_m === 1000 && call.blocks[0] === 'air')
@@ -344,12 +344,16 @@ test('Retry-After unlocks manual retry without repeating other requests', async 
     await showAnalysisSheet(page)
     const retry = card(page, 'poi').locator('#pa-load-poi')
     await expect(card(page, 'poi')).toContainText('Лимит запросов')
+    const repeat = page.getByRole('button', { name: 'Повторить анализ', exact: true })
+    await expect(repeat).toBeDisabled()
     await expect(retry).toBeDisabled()
     await expect(retry).toBeEnabled({ timeout: 5000 })
     expect([...calls].sort()).toEqual(['air', 'poi', 'satellite'])
     await retry.click()
     await expect(card(page, 'poi')).toContainText('Данные недоступны')
     expect(calls.slice(3)).toEqual(['poi'])
+    await repeat.click()
+    await expect.poll(() => calls.slice(4).sort()).toEqual(['air', 'poi', 'satellite'])
 })
 
 test('unavailable providers never display demo objects or measurements; malformed response is retryable', async ({ page }) => {

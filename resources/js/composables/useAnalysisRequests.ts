@@ -11,17 +11,17 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
     const stationRadius = ref(5000)
     const pinnedStations = ref<string[]>([])
     function changeStations(radiusM: number, ids: string[]) {
-        if (authorizationBlocked.value || radiusTimer !== undefined || !hasSelection.value) return
+        if (authorizationBlocked.value || radiusTimer.value !== undefined || !hasSelection.value) return
         if (!Number.isInteger(radiusM) || radiusM < 1000 || radiusM > 20000 || ids.length > 20) return
         stationRadius.value = radiusM
         pinnedStations.value = [...new Set(ids)]
         loadBlock('air')
     }
     const appliedRadius = ref(500)
-    let radiusTimer: ReturnType<typeof setTimeout> | undefined
+    const radiusTimer = shallowRef<ReturnType<typeof setTimeout>>()
     function cancelRadiusChange() {
-        clearTimeout(radiusTimer)
-        radiusTimer = undefined
+        clearTimeout(radiusTimer.value)
+        radiusTimer.value = undefined
     }
     onScopeDispose(cancelRadiusChange)
     const radius = ref<number | string>(500)
@@ -43,6 +43,12 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
     const authorizationBlocked = computed(() => geocodingAuthorizationExpired.value
         || !!geocodingSelection.value && !geocodingSelection.value.selection_token)
     const mapData = useAnalysisMapData(analysis, appliedRadius, vegetationEnabled, satelliteNeedsRadius)
+    const canRepeat = computed(() => !!analysis.input.value && !authorizationBlocked.value && !selectionError.value
+        && radiusTimer.value === undefined && !analysisLoading.value && !Object.values(analysis.blocks).some(block => block.retryBlocked || block.phase === 'stale'))
+
+    function repeatAnalysis() {
+        if (canRepeat.value) void analysis.loadAll()
+    }
 
     function retireGeocodingSelection() {
         cancelRadiusChange()
@@ -89,11 +95,10 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         appliedRadius.value = nextRadius.value
         cancelRadiusChange()
         realDate.value = ''
-        mapData.clearCatalog()
         syncInput()
         satelliteNeedsRadius.value = vegetationEnabled.value
-        radiusTimer = setTimeout(() => {
-            radiusTimer = undefined
+        radiusTimer.value = setTimeout(() => {
+            radiusTimer.value = undefined
             if (!hasSelection.value || authorizationBlocked.value) return
             loadBlock('poi')
             loadBlock('air')
@@ -143,7 +148,7 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
     }
 
     function loadBlock(key: AnalysisBlockKey) {
-        if (authorizationBlocked.value || radiusTimer !== undefined) return
+        if (authorizationBlocked.value || radiusTimer.value !== undefined) return
         syncInput()
         const preserveResponse = key === 'air' ? !!airData.value
             : key === 'satellite' && mapData.satelliteStaleRadius.value !== null
@@ -172,6 +177,6 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         stationRadius, pinnedStations, changeStations, radius, nextRadius, appliedRadius, realDate, satelliteNeedsRadius, mapData, airData, analysisLoading,
         geocodingSelection, geocodingAuthorizationExpired, selectionError, authorizationBlocked,
         acceptAuthorization, retireGeocodingSelection, clearGeocodingSelection, start, resetPlace, applyRadius,
-        setSatelliteEnabled, loadBlock, resumeAnalysis, chooseSatelliteDate,
+        setSatelliteEnabled, loadBlock, resumeAnalysis, chooseSatelliteDate, canRepeat, repeatAnalysis,
     }
 }

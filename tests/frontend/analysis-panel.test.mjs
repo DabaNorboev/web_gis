@@ -8,10 +8,10 @@ import { responseFor, input } from './fixtures/place-analysis.mjs'
 
 const file = name => new URL('../../resources/js/components/place-analysis/' + name, import.meta.url)
 
-test('the previous selection takes precedence over stale geometry and only resume needs authorization', async () => {
+test('the previous selection remains visible and only resume needs authorization', async () => {
     const progress = loadComponent(file('AnalysisProgress.vue'))
     const render = overrides => renderToString(h(progress, {
-        replacingSelection: false, geometryStale: true, mapRadius: 500,
+        replacingSelection: false,
         loading: false, cancelled: true, canResume: false, ...overrides,
     }))
     const loading = await render({ replacingSelection: true, loading: true })
@@ -19,11 +19,11 @@ test('the previous selection takes precedence over stale geometry and only resum
     assert.doesNotMatch(loading, /прежний контур|disabled/)
     assert.match(loading, /Отменить загрузку/)
     const cancelled = await render({})
-    assert.match(cancelled, /прежний контур · 500 м/)
+    assert.doesNotMatch(cancelled, /прежний контур/)
     assert.match(cancelled, /disabled/)
     assert.match(cancelled, /Загрузить анализ/)
     assert.doesNotMatch(await render({ canResume: true }), /disabled/)
-    assert.doesNotMatch(await render({ geometryStale: false, cancelled: false }), /pa-selection-context/)
+    assert.doesNotMatch(await render({ cancelled: false }), /pa-selection-context/)
 })
 
 test('the POI list separates hidden markers from offscreen ones and waits for a ready viewport', async () => {

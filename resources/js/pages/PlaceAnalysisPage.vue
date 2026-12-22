@@ -35,7 +35,7 @@ const {
     pickMode, moveMode, pendingPoint,
 } = primary.draft
 const { nextRadius, analysisLoading, authorizationBlocked, loadBlock, resumeAnalysis, airData, satelliteNeedsRadius } = requests
-const { displayedGeometry, geometryStale } = requests.mapData
+const { displayedGeometry } = requests.mapData
 const { searchMode, localSearchRef } = search
 const { mapDraft, enterPointMode, onMapPoint, onPointDrag, returnToCity, confirmPoint, cancelPoint } = point
 const { placeMenuOpen, togglePlaceMenu, closeHeaderPopovers } = header
@@ -116,8 +116,8 @@ onMounted(() => {
                     <AnalysisStart v-if="!hasSelection" :drafting="pickMode || !!pendingPoint"
                         @search="search.focusAddressSearch" @point="activatePlaceControl" />
                     <div v-else class="pa-panel__details">
-                        <AnalysisProgress :replacing-selection="replacingSelection" :geometry-stale="geometryStale"
-                            :map-radius="mapFrame.radius" :loading="analysisLoading" :cancelled="!!cancelledBlocks.length"
+                        <AnalysisProgress :replacing-selection="replacingSelection"
+                            :loading="analysisLoading" :cancelled="!!cancelledBlocks.length"
                             :can-resume="!authorizationBlocked && !!analysis.input.value"
                             @cancel="analysis.cancelLoading()" @resume="resumeAnalysis" />
 

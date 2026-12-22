@@ -26,7 +26,8 @@ const props = defineProps<{
     visiblePoiIds: readonly string[] | null
 }>()
 const emit = defineEmits<{ open: [AnalysisBlockKey]; poi: [string]; station: [string] }>()
-const { requests, place } = props.primary
+const { requests, place, replacingSelection } = props.primary
+const { canRepeat, repeatAnalysis } = requests
 const { cancelledBlocks } = props.analysis
 const {
     stationRadius, pinnedStations, changeStations, appliedRadius, realDate, satelliteNeedsRadius, airData,
@@ -62,6 +63,8 @@ function toggleStation(id: string) {
 </script>
 
 <template>
+    <button v-if="activeTab === 'overview' && !replacingSelection" class="pa-outline"
+        type="button" :disabled="!canRepeat" @click="repeatAnalysis">Повторить анализ</button>
     <PlaceAnalysisGuide v-if="activeTab !== 'overview'" :key="activeTab" :topic="activeTab" :coverage="currentObservation?.coverage" />
     <PlaceAnalysisResults :tab="activeTab" :blocks="analysis.blocks" :cancelled-blocks="cancelledBlocks"
         :categories="{ failed: failedPoiCategories, enabled: shownPoiCategories }"

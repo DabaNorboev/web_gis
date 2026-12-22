@@ -28,7 +28,7 @@ export function useAnalysisLayers(
     const { requests, replacingSelection, place, hasSelection } = primary
     const { drafting } = primary.draft
     const { realDate, satelliteNeedsRadius, appliedRadius } = requests
-    const { displayedGeometry, geometryStale, satelliteStaleRadius, satelliteData, satelliteLayers } = requests.mapData
+    const { displayedGeometry, satelliteStaleRadius, satelliteData, satelliteLayers } = requests.mapData
     const { historyStation, mapStations, selectedStationId } = history
     const { mobile, geocodingPreview, showMapAndFocus, revealMobileMap } = layout
     const realPoi = computed(() => analysis.blocks.poi.response?.blocks.poi)
@@ -39,7 +39,7 @@ export function useAnalysisLayers(
         area: displayedGeometry.value?.analysis_area ?? null,
         bounds: displayedGeometry.value?.analysis_bounds ?? null,
         radius: displayedGeometry.value?.radius_m ?? appliedRadius.value,
-        stale: geometryStale.value || replacingSelection.value,
+        stale: replacingSelection.value,
     }))
     const {
         satelliteOverlay: normalSatelliteOverlay, satelliteAvailable, satelliteLabel, previewAvailable, activeSatelliteLegend,

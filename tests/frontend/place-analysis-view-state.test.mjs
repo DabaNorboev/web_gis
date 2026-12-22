@@ -200,11 +200,11 @@ test('retained contour and satellite catalog stay scoped to the same point and r
     assert.ok(view.satelliteCatalog.value)
     radius.value = 1000
     analysis.map.value = null
-    assert.equal(view.geometryStale.value, true)
-    assert.equal(view.displayedGeometry.value.radius_m, 500)
+    assert.equal(view.satelliteCatalog.value, null)
+    assert.equal(view.displayedGeometry.value, null)
     assert.equal(view.satelliteLayers.value, null)
     analysis.blocks.satellite.response = null
-    assert.ok(view.satelliteCatalog.value)
+    assert.equal(view.satelliteCatalog.value, null)
     analysis.blocks.poi.error = { code: 'ADDRESS_POINT_CHANGED' }
     assert.equal(view.displayedGeometry.value, null)
     assert.equal(view.satelliteCatalog.value, null)
