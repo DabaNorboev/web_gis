@@ -21,7 +21,8 @@ const sides = computed(() => props.columns.map(column => {
                 <template v-if="data && stats">
                     · ИАР · найдено {{ data.places.length }}
                     <div v-if="stats.median !== null">
-                        Медиана {{ stats.median }} ₽ · от {{ stats.min }} до {{ stats.max }} ₽
+                        Медиана чека {{ stats.median }} ₽
+                        <span v-if="stats.min !== stats.max"> · от {{ stats.min }} до {{ stats.max }} ₽</span>
                         <div>Типов {{ stats.kinds.length }} · кухонь {{ stats.cuisines.length }}</div>
                     </div>
                     <div v-if="data.coverage !== 'COVERED'">Покрытие круга не подтверждено</div>

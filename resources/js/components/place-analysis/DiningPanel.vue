@@ -48,12 +48,13 @@ function focus(place: DiningPlace) {
                 <div role="status">
                     <template v-if="summary.median !== null">
                         <strong>Медиана чека {{ summary.median }} ₽</strong>
-                        <div>От {{ summary.min }} до {{ summary.max }} ₽ · найдено {{ filtered.length }}</div>
+                        <div v-if="summary.min !== summary.max">От {{ summary.min }} до {{ summary.max }} ₽</div>
+                        <div v-if="filtered.length < data.places.length">По фильтрам {{ filtered.length }} из {{ data.places.length }}</div>
                     </template>
-                    <span v-else>В выборке нет совпадений</span>
+                    <span v-else>По фильтрам нет совпадений. Измените тип, кухню или лимит чека.</span>
                 </div>
                 <details v-if="filtered.length">
-                    <summary>По расстоянию по прямой</summary>
+                    <summary>Заведения по расстоянию по прямой</summary>
                     <button v-for="p in filtered" :key="p.id" type="button" class="pa-dining__item" @click="focus(p)">
                         <strong>{{ p.name }} · {{ p.price }} ₽</strong>
                         <span>{{ p.kind }} · {{ p.cuisine }} кухня · {{ comparisonDistanceLabel(p.distance_m) }}</span>
