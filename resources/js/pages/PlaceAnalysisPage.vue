@@ -46,10 +46,10 @@ import { useAnalysisSheet } from '@/composables/useAnalysisSheet'
 import type { AnalysisBlockKey } from '@/types/placeAnalysis'
 import { useSatelliteDisplay } from '@/composables/useSatelliteDisplay'
 import { useSatelliteDateSwipe } from '@/composables/useSatelliteDateSwipe'
-import SatelliteDateDivider from '@/components/place-analysis/SatelliteDateDivider.vue'
 import { useObjectOverlay, useAirOverlay } from '@/composables/useMarkerOverlays'
 import '../../css/place-analysis.css'
 
+const SatelliteDateDivider = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/SatelliteDateDivider.vue') })
 const AirStationList = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/AirStationList.vue') })
 const MapLayersPanel = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/MapLayersPanel.vue') })
 const PlaceAnalysisWind = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisWind.vue') })
