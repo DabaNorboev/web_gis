@@ -62,7 +62,7 @@ function chooseMetric(value: 'pm25' | 'pm10') {
     if (view.value === 'heat') heatMetric.value = value
     else metric.value = value
 }
-const metricLabel = computed(() => currentMetric.value === 'pm10' ? 'PM₁₀' : 'PM2,5')
+const metricLabel = computed(() => currentMetric.value === 'pm10' ? 'PM10' : 'PM2,5')
 const comparisons = computed(() => currentMetric.value === 'both')
 const archiveRows = computed(() => props.state.phase !== 'ready' ? []
     : currentMetric.value === 'pm10' ? pm10Archive.value : props.state.data.rows)
@@ -115,7 +115,7 @@ function reading(row: AirObservation) {
 }
 function hourButtonLabel(row: AirObservation, comparison?: AirObservation) {
     const hour = observationLabel(row.observed_at_raw)
-    return comparison ? `${hour} · PM2,5 ${reading(row)} · PM₁₀ ${reading(comparison)}` : `${hour} · ${reading(row)}`
+    return comparison ? `${hour} · PM2,5 ${reading(row)} · PM10 ${reading(comparison)}` : `${hour} · ${reading(row)}`
 }
 const focusedIndex = ref<number | null>(null)
 const tabIndex = computed(() => focusedIndex.value ?? (rows.value[selectedIndex.value] ? selectedIndex.value : rows.value.length - 1))
@@ -137,7 +137,7 @@ const coverage = computed(() => {
         notes.push(`${comparisons.value ? label + ' ' : ''}${missing} ${noun}`)
     }
     gaps(chart.value.valueCount, metricLabel.value)
-    if (comparisons.value) gaps(chart.value.comparisonCount, 'PM₁₀')
+    if (comparisons.value) gaps(chart.value.comparisonCount, 'PM10')
     return notes.join(' · ')
 })
 const timeTicks = computed(() => {
@@ -242,12 +242,12 @@ function retry() {
                     <div ref="main" class="pa-history__main">
                         <div class="pa-history__heading">
                             <div class="pa-history__title">
-                                <h3 id="pa-air-history">{{ range === 'daily' ? 'История по дням' : comparisons ? 'История PM2,5 и PM₁₀' : currentMetric === 'pm10' ? 'История PM₁₀' : 'История PM2,5' }}</h3>
+                                <h3 id="pa-air-history">{{ range === 'daily' ? 'История по дням' : comparisons ? 'История PM2,5 и PM10' : currentMetric === 'pm10' ? 'История PM10' : 'История PM2,5' }}</h3>
                                 <p v-if="range !== 'daily' && selectedPeriod" class="pa-note">{{ selectedPeriod }}</p>
                                 <p v-if="range !== 'daily' && coverage" class="pa-note pa-air-coverage" role="status">{{ coverage }}</p>
                             </div>
                             <select v-model="range" class="pa-outline"
-                                :aria-label="comparisons ? 'Период общего графика' : currentMetric === 'pm10' ? 'Период графика PM₁₀' : 'Период графика PM2,5'">
+                                :aria-label="comparisons ? 'Период общего графика' : currentMetric === 'pm10' ? 'Период графика PM10' : 'Период графика PM2,5'">
                                 <option value="recent">48 часов</option>
                                 <option value="archive">До 7 дней</option>
                                 <option value="month">30 дней по часам</option>
@@ -265,13 +265,13 @@ function retry() {
                             <button v-if="day" type="button" class="pa-outline" @click="day = ''">К тепловой карте · {{ dateLabel(day) }}</button>
                             <div v-if="hasPm10" class="pa-air-metrics" role="group" aria-label="Показатель графика">
                                 <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm25'" @click="chooseMetric('pm25')">PM2,5</button>
-                                <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm10'" @click="chooseMetric('pm10')">PM₁₀</button>
+                                <button type="button" class="pa-outline" :aria-pressed="currentMetric === 'pm10'" @click="chooseMetric('pm10')">PM10</button>
                                 <button v-if="view !== 'heat'" type="button" class="pa-outline" :aria-pressed="comparisons" @click="metric = 'both'">Вместе</button>
                                 <div v-if="comparisons" class="pa-air-series-key" aria-label="Цвета рядов">
-                                    <span>PM2,5</span><span>PM₁₀</span>
+                                    <span>PM2,5</span><span>PM10</span>
                                 </div>
                             </div>
-                            <p v-if="range === 'month' && !hasPm10" class="pa-note">За эти даты нет числовых измерений PM₁₀.</p>
+                            <p v-if="range === 'month' && !hasPm10" class="pa-note">За эти даты нет числовых измерений PM10.</p>
                             <AirHeatmap v-if="heat" :rows="rows" :selected-hour="selectedHour" :label="metricLabel"
                                 @hour="emit('hour', $event)" @day="day = $event" />
                             <div v-if="!heat && mobile && rows.length" class="pa-air-hour-picker" role="group" aria-label="Почасовые показания станции">
@@ -279,7 +279,7 @@ function retry() {
                                     <template v-if="panelRow">
                                         <time :datetime="panelRow.observed_at_raw.replace(' ', 'T')">{{ observationHour(panelRow.observed_at_raw) }}</time>
                                         <strong><template v-if="comparisons">PM2,5 </template>{{ reading(panelRow) }}</strong>
-                                        <strong v-if="panelComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(panelComparison) }}</strong>
+                                        <strong v-if="panelComparison" class="pa-air-pm10-text">PM10 {{ reading(panelComparison) }}</strong>
                                     </template>
                                     <span v-else>Выбранный час вне периода графика</span>
                                 </div>
@@ -309,7 +309,7 @@ function retry() {
                                             <path v-if="comparisons" :d="chart.secondary.path" class="is-pm10" />
                                         </svg>
                                         <div class="pa-chart__bars" :style="{ [vertical ? 'gridTemplateRows' : 'gridTemplateColumns']: `repeat(${rows.length}, minmax(0, 1fr))` }"
-                                            role="group" :aria-label="comparisons ? 'Выбор часа PM2,5 и PM₁₀' : `Выбор часа ${metricLabel}`" @keydown="moveHourFocus"
+                                            role="group" :aria-label="comparisons ? 'Выбор часа PM2,5 и PM10' : `Выбор часа ${metricLabel}`" @keydown="moveHourFocus"
                                             @pointermove="readHour" @pointerdown="readHour" @pointerleave="clearHour" @pointercancel="pointer = null">
                                             <button v-for="(row, index) in rows" :key="row.observed_at_raw" type="button" class="pa-chart__bin"
                                                 :style="vertical ? { gridRow: rows.length - index } : undefined" :class="{ 'is-active': pointer?.index === index }" :data-missing-reason="row.missing_reason"
@@ -325,7 +325,7 @@ function retry() {
                                             :class="{ 'is-left': pointer.x > 0.5, 'is-above': pointer.y > 0.5, 'is-comparing': comparisons }"
                                             :style="{ '--pointer-x': `${pointer.x * 100}%`, '--pointer-y': `${pointer.y * 100}%` }">
                                             <strong><template v-if="comparisons">PM2,5 </template>{{ reading(activeRow) }}</strong>
-                                            <strong v-if="activeComparison" class="pa-air-pm10-text">PM₁₀ {{ reading(activeComparison) }}</strong>
+                                            <strong v-if="activeComparison" class="pa-air-pm10-text">PM10 {{ reading(activeComparison) }}</strong>
                                             <time :datetime="activeRow.observed_at_raw.replace(' ', 'T')">{{ observationHour(activeRow.observed_at_raw) }}</time>
                                         </div>
                                     </div>
@@ -345,9 +345,9 @@ function retry() {
                     <summary>Таблица значений</summary>
                     <div class="pa-air-values__scroll" role="region" aria-label="Почасовая таблица" tabindex="0">
                         <table>
-                            <caption class="sr-only">Часовые значения {{ comparisons ? 'PM2,5 и PM₁₀' : metricLabel }}. {{ station.name }}</caption>
+                            <caption class="sr-only">Часовые значения {{ comparisons ? 'PM2,5 и PM10' : metricLabel }}. {{ station.name }}</caption>
                             <thead><tr><th scope="col">Время источника</th><th scope="col">{{ metricLabel }}, мкг/м³</th>
-                                <th v-if="comparisons" scope="col">PM₁₀, мкг/м³</th></tr></thead>
+                                <th v-if="comparisons" scope="col">PM10, мкг/м³</th></tr></thead>
                             <tbody>
                                 <tr v-for="(row, index) in rows" :key="row.observed_at_raw">
                                     <td>{{ observationLabel(row.observed_at_raw) }}</td><td>{{ rowLabel(row) }}</td>
@@ -368,8 +368,7 @@ function retry() {
                     </time>
                 </p>
             </div>
-            <p class="pa-note">Значение в выбранной точке неизвестно. Часовой пояс исходных меток и контроль качества неизвестны.</p>
-            <p class="pa-note">{{ station.crs === 'EPSG:4326' ? 'Местоположение по данным источника' : 'Для этого выпуска положение станции неизвестно.' }}</p>
+            <p v-if="station.crs !== 'EPSG:4326'" class="pa-note">Для этого выпуска положение станции неизвестно.</p>
         </div>
     </section>
 </template>

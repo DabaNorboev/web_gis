@@ -4,7 +4,8 @@ import type { PlaceComparisonSummary } from '@/utils/placeComparisonSummary'
 import type { usePlaceComparison } from '@/composables/usePlaceComparison'
 import type { usePlaceComparisonView } from '@/composables/usePlaceComparisonView'
 import { differentFoodSources } from '@/place-analysis'
-import { poiMarkers, type mapPoiItem } from '@/composables/useAnalysisPois'
+import { withDining } from '@/utils/dining'
+import { mapPoiItem } from '@/composables/useAnalysisPois'
 import { airStationMarkers } from '@/utils/airObservation'
 
 type MarkerInputs = {
@@ -24,7 +25,7 @@ export function useComparisonMarkers(
     const { mapPois, hiddenMapCategories, mapStations, airData, firstSummary, secondSummary } = inputs
     const { comparisonBoth, showingSecond, comparisonLetter, comparisonStation, comparisonAirLayer } = view
     const secondPoiBlock = computed(() => comparison.state.blocks.poi.response?.blocks.poi)
-    const secondMapPois = computed(() => poiMarkers(secondPoiBlock.value, true))
+    const secondMapPois = computed(() => withDining(secondPoiBlock.value)?.data?.items.map(mapPoiItem) ?? [])
     const secondMapStations = computed(() => airStationMarkers(comparison.air.value?.stations))
     const secondReadings = computed(() => new Map(comparison.air.value?.stations.flatMap(station =>
         station.latest ? [[station.id, station.latest] as const] : []) ?? []))

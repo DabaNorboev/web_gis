@@ -1,4 +1,4 @@
-import type { BuildingResponse, BuildingScope } from '@/utils/buildingMap'
+import { buildingCategories, type BuildingResponse, type BuildingScope } from '@/utils/buildingMap'
 import { ApiRequestError, requestJson, requestWithinBudget } from './errors'
 
 export function fetchBuildings(scope: BuildingScope, controller: AbortController, timeoutMs: number) {
@@ -11,6 +11,8 @@ export function fetchBuildings(scope: BuildingScope, controller: AbortController
             || body.scope !== scope.scope || !Number.isSafeInteger(body.found) || body.found < 0 || !body.counts
             || !Number.isSafeInteger(body.snapshot_id) || body.snapshot_id <= 0 || typeof body.map_limited !== 'boolean'
             || typeof body.counts !== 'object' || Array.isArray(body.counts)
+            || Object.keys(body.counts).some(key => !Object.hasOwn(buildingCategories, key))
+            || body.geometry.features.some(feature => !Object.hasOwn(body.counts, feature?.properties?.category))
             || Object.values(body.counts).some(count => !Number.isSafeInteger(count) || count < 0)
             || Object.values(body.counts).reduce((sum, count) => sum + count, 0) !== body.found
             || !['COVERED', 'PARTIAL', 'OUTSIDE', 'UNKNOWN'].includes(body.coverage)

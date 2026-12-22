@@ -53,6 +53,7 @@ const offscreenOnMap = computed(() => {
                 <span class="pa-object__number" aria-hidden="true">{{ index + 1 }}</span>
                 <span class="pa-object__body">
                     <strong><component :is="categoryIcons[item.category]" :class="`pa-summary-icon--${item.category}`" :size="14" aria-hidden="true" />{{ poiName(item) }}</strong>
+                    <small v-if="item.diningDetails">{{ item.diningDetails }}</small>
                     <small>{{ formatPoiDistance(item.distance_m) }}<span v-if="item.address"> · {{ item.address }}</span></small>
                     <template v-for="purpose in purposes.get(item.id)" :key="purpose.category">
                         <small v-if="(purposes.get(item.id)?.length ?? 0) > 1 || (poiSubtype(purpose.subtype) && purpose.name)">

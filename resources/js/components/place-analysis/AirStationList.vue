@@ -61,10 +61,9 @@ function stationHour(id: string) {
     <section ref="hourSummary" tabindex="-1" class="pa-air-hour-panel"
         :aria-label="explicitHour ? 'Выбранный час PM2,5' : 'Показания станций'">
         <p><strong>{{ chartOnly ? 'Этот час доступен только на графике'
-            : explicitHour && explicitHour !== defaultAirHour ? 'Архив PM₂.₅ на карте' : 'PM₂.₅ на карте' }}</strong><template v-if="airHour">
+            : explicitHour && explicitHour !== defaultAirHour ? 'Архив PM2,5 на карте' : 'PM2,5 на карте' }}</strong><template v-if="airHour">
             · <time :datetime="airHour.replace(' ', 'T')">{{ observationHour(airHour) }}</time>
         </template></p>
-        <p v-if="airHour && !chartOnly">Актуальность неизвестна.</p>
         <div v-if="!chartOnly" role="status">
             <span v-if="!airHour">{{ defaultAirHour === null ? 'В выпуске нет числовых наблюдений.' : 'Общий час не указан.' }}</span>
             <span v-else-if="hourPhase === 'loading'">Загрузка значений за час…</span>

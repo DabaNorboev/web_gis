@@ -62,9 +62,8 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     expect(dates.slice(0, 2)).toEqual(['2024-05-07', '2024-08-15'])
     await expect(page.getByLabel('Дата снимка')).toHaveValue(dates.sort().at(-1))
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-05-07')
-    await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+    await expect(page.locator('.pa-sat-mean')).toBeVisible()
     await expect(page.getByText('снег на западных возвышенностях', { exact: false })).toBeVisible()
-    await expect(page.locator('[data-satellite-coverage]')).toContainText('круга')
     await showSatelliteInLayers(page)
     await openMapLayers(page)
     const legend = page.getByRole('complementary', { name: 'Слои карты', exact: true })
@@ -88,7 +87,7 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     await page.screenshot({ path: testInfo.outputPath('true-color-2024-05-07.png') })
 
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2026-06-06')
-    await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+    await expect(page.locator('.pa-sat-mean')).toBeVisible()
     await expect(page.getByText('снег на западных возвышенностях', { exact: false })).toHaveCount(0)
     await expect.poll(() => sourceTiles(page, 'pa-satellite-true-color-raster')).toContain('/2026-06-06/true-color/')
     await settleMap(page)
@@ -97,7 +96,7 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     const before = calls.length
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2026-09-09')
-    await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+    await expect(page.locator('.pa-sat-mean')).toBeVisible()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2026-09-09')
     expect(calls.length).toBeGreaterThan(before)
     expect(calls.at(-1).blocks).toEqual(['satellite'])
@@ -114,7 +113,7 @@ test('real A10.2 catalog, two dates, TCI/NDVI, legend, zoom and quick changes', 
     await expect(page.getByRole('dialog', { name: 'Подтвердите точку' })).toBeVisible()
     await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
     await expect.poll(() => calls.some(call => call.place.kind === 'point' && Math.abs(call.place.lon - target.lon) < 1e-6 && Math.abs(call.place.lat - target.lat) < 1e-6)).toBe(true)
-    await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+    await expect(page.locator('.pa-sat-mean')).toBeVisible()
 })
 
 test('real API and a controlled satellite refusal stay independent and retry', async ({ page }) => {
@@ -138,43 +137,22 @@ test('real API and a controlled satellite refusal stay independent and retry', a
     await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
     fail = false
     await page.getByRole('button', { name: 'Повторить загрузку растительности', exact: true }).click()
-    await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+    await expect(page.locator('.pa-sat-mean')).toBeVisible()
     await showSatelliteInLayers(page)
     await expect.poll(() => visibility(page, ndviLayer)).toBe('visible')
 })
 
-test('seasonal and annual NDVI class rasters match the areas displayed for the same circle', async ({ page }) => {
+test('seasonal and annual NDVI pairs use only the swipe divider', async ({ page }) => {
     await page.goto('/')
     await pickPoint(page)
     await openSatellite(page)
     const first = page.getByLabel('Дата снимка', { exact: true })
     const second = page.getByLabel('Дата Б', { exact: true })
-    const mode = page.getByLabel('Режим сравнения')
-    const groups = page.locator('.pa-ndvi-class')
     for (const date of ['2025-06-23', '2024-08-15']) {
         await first.selectOption(date)
         if (!await second.inputValue()) await second.selectOption('2025-08-22')
         await showAnalysisSheet(page)
-        for (const [view, count] of [['changes', 3], ['zones', 4]]) {
-            await mode.selectOption(view)
-            await expect(groups).toHaveCount(count)
-            const displayed = await groups.evaluateAll(buttons => buttons.map(button => ({
-                color: getComputedStyle(button.querySelector('span')).backgroundColor,
-                area: Number(button.textContent.match(/·\s*([\d\s]+)\s*м²/)[1].replace(/\s/g, '')),
-            })))
-            expect(displayed.some(group => group.area > 0)).toBe(true)
-            await expect.poll(() => page.evaluate(() => {
-                const canvas = window.__smokeMapIn('.pa-map').getSource('pa-ndvi-classes-raster')?.getCanvas()
-                if (!canvas) return null
-                const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
-                const areas = {}
-                for (let i = 0; i < pixels.length; i += 4) {
-                    if (!pixels[i + 3]) continue
-                    const color = `rgb(${pixels[i]}, ${pixels[i + 1]}, ${pixels[i + 2]})`
-                    areas[color] = (areas[color] ?? 0) + 100
-                }
-                return areas
-            })).toEqual(Object.fromEntries(displayed.filter(group => group.area).map(group => [group.color, group.area])))
-        }
+        await expect(page.getByLabel('Режим сравнения')).toHaveCount(0)
+        await expect(page.getByRole('slider', { name: 'Шторка сравнения NDVI' })).toBeVisible()
     }
 })

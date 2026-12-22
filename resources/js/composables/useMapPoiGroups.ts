@@ -5,7 +5,7 @@ import { categoryMeta, type PoiCategory } from '@/place-analysis'
 
 export const poiSpacing = 44
 
-export type MapPoi = { id: string; category: PoiCategory; name: string; lon: number; lat: number; distance_m: number; geometry?: Point | Polygon | MultiPolygon; comparisonSides?: string[] }
+export type MapPoi = { diningDetails?: string; id: string; category: PoiCategory; name: string; lon: number; lat: number; distance_m: number; geometry?: Point | Polygon | MultiPolygon; comparisonSides?: string[] }
 
 export function useMapPoiGroups(pois: () => MapPoi[], focusMap: () => void) {
     const poiGroups = new Map<string, { marker: Marker; items: MapPoi[] }>()

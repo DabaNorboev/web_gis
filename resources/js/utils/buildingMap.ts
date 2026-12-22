@@ -2,14 +2,22 @@ import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson'
 import type { ExpressionSpecification, Map as MapLibreMap } from 'maplibre-gl'
 
 export const buildingCategories = {
-    residential: { label: 'Жилые', color: '#88715c' },
-    institutions: { label: 'Образование и медицина', color: '#a82f76' },
-    business: { label: 'Офисы и общепит', color: '#b76414' },
+    education: { label: 'Образование', color: '#8351ac' },
+    medical: { label: 'Медицина', color: '#ce385d' },
+    retail: { label: 'Торговля', color: '#c76b14' },
+    dining: { label: 'Общепит', color: '#da9c10' },
+    business: { label: 'Офисы и коммерческие здания', color: '#3267ba' },
+    civic: { label: 'Общественные и административные', color: '#16828a' },
     leisure: { label: 'Спорт и досуг', color: '#24794f' },
-    industrial: { label: 'Промышленные', color: '#6a4aa0' },
-    unknown: { label: 'Категория неизвестна', color: '#717780' },
+    culture: { label: 'Культура', color: '#bb469e' },
+    industrial: { label: 'Промышленность и склады', color: '#52517d' },
+    parking: { label: 'Гаражи и паркинги', color: '#586e79' },
+    residential: { label: 'Жилые', color: '#88715c' },
+    unknown: { label: 'Без категории', color: '#717780' },
 }
 export type BuildingCategory = keyof typeof buildingCategories
+export const buildingKeys = Object.keys(buildingCategories) as BuildingCategory[]
+export const defaultBuildings = buildingKeys.filter(key => !['residential', 'parking', 'unknown'].includes(key))
 export type BuildingScope = { scope: 'circle'; lon: number; lat: number; radius_m: number }
     | { scope: 'viewport'; west: number; south: number; east: number; north: number; corners: [number, number][] }
 export type BuildingResponse = {
@@ -24,15 +32,12 @@ export type BuildingResponse = {
     }>;
 }
 export const emptyBuildings: FeatureCollection<Polygon | MultiPolygon> = { type: 'FeatureCollection', features: [] }
-export const buildingColorExpression: ExpressionSpecification = [
-    'match', ['get', 'category'],
-    'residential', buildingCategories.residential.color,
-    'institutions', buildingCategories.institutions.color,
-    'business', buildingCategories.business.color,
-    'leisure', buildingCategories.leisure.color,
-    'industrial', buildingCategories.industrial.color,
-    buildingCategories.unknown.color,
-]
+export function buildingColorExpression(selected = buildingKeys, fallback = buildingCategories.unknown.color): ExpressionSpecification {
+    const [first, ...rest] = selected
+    if (!first) return ['literal', fallback]
+    return ['match', ['get', 'category'], first, buildingCategories[first].color,
+        ...rest.flatMap(key => [key, buildingCategories[key].color]), fallback]
+}
 
 export const vectorBasemapSourceId = 'openmaptiles'
 export const buildingCategoryLayer = 'pa-categorized-buildings'

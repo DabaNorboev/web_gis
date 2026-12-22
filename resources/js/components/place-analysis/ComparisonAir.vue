@@ -18,11 +18,11 @@ const readings = computed(() => compareStationReadings(props.first, props.second
 
 <template>
     <p v-if="first.stationId || second?.stationId" class="pa-comparison__note">
-        {{ columns.length === 2 ? 'Оценки PM₂.₅ для выбранных мест нет.' : 'Оценки PM₂.₅ для места А нет.' }}
+        {{ columns.length === 2 ? 'Оценки PM2,5 для выбранных мест нет.' : 'Оценки PM2,5 для места А нет.' }}
     </p>
     <div v-if="readings.sameReading" class="pa-comparison__shared-air">
         <strong>{{ readings.station ? 'Одна станция для обоих · ' + readings.station : 'Одинаковое показание на двух станциях' }}</strong>
-        <p class="pa-comparison__measure">PM₂.₅ <strong>{{ first.text }}</strong> мкг/м³</p>
+        <p class="pa-comparison__measure">PM2,5 <strong>{{ first.text }}</strong> мкг/м³</p>
         <div v-if="readings.station" class="pa-comparison__station-distances">
             <span class="pa-comparison__note">До станции по прямой</span>
             <span v-for="column in columns" :key="column.side" class="pa-comparison__station-distance" :data-side="column.side">
@@ -33,7 +33,7 @@ const readings = computed(() => compareStationReadings(props.first, props.second
         <p class="pa-comparison__note">{{ readings.hour }} · время источника</p>
     </div>
     <div v-else-if="first.stationId || second?.stationId" class="pa-comparison__air-heading">
-        <strong>PM₂.₅ {{ readings.station || !second ? 'на ближайшей станции' : 'на ближайших станциях' }}<template v-if="first.value !== null || second?.value != null"> · мкг/м³</template></strong>
+        <strong>PM2,5 {{ readings.station || !second ? 'на ближайшей станции' : 'на ближайших станциях' }}<template v-if="first.value !== null || second?.value != null"> · мкг/м³</template></strong>
         <span v-if="readings.hour" class="pa-comparison__note">{{ readings.hour }} · время источника</span>
     </div>
     <p v-if="readings.station && !readings.sameReading" class="pa-comparison__equal">Одна станция для обоих · {{ readings.station }}</p>

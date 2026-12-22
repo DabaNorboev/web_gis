@@ -163,7 +163,8 @@ test('merged air markers never combine readings from different snapshots', () =>
     const { useComparisonMarkers } = loadModule(file('composables/useComparisonMarkers'), {
         '@/utils/airObservation': loadModule(file('utils/airObservation')),
         '@/place-analysis': loadModule(file('place-analysis')),
-        '@/composables/useAnalysisPois': { poiMarkers: block => block.data.items },
+        '@/utils/dining': loadModule(file('utils/dining')),
+        '@/composables/useAnalysisPois': { mapPoiItem: item => item },
     })
     const { comparison, view } = comparisonState()
     const air = (version, id) => ({ snapshot_version: version, stations: [
@@ -256,7 +257,7 @@ test('map markers and readings return to single-place selections after compariso
         mapPois: first, eligibleMapPois: first, hiddenMapCategories: vue.ref(['grocery']),
         activeCategory: vue.ref('park'), selectedPoiId: vue.ref('p'), highlightedPoi: vue.ref(null),
         poiNumbers: vue.ref(new Map([['p', 1]])),
-    }, { secondMapPois: second, comparisonPois: second }, view, vue.ref('objects'), comparison.open)
+    }, { secondMapPois: second, comparisonPois: second }, view, vue.ref('objects'), comparison.open, vue.ref(true))
     const air = useAirOverlay({
         mapStations: vue.ref([]), selectedStationId: vue.ref('s'), stationContext: vue.ref(null), hourRows: vue.ref(['single']),
     }, {

@@ -30,15 +30,13 @@ function setThreshold(event: Event, field: 'epsilon' | 'threshold') {
             <input type="number" min="-1" max="1" step="any" required class="pa-select" :value="comparison.threshold"
                 @change="setThreshold($event, 'threshold')">
         </label>
-        <p>{{ comparison.mode === 'changes' ? 'Превышение порога не доказывает статистическую значимость. Узкие полосы вдоль границ объектов могут возникать из-за смещения снимков на один пиксель (10 м).'
-            : 'Площадь выше порога не подтверждает площадь растительности.' }}</p>
         <p v-if="comparison.pending" role="status">Сравниваем пиксели…</p>
         <template v-else-if="comparison.error">
             <p role="status">{{ comparison.error }}</p>
             <button type="button" class="pa-outline" @click="comparison.retry()">Повторить сравнение</button>
         </template>
         <template v-else-if="comparison.groups.length">
-            <p>Доли от общей пригодной части круга. Нажмите на группу, чтобы скрыть или показать её на карте.</p>
+            <p>Доли площади с данными за обе даты</p>
             <button v-for="(group, index) in comparison.groups" :key="group.label" class="pa-outline pa-ndvi-class"
                 type="button" :aria-pressed="group.visible" @click="comparison.toggle(index)">
                 <span :style="{ backgroundColor: group.color }" aria-hidden="true"></span>

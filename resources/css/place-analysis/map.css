@@ -261,6 +261,11 @@
     color: var(--pa-on-accent);
     box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pa-accent);
 }
+.pa-map-station[data-pm-band] {
+    background: var(--station-color, #606060);
+    border-color: white;
+    color: white;
+}
 .pa-map-station__name {
     position: absolute;
     left: 50%;

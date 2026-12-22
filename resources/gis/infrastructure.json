@@ -1,5 +1,6 @@
 {
     "post_office": {"amenity": ["post_office"]},
+    "mfc": {"government": ["public_service"], "brand": ["Мои документы", "Мои Документы"], "name": ["Мои документы", "Мои Документы", "МФЦ"]},
     "library": {"amenity": ["library"]},
     "playground": {"leisure": ["playground"]},
     "food": {"amenity": ["cafe", "restaurant", "fast_food"]},

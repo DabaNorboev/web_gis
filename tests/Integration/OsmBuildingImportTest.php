@@ -283,11 +283,29 @@ class OsmBuildingImportTest extends TestCase
         $this->assertNotNull(DB::selectOne("SELECT to_regclass('building_migration_test.osm_buildings') name")->name);
     }
 
+    public function test_building_categories_use_the_footprint_tags(): void
+    {
+        $tags = [
+            'education' => ['building' => 'school'], 'medical' => ['healthcare' => 'clinic'],
+            'retail' => ['shop' => 'mall'], 'culture' => ['tourism' => 'museum'],
+            'civic' => ['office' => 'government'], 'business' => ['building' => 'office'],
+            'parking' => ['building' => 'garages'], 'industrial' => ['building' => 'warehouse'],
+            'leisure' => ['leisure' => 'sports_hall'], 'unknown' => [],
+        ];
+        $ways = [];
+        foreach (array_values($tags) as $index => $tag) {
+            $ways[] = $this->way(100 + $index, $tag, $this->ring(92.9999, 55.9999, 93.0001, 56.0001));
+        }
+        $this->import($ways);
+        $circle = app(\App\Services\Analysis\BuildingMap::class)->read(['lon' => 93, 'lat' => 56, 'radius_m' => 200]);
+        $this->assertEquals(array_fill_keys(array_keys($tags), 1), (array) $circle['counts']);
+    }
+
     public function test_building_statistics_count_independent_footprints_by_category_and_scope(): void
     {
         $footprint = $this->ring(92.9999, 55.9999, 93.0001, 56.0001);
         $this->import([
-            $this->way(21, ['building' => 'residential', 'height' => '12.5 m', 'building:levels' => '9', 'min_height' => '2'], $footprint),
+            $this->way(21, ['building' => 'residential', 'amenity' => 'cafe', 'height' => '12.5 m', 'building:levels' => '9', 'min_height' => '2'], $footprint),
             $this->way(22, ['building:part' => 'yes'], $footprint),
             $this->way(23, ['amenity' => 'cafe', 'building:levels' => '2'], $footprint),
             $this->way(24, coordinates: $this->ring(93.0199, 55.9999, 93.0201, 56.0001)),
@@ -297,11 +315,11 @@ class OsmBuildingImportTest extends TestCase
         $this->assertSame('COVERED', $circle['coverage']);
         $this->assertSame(2, $circle['total']);
         $this->assertSame(1, $circle['counts']->residential);
-        $this->assertSame(1, $circle['counts']->business);
+        $this->assertSame(1, $circle['counts']->dining);
         $this->assertCount(2, $circle['geometry']['features']);
         $this->assertEquals(['category' => 'residential', 'height_m' => 12.5, 'base_m' => 2, 'height_source' => 'height'],
             $circle['geometry']['features'][0]['properties']);
-        $this->assertEquals(['category' => 'business', 'height_m' => 6, 'base_m' => 0, 'height_source' => 'levels'],
+        $this->assertEquals(['category' => 'dining', 'height_m' => 6, 'base_m' => 0, 'height_source' => 'levels'],
             $circle['geometry']['features'][1]['properties']);
 
         $viewport = $provider->read(['west' => 92.99, 'south' => 55.99, 'east' => 93.03, 'north' => 56.01]);

@@ -123,7 +123,7 @@ API А7 реализован: POST `/api/v1/place-analysis`, адрес/точк
 | `park` | Парки и скверы | OSM |
 | `school`, `kindergarten` | Школы и детские сады | [OSM](../data/osm-education.md) |
 | `post_office`, `library`, `playground`, `food`, `finance` | Почта, библиотеки, площадки, питание, банки и банкоматы | [OSM](../data/osm-infrastructure.md) |
-| `medical`, `sport`, `culture` | Медучреждения, спорт и культурные центры | [OSM](../data/osm-infrastructure.md) |
+| `medical`, `sport`, `culture`, `mfc` | Медучреждения, спорт, культурные центры и МФЦ | [OSM](../data/osm-infrastructure.md) |
 
 Стабильный ID: `osm:node|way|relation:<id>` для OSM; `official-stop:<source_id>` для остановки. Это не адресный ID, не ID группы, не имя и не позиция в ответе. Один объект показывается один раз; совпадение названия/адреса не объединяет объекты.
 
@@ -141,9 +141,9 @@ API А7 реализован: POST `/api/v1/place-analysis`, адрес/точк
 | `source`, `dataset_import_id` | `OpenStreetMap`/`official-stops` и ID активного снимка или `null`. |
 | `observed_at`, `source_updated_at` | Дата наблюдения и дата версии источника или `null`; дата импорта их не заменяет. |
 
-Элементы упорядочены по `distance_m`, затем `id`; порядок не рейтинг. Расстояние до территории не является расстоянием до входа.
+Сортировка по `distance_m`, затем `id` не задаёт рейтинг. Расстояние до территории не указывает расстояние до входа.
 
-- [poi-v5-infrastructure](../data/osm-infrastructure.md#контракт-v5) требует 14 категорий и уникальные пары `id, category`.
+- [poi-v6-infrastructure](../data/osm-infrastructure.md#контракт-v6) требует 15 категорий (v5 — 14 без МФЦ) и уникальные пары `id, category`.
 - `method_version` обязателен. `poi-v4-geography-source-geometry-education` добавляет обе категории образования во все разрезы. Иначе [v3/v2/retail](../data/osm-parks.md).
 - Обязательны `coverage.by_category` (`status`, `reason`, `available_radius_m`) и `completeness.by_category` (`status`, `reason`). Сводный `coverage.status` — `OUTSIDE_SERVICE_AREA`, если все категории вне сервиса; иначе `PARTIAL`, если есть `PARTIAL` или `OUTSIDE_SERVICE_AREA`; иначе `UNKNOWN`, если есть `UNKNOWN`; иначе `COVERED`. Сводная полнота — `PARTIAL`, если есть `PARTIAL`; иначе `UNKNOWN`, если есть `UNKNOWN`; `COMPLETE` только если все `COMPLETE`.
 - [`availability_by_category`](../data/osm-pharmacy.md) содержит `{status: READY|UNAVAILABLE|ERROR, code: null|string, message: string}` для каждой категории.
@@ -192,13 +192,13 @@ POST сохраняет no-store/no-referrer и безопасные ошибк�
 
 [А12](../data/air.md#обновление-и-хранение-а12) читает локальный снимок станций КНЦ СО РАН / air.krasn.ru, проект 9. `coverage: null`, `completeness.status: UNKNOWN`. Если блокировка публикации длится дольше 50 мс, выпуск отсутствует или повреждён, блок возвращает `UNAVAILABLE/AIR_SOURCE_UNAVAILABLE` с `data: null`. POI и спутник независимы.
 
-`data`: `snapshot_version` (SHA-256 готового manifest), `window_raw` (до 168 часов, `begin_inclusive` и `end_exclusive`), `last_success_at` (UTC), `last_observed_at_raw` (исходное время последней строки или `null`, включая строки с пустым значением). `last_numeric_observed_at_raw` — последний исходный час с числовым PM₂.₅ хотя бы у одной станции выпуска, включая ноль. Если числовых наблюдений нет, поле равно `null`. `timezone` и `utc_offset` равны `null`, `time_reason: SOURCE_TIMEZONE_UNCONFIRMED`. `freshness: UNKNOWN`, `scope: STATION_OBSERVATIONS`, `indicator: pm2_5`, `unit: µg/m³`, `aggregation: hourly`.
+`data`: `snapshot_version` (SHA-256 готового manifest), `window_raw` (до 168 часов, `begin_inclusive` и `end_exclusive`), `last_success_at` (UTC), `last_observed_at_raw` (время последней строки, даже пустой, или `null`). `last_numeric_observed_at_raw` — последний час с числовым PM2,5 любой станции, включая ноль, иначе `null`. `timezone` и `utc_offset` равны `null`, `time_reason: SOURCE_TIMEZONE_UNCONFIRMED`. `freshness: UNKNOWN`, `scope: STATION_OBSERVATIONS`, `indicator: pm2_5`, `unit: µg/m³`, `aggregation: hourly`.
 
-`stations`: `id`, `name`, `source: air.krasn.ru/project/9`, `status: UNKNOWN`. Проверенные позиции имеют `lon`, `lat`, `crs: EPSG:4326`, `coordinate_provenance: {raw_file, source_id}` и `coordinate_reason` для [А11](../data/air.md#основание-для-маркеров-и3) или [пилота А12](../data/air.md#пробный-выпуск-а12). Иначе координаты и CRS — `null` с `SOURCE_DATUM_CRS_UNCONFIRMED` или отсутствуют. `distance_m` — метры по прямой от точки анализа (PostGIS geography) или `null`. Сортировка по возрастанию, `null` в конце.
+`stations`: `id`, `name`, `source: air.krasn.ru/project/9`, `status: UNKNOWN`. Для проверенных позиций `lon`, `lat`, `crs: EPSG:4326`, `coordinate_provenance: {raw_file, source_id}` и `coordinate_reason` для [А11](../data/air.md#основание-для-маркеров-и3) или [пилота А12](../data/air.md#пробный-выпуск-а12). Иначе координаты и CRS — `null` с `SOURCE_DATUM_CRS_UNCONFIRMED` или отсутствуют. `distance_m` — метры от точки по прямой (PostGIS geography) или `null`. Сортировка по возрастанию, `null` в конце. У ближайшей с известным расстоянием `recent_rows` — до 48 последних часовых строк окна PM2,5.
 
 Группы `selected` и `unlocated`, `selected`, `counts` и `missing_selected_ids` отражают явный выбор ID. `history` содержит статус `AVAILABLE|UNAVAILABLE`, фактические `first_observed_at_raw` и `last_observed_at_raw`, `row_count`, `null_values`, `missing_hour_bins` и `reason`. `latest` — последняя строка или `null`.
 
-Почасовые GET возвращают метаданные версии сводки, `source` и [часовые строки `rows`](../data/air.md#часовые-строки-http).
+Почасовые GET содержат версию сводки, `source` и [часовые строки `rows`](../data/air.md#часовые-строки-http).
 
 - `/api/v1/air/snapshots/{snapshot_version}/stations/{station_id}/history` — `station_id` и строка на каждый час окна. Неизвестная станция — `404 AIR_STATION_NOT_FOUND`. В коротком окне проверенный ряд PM₁₀ (`pm10_rows`) совпадает с основным по часам, присутствию строк, единице и агрегации. Сбой PM₁₀ сохраняет основной ряд.
 - `/api/v1/air/snapshots/{snapshot_version}/hour?observed_at_raw=…` — исходный час и строка на каждую станцию. Неверный час — `422 AIR_INVALID_HOUR`, час вне окна — `422 AIR_HOUR_OUTSIDE_WINDOW`.

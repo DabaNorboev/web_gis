@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { observationDate } from '@/utils/observationDate'
 import { computed } from 'vue'
-import { TriangleAlert } from '@lucide/vue'
+import { Info, TriangleAlert } from '@lucide/vue'
 import type { SatelliteSelected } from '@/types/placeAnalysis'
 import {
     formatCircleFraction, formatMeanNdvi, formatObservationDate,
@@ -10,6 +10,18 @@ import {
 
 const props = defineProps<{ selected: SatelliteSelected; radius: number }>()
 const selectedCoverage = computed(() => props.selected.coverage)
+const greenShare = computed(() => {
+    const coverage = selectedCoverage.value
+    const bands = coverage?.ndvi_band_pixels
+    if (props.selected.status !== 'READY' || !coverage?.usable_pixels || !bands) return null
+    return formatCircleFraction((bands[3]! + bands[4]!) / coverage.usable_pixels)
+})
+function closeDetails(event: KeyboardEvent) {
+    if (event.currentTarget instanceof HTMLDetailsElement && event.currentTarget.open) {
+        event.stopPropagation()
+        event.currentTarget.open = false
+    }
+}
 const selectedWarningList = computed(() => satelliteWarningMessages(props.selected))
 </script>
 
@@ -23,19 +35,24 @@ const selectedWarningList = computed(() => satelliteWarningMessages(props.select
         </p>
         <dl class="pa-sat-meta">
             <div class="pa-sat-mean">
-                <dt>Средний NDVI в круге</dt>
+                <dt>Средний NDVI</dt>
                 <dd>{{ formatMeanNdvi(selected.mean_ndvi) }}</dd>
             </div>
-            <div class="pa-sat-context">
-                <dt class="sr-only">Дата снимка и радиус</dt>
-                <dd>А · <time :datetime="selected.date ?? undefined">{{ observationDate(selected.date) }}</time> · Радиус {{ radius }} м</dd>
+            <div v-if="greenShare" class="pa-sat-green">
+                <dt>Озеленение</dt>
+                <dd>{{ greenShare }}</dd>
             </div>
-            <div v-if="selectedCoverage" data-satellite-coverage>
-                <dt class="sr-only">Пригодные данные NDVI</dt>
-                <dd>Данные для {{ formatCircleFraction(selectedCoverage.usable_fraction) }} круга</dd>
-            </div>
-            <div class="pa-sat-source"><dt class="sr-only">Источник</dt><dd>Copernicus Sentinel-2 L2A</dd></div>
         </dl>
+        <details class="pa-sat-context" @keydown.esc="closeDetails">
+            <summary>
+                <span><time :datetime="selected.date ?? undefined">{{ observationDate(selected.date) }}</time> · {{ radius }} м<template
+                    v-if="selectedCoverage && selectedCoverage.usable_fraction < 1"> · <span data-satellite-coverage>Покрытие {{ formatCircleFraction(selectedCoverage.usable_fraction) }}</span></template></span>
+                <Info :size="16" aria-hidden="true" />
+                <span class="sr-only">Источник и метод расчёта NDVI</span>
+            </summary>
+            <p>Снимок Copernicus Sentinel-2 L2A. Покрытие показывает, какая часть круга пригодна для расчёта NDVI.</p>
+            <p v-if="greenShare">Озеленение — оценка по снимку. Это доля пригодной площади с NDVI ≥ 0,4.</p>
+        </details>
         <div v-if="selectedWarningList.length" class="pa-alert pa-alert--warning" role="status">
             <TriangleAlert :size="16" aria-hidden="true" />
             <div><p v-for="message in selectedWarningList" :key="message">{{ message }}</p></div>

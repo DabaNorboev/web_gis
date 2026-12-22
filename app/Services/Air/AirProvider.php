@@ -65,6 +65,11 @@ class AirProvider
                 ] + $this->mapPosition($station, $release['station_catalog']);
             }
             $stations = $this->distances->nearestFirst($stations, $point);
+            if (isset($stations[0]['distance_m'])) {
+                $stations[0]['recent_rows'] = $this->hourlyRows(
+                    $release['window_raw'], $release['series'][$stations[0]['id']] ?? [], 48
+                );
+            }
             $ids = array_column($stations, 'id');
             $found = array_intersect($selectedIds, $ids);
             $data = $this->metadata($release) + [
@@ -119,18 +124,24 @@ class AirProvider
             return ['code' => 'AIR_STATION_NOT_FOUND'];
         }
 
-        $rows = [];
-        $window = $release['window_raw'];
-        $end = $this->sourceHour($window['end_exclusive']);
-        for ($hour = $this->sourceHour($window['begin_inclusive']); $hour < $end; $hour = $hour->modify('+1 hour')) {
-            $time = $hour->format('Y-m-d H:i:s');
-            $rows[] = $release['series'][$time] ?? $this->observation($time, null, false);
-        }
-
+        $rows = $this->hourlyRows($release['window_raw'], $release['series']);
         $data = $this->metadata($release) + ['station_id' => $id, 'source' => self::SOURCE, 'rows' => $rows];
         $pm10 = $this->pm10Rows($release['pm10_source'], $id, $rows);
 
         return $pm10 === null ? $data : $data + ['pm10_rows' => $pm10];
+    }
+
+    private function hourlyRows(array $window, array $series, int $limit = 168): array
+    {
+        $end = $this->sourceHour($window['end_exclusive']);
+        $start = max($this->sourceHour($window['begin_inclusive']), $end->modify("-{$limit} hours"));
+        $rows = [];
+        for ($hour = $start; $hour < $end; $hour = $hour->modify('+1 hour')) {
+            $time = $hour->format('Y-m-d H:i:s');
+            $rows[] = $series[$time] ?? $this->observation($time, null, false);
+        }
+
+        return $rows;
     }
 
     public function archiveHistory(string $version, string $id, AirDailyHistory $archive, bool $hourly): array
@@ -306,6 +317,7 @@ class AirProvider
             if ($release['last_observed_at_raw'] !== ($observationTimes === [] ? null : max($observationTimes))) {
                 return null;
             }
+            $recentStart = $this->sourceHour($window['end_exclusive'])->modify('-48 hours')->format('Y-m-d H:i:s');
             $latest = $series = [];
             $lastNumeric = null;
             foreach (explode("\n", rtrim($metadata['observations.jsonl'], "\n")) as $line) {
@@ -332,6 +344,8 @@ class AirProvider
                 }
                 if ($stationId !== null) {
                     $series[$time] = $row;
+                } elseif ($version === null && $time >= $recentStart) {
+                    $series[$id][$time] = $row;
                 }
             }
 

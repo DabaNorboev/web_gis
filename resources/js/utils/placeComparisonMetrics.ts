@@ -2,12 +2,12 @@ import { categoryMeta, categoryOrder } from '@/place-analysis'
 import type { PlaceComparisonSummary } from './placeComparisonSummary'
 
 export function comparePoiCounts(columns: readonly (PlaceComparisonSummary['poi'] | undefined)[]) {
-    const separateDining = columns.some(poi => poi?.dining)
-    const rows = categoryOrder.filter(key => key !== 'food' || !separateDining).map(key => ({
+    const hasDining = columns.some(poi => poi?.dining)
+    const rows = categoryOrder.map(key => ({
         key, label: categoryMeta[key].label,
         counts: columns.map(poi => poi?.counts[key]),
-    })).filter(row => row.counts.some(count => count !== undefined) || ['official_stop', 'grocery', 'pharmacy', 'park'].includes(row.key))
-    const equal = rows.filter(({ counts: [a, b] }) => a != null && a === b)
+    })).filter(row => (row.key === 'food' && hasDining) || row.counts.some(count => count !== undefined) || ['official_stop', 'grocery', 'pharmacy', 'park'].includes(row.key))
+    const equal = rows.filter(({ key, counts: [a, b] }) => !(key === 'food' && hasDining) && a != null && a === b)
     const different = rows.filter(row => !equal.includes(row))
     const maximum = Math.max(1, ...different.flatMap(row => row.counts.map(count => count ?? 0)))
     return { equal, different, maximum }

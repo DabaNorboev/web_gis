@@ -44,7 +44,8 @@ defineExpose({
                     <component :is="categoryIcons[poi.category]" aria-hidden="true" :size="16" />
                     <span class="pa-object__body">
                         <strong>{{ poi.name }}</strong>
-                        <small v-if="poi.comparisonSides">{{ poi.comparisonSides.join(' и ') }}</small>
+                        <small v-if="poi.diningDetails">{{ poi.diningDetails }}</small>
+                    <small v-if="poi.comparisonSides">{{ poi.comparisonSides.join(' и ') }}</small>
                         <small v-else>{{ formatPoiDistance(poi.distance_m) }}</small>
                     </span>
                 </button>

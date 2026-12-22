@@ -5,6 +5,7 @@ import type { SiteTheme } from '@/composables/useSiteTheme'
 
 const open = defineModel<boolean>('open', { required: true })
 const siteTheme = defineModel<SiteTheme>('theme', { required: true })
+const groupPois = defineModel<boolean>('groupPois', { required: true })
 const placeComparisonEnabled = defineModel<boolean>('comparison', { required: true })
 defineProps<{ vegetationEnabled: boolean }>()
 const emit = defineEmits<{ vegetation: [enabled: boolean] }>()
@@ -46,6 +47,10 @@ defineExpose({ openVegetationSettings })
             <label class="pa-layer-row">
                 <input v-model="placeComparisonEnabled" type="checkbox">
                 <span>Сравнение мест</span>
+            </label>
+            <label class="pa-layer-row">
+                <input v-model="groupPois" type="checkbox">
+                <span>Группировать объекты на карте</span>
             </label>
             <h2>Дополнительные данные</h2>
             <label class="pa-layer-row">

@@ -65,7 +65,7 @@ const ndviLegendOpen = ref(true)
     </section>
     <div v-if="(!comparing && checked.stations && air.mapped) || (air.active && (air.arrow || air.line || (checked.radius && air.area)))" class="pa-legend">
         <strong class="pa-legend__title">Условные обозначения</strong>
-        <div v-if="checked.stations && air.mapped" class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> <span>Станция мониторинга. Число — концентрация мелких частиц PM₂.₅ в мкг/м³ (микрограммах на кубометр). Общий час указан во вкладке «Воздух».</span></div>
+        <div v-if="checked.stations && air.mapped" class="pa-legend__row"><RadioTower class="pa-legend__icon" :size="14" aria-hidden="true" /> <span>Станция мониторинга. Число — концентрация мелких частиц PM2,5 в мкг/м³ (микрограммах на кубометр). От зелёного к бордовому концентрация растёт. Серый — без оценки. Общий час указан во вкладке «Воздух».</span></div>
         <div v-if="air.arrow" class="pa-legend__row"><Wind class="pa-legend__icon" :size="14" aria-hidden="true" /> Стрелка показывает, куда дует ветер</div>
         <div v-if="air.line" class="pa-legend__row"><span class="pa-wind-line-key" aria-hidden="true" /> Выбранное место и станция</div>
         <div v-if="checked.radius && air.area" class="pa-legend__row"><CircleDashed class="pa-legend__icon" :size="14" aria-hidden="true" /> Радиус анализа ({{ radius }} м)</div>

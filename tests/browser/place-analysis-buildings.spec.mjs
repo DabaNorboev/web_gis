@@ -11,7 +11,7 @@ test('building statistics switch from the visible map to the confirmed radius', 
         const total = input.scope === 'circle' ? 3 : 5
         return route.fulfill({ json: { snapshot_id: 7, scope: input.scope, found: total,
             coverage: input.scope === 'circle' ? 'PARTIAL' : 'COVERED', total: input.scope === 'circle' ? null : total,
-            counts: { residential: total - 1, unknown: 1 },
+            counts: { education: total - 1, unknown: 1 },
             map_limited: false, geometry: { type: 'FeatureCollection', features: [] } } })
     })
     await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: {} }))
@@ -49,8 +49,25 @@ test('building statistics switch from the visible map to the confirmed radius', 
     await expect(page.getByText('Выберите адрес или точку на карте.')).toHaveCount(0)
     await expect(ring).toBeVisible()
     await expect(ring).toHaveText('')
+    await expect(ring).toHaveAttribute('style', /conic-gradient.*100%/)
+    await expect(ring).not.toHaveAttribute('style', /80%/)
+    await expect(sidebarStats).toContainText('В выбранных категориях: 4')
+    const beforeToggle = scopes.length
+    await layers.press('Enter')
+    await page.locator('.pa-building-filter summary').click()
+    const unknown = layersPanel.getByRole('checkbox', { name: 'Без категории' })
+    await expect(unknown).not.toBeChecked()
+    await unknown.press('Space')
     await expect(ring).toHaveAttribute('style', /conic-gradient.*80%.*100%/)
-    await expect(sidebarStats.locator('li').filter({ hasText: 'Категория неизвестна' })).toContainText('1')
+    await expect(sidebarStats.locator('li').filter({ hasText: 'Без категории' })).toContainText('1')
+    await layersPanel.getByRole('button', { name: 'Снять все' }).click()
+    await expect(ring).toHaveCount(0)
+    await layersPanel.getByRole('button', { name: 'По умолчанию', exact: true }).click()
+    await expect(unknown).not.toBeChecked()
+    await expect(ring).toBeVisible()
+    await page.locator('.pa-building-filter summary').click()
+    await layers.press('Enter')
+    expect(scopes).toHaveLength(beforeToggle)
     expect(scopes.at(-1)).toMatchObject({ scope: 'viewport' })
 
     await page.getByRole('button', { name: 'Точка на карте', exact: true }).press('Enter')
@@ -70,6 +87,7 @@ test('building statistics switch from the visible map to the confirmed radius', 
     await expect(circle).toContainText('Здания в круге радиусом 500 м')
     await expect(circle).toContainText('Общее число зданий неизвестно')
     await expect(circle).toContainText('Найдено в доступных данных: 3')
+    await expect(circle).toContainText('В выбранных категориях: 2')
     await expect(circle.locator('.pa-building-ring')).toHaveCount(0)
     await disclosure.press('Space')
     await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
@@ -81,4 +99,30 @@ test('building statistics switch from the visible map to the confirmed radius', 
     await expect(buildings).not.toBeChecked()
     await expect(disclosure).toHaveCount(0)
     await expect(circle).toHaveCount(0)
+})
+
+test('building statistics omit an empty classified ring and remember the unknown category', async ({ page }) => {
+    await page.route('**/api/v1/place-analysis/buildings', route => route.fulfill({ json: {
+        snapshot_id: 7, scope: 'viewport', found: 2, total: 2, coverage: 'COVERED',
+        counts: { unknown: 2 }, map_limited: false, geometry: { type: 'FeatureCollection', features: [] },
+    } }))
+    await page.goto('/')
+    await showAnalysisSheet(page)
+    const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
+    await layers.press('Enter')
+    await page.getByRole('checkbox', { name: 'Категории и статистика зданий' }).check()
+    const stats = page.getByRole('region', { name: 'Статистика по зданиям' })
+    await expect(stats).toContainText('В выбранных категориях: 0')
+    const ring = stats.locator('.pa-building-ring')
+    await expect(ring).toHaveCount(0)
+    await page.locator('.pa-building-filter summary').click()
+    const unknown = page.getByRole('checkbox', { name: 'Без категории' })
+    await unknown.check()
+    await expect(ring).toHaveAttribute('style', /conic-gradient.*100%/)
+    await page.reload()
+    await showAnalysisSheet(page)
+    await layers.press('Enter')
+    await page.locator('.pa-building-filter summary').click()
+    await expect(unknown).toBeChecked()
+    await expect(ring).toHaveAttribute('style', /conic-gradient.*100%/)
 })

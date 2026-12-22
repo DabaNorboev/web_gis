@@ -16,7 +16,6 @@ const props = defineProps<{
     satelliteScope: 'territory' | 'circle'
     appliedRadius: number
     date: string
-    classMode?: boolean
     previewAvailable: boolean
     previewVisible: boolean
 }>()
@@ -52,7 +51,6 @@ const comparableSatelliteDates = computed(() => {
         <div v-if="swipe.pair && !disabled" class="pa-ndvi-pair__result">
             <template v-if="swipe.pair.common_pixels">
                 <div class="pa-ndvi-delta">Разница NDVI (Б − А) <strong>{{ deltaLabel(swipe.pair.delta_ndvi) }}</strong></div>
-                <p>Для обеих дат пригодно {{ formatCircleFraction(swipe.pair.common_fraction) }} круга. Средние рассчитаны по этой части.</p>
                 <dl class="pa-ndvi-dates" aria-label="Средний NDVI по общим пикселям">
                     <div><dt>А · {{ observationDate(date) }}</dt><dd>{{ formatMeanNdvi(swipe.pair.meanA) }}</dd></div>
                     <div><dt>Б · {{ observationDate(swipe.dateB) }}</dt><dd>{{ formatMeanNdvi(swipe.pair.meanB) }}</dd></div>
@@ -67,9 +65,7 @@ const comparableSatelliteDates = computed(() => {
                 <p v-for="message in warningsB" :key="message">{{ message }}</p>
             </div>
         </div>
-        <slot />
-        <p v-if="!classMode && !disabled && !swipe.available">Для шторки нужны слои обеих дат.</p>
-        <p v-if="swipe.pair?.common_pixels && !disabled">На разницу влияют сезон и условия съёмки.</p>
+        <p v-if="!disabled && !swipe.available">Для шторки нужны слои обеих дат.</p>
     </section>
     <div class="pa-sat-mode" role="group" aria-label="Вид спутниковых данных">
         <button class="pa-sat-mode__button" :class="{ 'is-active': satelliteMode === 'snapshot' }" type="button"
@@ -99,7 +95,7 @@ const comparableSatelliteDates = computed(() => {
             </div>
             <div class="pa-field pa-sat-field pa-sat-field--scope">
                 <label class="pa-sat-field__label" for="pa-sat-scope"><Scan :size="16" aria-hidden="true" />Область на карте</label>
-                <select id="pa-sat-scope" class="pa-select" :disabled="classMode" :value="classMode ? 'circle' : satelliteScope"
+                <select id="pa-sat-scope" class="pa-select" :value="satelliteScope"
                     @change="emit('satellite-scope', ($event.target as HTMLSelectElement).value as 'territory' | 'circle')">
                     <option value="circle">Только круг анализа</option>
                     <option value="territory">Вся подготовленная территория</option>
@@ -124,8 +120,8 @@ const comparableSatelliteDates = computed(() => {
             <button type="button" class="pa-outline" @click="emit('date-b', '')">Убрать Б</button>
         </template>
     </div>
-    <details v-show="comparableSatelliteDates.length > 1" class="pa-sat-details">
-        <summary>Сравнить даты</summary>
+    <details v-show="!swipe.dateB && comparableSatelliteDates.length > 1" class="pa-sat-details">
+        <summary>NDVI по датам</summary>
         <table class="pa-sat-comparison">
             <caption>Растительность в круге {{ appliedRadius }} м</caption>
             <thead>
@@ -135,7 +131,7 @@ const comparableSatelliteDates = computed(() => {
                 <tr v-for="release in comparableSatelliteDates" :key="release.date">
                     <th scope="row">
                         <button class="pa-sat-comparison__date" type="button" :aria-pressed="date === release.date"
-                            :disabled="disabled" @click="release.date === swipe.dateB ? emit('swap') : emit('date', release.date)">{{ formatObservationDate(release.date) }}</button>
+                            :disabled="disabled" @click="emit('date', release.date)">{{ formatObservationDate(release.date) }}</button>
                         <span v-if="release.warnings.length" class="pa-sat-comparison__warning">С ограничением</span>
                     </th>
                     <td>{{ formatMeanNdvi(release.mean_ndvi) }}</td>
@@ -143,6 +139,5 @@ const comparableSatelliteDates = computed(() => {
                 </tr>
             </tbody>
         </table>
-        <p class="pa-note">Процент показывает, для какой части круга есть пригодные данные снимка.</p>
     </details>
 </template>

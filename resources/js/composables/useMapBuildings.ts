@@ -2,7 +2,7 @@ import { computed, watch, type Ref } from 'vue'
 import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import { useBuildingStatistics } from '@/composables/useBuildingStatistics'
 import { buildingCategoryLayer, buildingColorExpression, buildingsMinZoom, emptyBuildings,
-    firstLabelLayer, vectorBasemapSourceId, type BuildingScope } from '@/utils/buildingMap'
+    firstLabelLayer, vectorBasemapSourceId, type BuildingCategory, type BuildingScope } from '@/utils/buildingMap'
 import type { AnalysisPoint, MapDraft } from '@/place-analysis'
 import type { Polygon } from 'geojson'
 import type { MapTheme } from '@/utils/mapTheme'
@@ -46,6 +46,7 @@ export function useMapBuildings(
     terrainEnabled: Readonly<Ref<boolean>>,
     theme: Readonly<Ref<MapTheme>>,
     enabled: Readonly<Ref<boolean>>,
+    selected: Readonly<Ref<BuildingCategory[]>>,
     props: BuildingView,
 ) {
     const { buildingResult, buildingStatus, buildingRetryable, retryBuildings: retryStatistics, update: updateStatistics } = useBuildingStatistics()
@@ -76,16 +77,33 @@ export function useMapBuildings(
         () => props.radius, () => props.coveredBottom, () => props.draft.pickMode, () => props.draft.moveMode,
     ], syncBuildingCategories)
 
+    const volumeColor = computed(() => buildingColorExpression(selected.value, buildingsColors[theme.value]))
+    function flatFilter(volumes: boolean): ExpressionSpecification {
+        const visible: ExpressionSpecification = ['in', ['get', 'category'], ['literal', selected.value]]
+        return volumes ? ['all', visible, ['!', hasCategorizedVolume]] : visible
+    }
+    watch(selected, () => {
+        const map = getMap()
+        if (map?.getLayer(buildingCategoryLayer)) {
+            map.setFilter(buildingCategoryLayer, flatFilter(map.getLayoutProperty(categorizedBuildings3dLayer, 'visibility') === 'visible'))
+        }
+    })
+    watch(volumeColor, color => {
+        const map = getMap()
+        if (map?.getLayer(categorizedBuildings3dLayer)) map.setPaintProperty(categorizedBuildings3dLayer, 'fill-extrusion-color', color)
+    })
+
     function addBuildingCategories(instance: MapLibreMap) {
         instance.addSource(buildingCategoryLayer, { type: 'geojson', data: buildingResult.value?.geometry ?? emptyBuildings })
         instance.addLayer({ id: buildingCategoryLayer, type: 'fill', source: buildingCategoryLayer,
-            paint: { 'fill-color': buildingColorExpression, 'fill-opacity': .72, 'fill-outline-color': buildingColorExpression },
+            filter: flatFilter(false),
+            paint: { 'fill-color': buildingColorExpression(), 'fill-opacity': .72, 'fill-outline-color': buildingColorExpression() },
         }, firstLabelLayer(instance))
         instance.addLayer({
             id: categorizedBuildings3dLayer, type: 'fill-extrusion', source: buildingCategoryLayer,
             minzoom: buildingsMinZoom, layout: { visibility: 'none' }, filter: hasCategorizedVolume,
             paint: {
-                'fill-extrusion-color': buildingColorExpression,
+                'fill-extrusion-color': volumeColor.value,
                 'fill-extrusion-height': categorizedHeight,
                 'fill-extrusion-base': categorizedBase,
                 'fill-extrusion-opacity': .88,
@@ -102,7 +120,7 @@ export function useMapBuildings(
         const showCategories = showVolume && !!categorizedVolumes.value
         const visibility = showCategories ? 'visible' : 'none'
         if (map.getLayoutProperty(categorizedBuildings3dLayer, 'visibility') !== visibility) {
-            map.setFilter(buildingCategoryLayer, showCategories ? ['!', hasCategorizedVolume] : null)
+            map.setFilter(buildingCategoryLayer, flatFilter(showCategories))
             map.setLayoutProperty(categorizedBuildings3dLayer, 'visibility', visibility)
         }
         const basemapVisibility = showVolume && !showCategories ? 'visible' : 'none'

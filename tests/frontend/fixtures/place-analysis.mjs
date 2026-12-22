@@ -137,11 +137,11 @@ export function infrastructureResponse(request = input) {
     const response = responseFor(request, { poi: 'READY' })
     const block = response.blocks.poi
     if (!block) return response
-    block.method_version = 'poi-v5-infrastructure'
+    block.method_version = 'poi-v6-infrastructure'
     const data = block.data
     data.dataset_by_category = {}
     block.availability_by_category = {}
-    const keys = [...categories, 'school', 'kindergarten', 'post_office', 'library', 'playground', 'food', 'finance', 'medical', 'sport', 'culture']
+    const keys = [...categories, 'school', 'kindergarten', 'post_office', 'library', 'playground', 'food', 'finance', 'medical', 'sport', 'culture', 'mfc']
     for (const [i, key] of keys.entries()) {
         block.coverage.by_category[key] = coverage()
         block.completeness.by_category[key] = completeness()

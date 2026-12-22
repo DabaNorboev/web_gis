@@ -35,10 +35,10 @@ function useWindResource<Key, Data>(key: Readonly<Ref<Key | null>>, load: (key: 
     return { state, retry: () => { attempt.value++ } }
 }
 
-export function useMapWind(enabled: Readonly<Ref<boolean>>, link: Readonly<Ref<StationLink | null>>) {
+export function useMapWind(enabled: Readonly<Ref<boolean>>, link: Readonly<Ref<StationLink | null>>, currentEnabled = enabled) {
     const roseOpen = ref(false)
     watch(enabled, value => { if (!value) roseOpen.value = false }, { flush: 'sync' })
-    const current = useWindResource(computed(() => enabled.value ? true : null), (_, signal) => fetchCurrentWeather(signal))
+    const current = useWindResource(computed(() => currentEnabled.value ? true : null), (_, signal) => fetchCurrentWeather(signal))
     const rose = useWindResource(computed(() => enabled.value && roseOpen.value ? true : null), (_, signal) => fetchWindRose(signal))
     const direction = computed(() => current.state.value.phase === 'ready' ? current.state.value.data.wind_direction_deg : null)
     const station = useWindResource(computed(() => {
