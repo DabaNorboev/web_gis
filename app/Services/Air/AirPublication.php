@@ -2,10 +2,10 @@
 
 namespace App\Services\Air;
 
+use App\Services\Publication\PublicationFailure;
 use App\Services\Publication\SourceReleases;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
-use RuntimeException;
 use Throwable;
 
 final class AirPublication
@@ -42,15 +42,19 @@ final class AirPublication
         $release = $this->snapshots->read(null, true);
         $pin = $release['snapshot_version'] ?? null;
         if (! $pin || ($expectedPin !== null && $expectedPin !== $pin)) {
-            throw new RuntimeException('Invalid air release.');
+            throw new PublicationFailure('Invalid air release.');
         }
         $end = $release['window_raw']['end_exclusive'];
         if ($current && $end < $current['window_raw']['end_exclusive']) {
-            throw new RuntimeException('Older air release.');
+            throw new PublicationFailure('Older air release.');
         }
 
         $folder = config('air.root').'/releases/'.$pin;
-        Process::timeout(30)->run(['python3', '-B', base_path('scripts/air/verify-release.py'), $folder, $pin])->throw();
+        try {
+            Process::timeout(30)->run(['python3', '-B', base_path('scripts/air/verify-release.py'), $folder, $pin])->throw();
+        } catch (Throwable $error) {
+            throw new PublicationFailure('Air verification failed.', previous: $error);
+        }
         $archives = [];
         $hasArchive = is_file(config('air.root').'/hourly-history.sqlite3');
         foreach ($release['stations'] as $station) {
@@ -61,12 +65,12 @@ final class AirPublication
             $days = $this->archive->readLocal($pin, $id, AirProvider::SOURCE, $end, false);
             $hours = $this->archive->readLocal($pin, $id, AirProvider::SOURCE, $end, true);
             if ($days === null || $hours === null) {
-                throw new RuntimeException('Archive does not match the candidate.');
+                throw new PublicationFailure('Archive does not match the candidate.');
             }
             $archives[$id] = ['days' => $days, 'series' => $hours['series']];
         }
         if (($this->snapshots->read($pin, false)['snapshot_version'] ?? null) !== $pin) {
-            throw new RuntimeException('Air candidate changed.');
+            throw new PublicationFailure('Air candidate changed.');
         }
         SourceReleases::publish('air', $current['version'] ?? null, $pin, $release, function () use ($pin, $archives) {
             foreach ($archives as $station => $archive) {

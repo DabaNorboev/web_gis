@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\Air\AirPublication;
+use App\Services\Publication\PublicationFailure;
 use Carbon\CarbonImmutable;
 use DateTimeZone;
 use Illuminate\Console\Command;
@@ -53,7 +54,13 @@ class RefreshAir extends Command
 
             if ($result->successful() && in_array(trim($result->output()), ['ready', 'busy'], true)) {
                 if (config('placelens.postgres_publications') && trim($result->output()) === 'ready') {
-                    $publisher->publish();
+                    try {
+                        $publisher->publish();
+                    } catch (Throwable $error) {
+                        $this->error(PublicationFailure::diagnostic($error));
+
+                        return self::FAILURE;
+                    }
                 }
                 $this->info(trim($result->output()) === 'ready' ? 'Air snapshot verified.' : 'Air refresh already running.');
                 if ($result->errorOutput() !== '') {

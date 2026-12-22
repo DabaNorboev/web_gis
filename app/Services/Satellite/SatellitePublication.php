@@ -2,9 +2,9 @@
 
 namespace App\Services\Satellite;
 
+use App\Services\Publication\PublicationFailure;
 use App\Services\Publication\SourceReleases;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 final class SatellitePublication
 {
@@ -16,21 +16,21 @@ final class SatellitePublication
         $root = SatelliteDelivery::releaseDirectory($pin);
         if ($from !== null) {
             if (file_exists($root) || is_link($root)) {
-                throw new RuntimeException('Version already placed.');
+                throw new PublicationFailure('Version already placed.');
             }
             $candidate = $this->verify($from, $hash, $pin);
             $directory = dirname($root);
             if (! is_dir($directory) && ! mkdir($directory, 0755, true) && ! is_dir($directory)) {
-                throw new RuntimeException('Cannot create release directory.');
+                throw new PublicationFailure('Cannot create release directory.');
             }
             if (realpath($directory) !== $directory) {
-                throw new RuntimeException('Invalid release directory.');
+                throw new PublicationFailure('Invalid release directory.');
             }
             $staging = $directory.'/.incoming-'.bin2hex(random_bytes(12));
             $this->place($from, $staging, $candidate);
             $metadata = $this->verify($staging, $hash, $pin);
             if (! rename($staging, $root)) {
-                throw new RuntimeException('Cannot place release.');
+                throw new PublicationFailure('Cannot place release.');
             }
         } else {
             // Revalidate an existing version before rollback or retry after SQL failure.
@@ -53,16 +53,24 @@ final class SatellitePublication
     {
         foreach ([$root, $root.'/runtime', $root.'/delivery'] as $path) {
             if (realpath($path) !== $path) {
-                throw new RuntimeException('Invalid package path.');
+                throw new PublicationFailure('Invalid package path.');
             }
         }
-        $catalog = (new SatelliteCatalogReader($root.'/runtime', $hash))->verifyPackage();
-        $this->delivery->verifyPackage($root.'/delivery', $pin, $hash, $catalog);
+        try {
+            $catalog = (new SatelliteCatalogReader($root.'/runtime', $hash))->verifyPackage();
+        } catch (\Throwable $error) {
+            throw new PublicationFailure('Invalid runtime.', previous: $error);
+        }
+        try {
+            $this->delivery->verifyPackage($root.'/delivery', $pin, $hash, $catalog);
+        } catch (\Throwable $error) {
+            throw new PublicationFailure('Invalid delivery.', previous: $error);
+        }
         $metadata = ['reader_sha256' => $hash];
         foreach (['runtime' => $hash, 'delivery' => $pin] as $name => $digest) {
             $body = file_get_contents($root.'/'.$name.'/catalog.json', false, null, 0, 2097153);
             if (! is_string($body) || strlen($body) > 2097152 || ! hash_equals($digest, hash('sha256', $body))) {
-                throw new RuntimeException('Changed catalog.');
+                throw new PublicationFailure('Changed catalog.');
             }
             $metadata[$name] = $body;
         }
@@ -73,7 +81,7 @@ final class SatellitePublication
     private function place(string $from, string $staging, array $metadata): void
     {
         if (! mkdir($staging, 0755)) {
-            throw new RuntimeException('Cannot stage release.');
+            throw new PublicationFailure('Cannot stage release.');
         }
         $paths = ['runtime/catalog.json', 'runtime/source-index.json', 'runtime/annotations.json', 'delivery/catalog.json'];
         foreach (json_decode($metadata['runtime'], true, 64, JSON_THROW_ON_ERROR)['releases'] as $scene) {
@@ -90,7 +98,7 @@ final class SatellitePublication
             if (realpath($source) !== $source || ! is_file($source)
                 || (! is_dir(dirname($target)) && ! mkdir(dirname($target), 0755, true))
                 || ! copy($source, $target)) {
-                throw new RuntimeException('Cannot copy release file.');
+                throw new PublicationFailure('Cannot copy release file.');
             }
         }
     }

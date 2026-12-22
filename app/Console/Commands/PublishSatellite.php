@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\Publication\PublicationFailure;
 use App\Services\Satellite\SatellitePublication;
 use Illuminate\Console\Command;
 use Throwable;
@@ -16,14 +17,17 @@ final class PublishSatellite extends Command
     {
         $hash = $this->option('sha256');
         $pin = $this->option('delivery-sha256');
-        if (! config('placelens.postgres_publications') || ! is_string($hash) || ! is_string($pin)) {
+        if (! config('placelens.postgres_publications') || ! is_string($hash) || ! is_string($pin)
+            || ! preg_match('/^[a-f0-9]{64}$/D', $hash) || ! preg_match('/^[a-f0-9]{64}$/D', $pin)) {
+            $this->error('PUBLICATION_CONFIG — проверьте режим PostgreSQL и параметры SHA-256.');
+
             return self::INVALID;
         }
 
         try {
             $publisher->publish($hash, $pin, $this->option('from'));
-        } catch (Throwable) {
-            $this->error('Не удалось проверить или опубликовать спутниковый комплект.');
+        } catch (Throwable $error) {
+            $this->error(PublicationFailure::diagnostic($error));
 
             return self::FAILURE;
         }

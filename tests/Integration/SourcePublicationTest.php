@@ -80,7 +80,7 @@ final class SourcePublicationTest extends PostgisTestCase
         $first = $this->satellite('first');
         $pin = $first['--delivery-sha256'];
         $this->artisan('satellite:publish', $first)->assertSuccessful();
-        $this->artisan('satellite:publish', $first)->assertFailed();
+        $this->artisan('satellite:publish', $first)->expectsOutputToContain('SATELLITE_EXISTS')->assertFailed();
         unset($first['--from']);
         $scene = $this->scene($pin);
         $key = '/2024-05-07/ndvi/13/6209/2550.png';
@@ -90,7 +90,7 @@ final class SourcePublicationTest extends PostgisTestCase
         $broken = $this->satellite('broken');
         $bad = $broken['--delivery-sha256'];
         file_put_contents($broken['--from'].'/delivery'.$key, 'truncated');
-        $this->artisan('satellite:publish', $broken)->assertFailed();
+        $this->artisan('satellite:publish', $broken)->expectsOutputToContain('SATELLITE_DELIVERY')->assertFailed();
         $this->get('/api/v1/satellite/'.$bad.$key)->assertNotFound();
         $this->assertSame($scene, $this->scene($pin));
 
@@ -186,12 +186,33 @@ final class SourcePublicationTest extends PostgisTestCase
         $archive = new \PDO('sqlite:'.$root.'/hourly-history.sqlite3');
         $update = $archive->prepare('UPDATE archive_state SET snapshot_version = ?');
         $update->execute([$first]);
-        $this->artisan('air:publish', ['--sha256' => $next])->assertFailed();
+        $this->artisan('air:publish', ['--sha256' => $next])->expectsOutputToContain('AIR_ARCHIVE')->assertFailed();
         $this->assertSame($first, SourceReleases::version('air'));
         $update->execute([$next]);
         $this->artisan('air:publish', ['--sha256' => $next])->assertSuccessful();
         $this->getJson('/api/v1/air/snapshots/'.$first.'/stations/1001/history')->assertConflict();
         $this->getJson('/api/v1/air/snapshots/'.$next.'/stations/1001/history')->assertOk()->assertJsonPath('rows.0.value', 17);
+        $args = ['--current' => $next, '--to' => $first];
+        $this->artisan('air:rollback', ['--list' => true])->expectsOutputToContain('* '.$next)->expectsOutputToContain($first)->assertSuccessful();
+        $this->artisan('air:rollback', ['--to' => $first])->assertExitCode(2);
+        $this->artisan('air:rollback', ['--to' => str_repeat('0', 64)] + $args)->expectsOutputToContain('AIR_TARGET')->assertFailed();
+        $this->artisan('air:rollback', ['--current' => $first] + $args)->expectsOutputToContain('VERSION_CHANGED')->assertFailed();
+        $archiveRows = DB::table('air_station_archives')->where(['version' => $first, 'station_id' => '1001']);
+        $days = $archiveRows->value('days');
+        $archiveRows->update(['days' => '[]']);
+        $this->artisan('air:rollback', $args)->expectsOutputToContain('AIR_ARCHIVE')->assertFailed();
+        $this->assertSame($next, SourceReleases::version('air'));
+        $invalid = json_decode($days, true);
+        $invalid[0]['pm10']['hours'] = 25;
+        $archiveRows->update(['days' => json_encode($invalid)]);
+        $this->artisan('air:rollback', $args)->expectsOutputToContain('AIR_ARCHIVE')->assertFailed();
+        $this->assertSame($next, SourceReleases::version('air'));
+        $archiveRows->update(['days' => $days]);
+        config(['air.root' => null]);
+        $this->artisan('air:rollback', $args)->assertSuccessful();
+        $this->assertSame($first, SourceReleases::version('air'));
+        $this->getJson('/api/v1/air/snapshots/'.$next.'/stations/1001/history')->assertConflict();
+        $this->getJson('/api/v1/air/snapshots/'.$first.'/stations/1001/history')->assertOk()->assertJsonPath('rows.0.value', 0);
         $this->scene($satellite['--delivery-sha256']);
     }
 }
