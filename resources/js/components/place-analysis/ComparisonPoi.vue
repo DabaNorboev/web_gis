@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ComparisonDining from './ComparisonDining.vue'
 import { computed } from 'vue'
 import type { ComparisonSide } from '@/composables/usePlaceComparison'
 import type { ComparisonResultColumn } from './comparisonColumn'
@@ -29,6 +30,7 @@ const poiNotes = computed(() => {
 </script>
 
 <template>
+    <ComparisonDining :columns="columns" :equal-radius="equalRadius" />
     <p v-if="poiNotes" class="pa-comparison__note">{{ poiNotes }}</p>
     <p v-if="sharedCondition" class="pa-comparison__note">Обе зоны · {{ sharedCondition }}</p>
     <div v-for="column in columns" :key="column.side" :data-side="column.side">

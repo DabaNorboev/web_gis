@@ -2,7 +2,8 @@ import { categoryMeta, categoryOrder } from '@/place-analysis'
 import type { PlaceComparisonSummary } from './placeComparisonSummary'
 
 export function comparePoiCounts(columns: readonly (PlaceComparisonSummary['poi'] | undefined)[]) {
-    const rows = categoryOrder.map(key => ({
+    const separateDining = columns.some(poi => poi?.dining)
+    const rows = categoryOrder.filter(key => key !== 'food' || !separateDining).map(key => ({
         key, label: categoryMeta[key].label,
         counts: columns.map(poi => poi?.counts[key]),
     })).filter(row => row.counts.some(count => count !== undefined) || ['official_stop', 'grocery', 'pharmacy', 'park'].includes(row.key))

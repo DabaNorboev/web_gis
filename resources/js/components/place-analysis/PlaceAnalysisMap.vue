@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useDiningMarkers } from '@/composables/useDiningMarkers'
+import type { DiningPlace } from '@/types/placeAnalysis'
 import { Building2, ChevronDown } from '@lucide/vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import MapViewSettings from '@/components/place-analysis/MapViewSettings.vue'
@@ -46,6 +48,7 @@ import { useMapCamera, scaleControlWidth } from '@/composables/useMapCamera'
 import { addPoiLayers, useMapPois, type PoiOverlay } from '@/composables/useMapPois'
 
 const props = withDefaults(defineProps<{
+    dining?: DiningPlace[] | null
     comparison: ComparisonOverlay | null
     objects: PoiOverlay
     highlightedStation: string | null
@@ -98,6 +101,7 @@ const imageryBasemap = useImageryBasemap({
 })
 const { mode: basemapMode, imagery, error: basemapError, select: selectBasemap } = imageryBasemap
 const readyMap = () => mapReady.value ? map : null
+const showDining = useDiningMarkers(readyMap, () => props.dining)
 const { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations } =
     useMapAir(readyMap, props, {
         select: id => emit('select-station', id), openWind: () => emit('open-wind'),
@@ -323,6 +327,7 @@ function showCity(point: AnalysisPoint) {
 }
 
 defineExpose({
+    focusDining: (place: DiningPlace) => showDining(place, props.bottomInset?.() ?? 0),
     focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
     fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
     dateSwipeBounds,

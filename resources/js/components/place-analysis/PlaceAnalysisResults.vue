@@ -12,7 +12,7 @@ import SatelliteObservation from './SatelliteObservation.vue'
 import PoiResultList, { type PoiListState } from './PoiResultList.vue'
 import PoiSources from './PoiSources.vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
-import { categoryMeta, poiCategoryCount, poiTotal, type PoiPreset } from '@/place-analysis'
+import { categoryMeta, foodSource, poiCategoryCount, poiTotal, type PoiPreset } from '@/place-analysis'
 import {
     formatMeanNdvi, formatObservationDate,
     satelliteCatalogLabel, satelliteReasonLabel,
@@ -46,7 +46,11 @@ const airHeading = ref<HTMLHeadingElement | null>(null)
 const categorySettingsOpen = ref(false)
 const allStationsOpen = ref(false)
 function setStationsExpanded(value: boolean) { allStationsOpen.value = value }
-const failedCategoryLabels = computed(() => props.failedCategories.map(category => categoryMeta[category].label).join(', '))
+const diningError = computed(() => poi.value?.dining?.status === 'ERROR')
+const failedCategoryLabels = computed(() => [
+    ...props.failedCategories.map(category => categoryMeta[category].label),
+    ...(diningError.value ? ['Общепит и цены'] : []),
+].join(', '))
 const names = { poi: 'Что рядом', satellite: 'Растительность', air: 'Воздух' }
 const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? props.vegetationEnabled ? ['poi', 'air', 'satellite'] : ['poi', 'air'] : props.tab === 'objects' && poi.value?.status !== 'READY' ? ['poi'] : [])
 function status(key: AnalysisBlockKey): string {
@@ -139,7 +143,7 @@ const retryLabels = { poi: 'Повторить загрузку объектов
 function hasFailure(key: AnalysisBlockKey) {
     const phase = props.blocks[key].phase
     return phase === 'error' || phase === 'unavailable'
-        || key === 'poi' && phase === 'ready' && props.failedCategories.length > 0
+        || key === 'poi' && phase === 'ready' && (props.failedCategories.length > 0 || diningError.value)
 }
 function partial(key: AnalysisBlockKey): boolean {
     if (key === 'satellite') {
@@ -245,6 +249,7 @@ function reloadAirSummary() {
                 :disabled="!canLoad || !canLoadSatellite" @reload="emit('load', 'satellite')" />
         </template>
     </AnalysisOverview>
+    <slot v-if="tab === 'objects'" name="dining" />
     <template v-if="tab === 'objects' && poi?.status === 'READY'">
         <div v-if="hasFailure('poi')" class="pa-alert pa-alert--error pa-alert--retry pa-analysis-retry">
             <TriangleAlert :size="16" aria-hidden="true" />
@@ -258,7 +263,9 @@ function reloadAirSummary() {
             <button id="pa-load-poi" class="pa-outline" type="button" :disabled="!canLoad" @click="emit('load', 'poi')">{{ retryLabels.poi }}</button>
         </div>
         <p v-else-if="blocks.poi.phase === 'loading'" class="pa-note" role="status">Обновляем объекты…</p>
-        <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
+        <p v-if="foodSource(poi) === 'OSM'" class="pa-note">Общепит по OpenStreetMap · без цен. Выберите «Кафе и рестораны» в категориях.</p>
+        <p v-else-if="poi.dining?.status === 'UNAVAILABLE'" class="pa-note">Данные об общепите недоступны.</p>
+        <PoiCategorySettings :separate-dining="!!poi.dining?.data" v-model:open="categorySettingsOpen" :enabled="enabledCategories"
             :available="availableCategories" :availability="poi.availability_by_category" @preset="emit('preset', $event)"
             @toggle="emit('toggle-category', $event)">
             <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>

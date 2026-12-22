@@ -251,8 +251,17 @@ export interface AirSnapshotHour extends AirSnapshotRef {
     source: 'air.krasn.ru/project/9'
     rows: (AirObservation & { station_id: string })[]
 }
+export interface DiningPlace extends AnalysisPoint {
+    id: number; name: string; kind: string; cuisine: string; price: number; distance_m: number
+}
+export interface DiningData {
+    snapshot: number; version: string; coverage: AnalysisCoverage['status']; completeness: 'UNKNOWN'
+    observed_at: null; places: DiningPlace[]
+}
+export type DiningResult = { status: 'READY'; data: DiningData } | { status: 'ERROR' | 'UNAVAILABLE'; data: null }
 export interface BlockData { poi: PoiData; satellite: SatelliteData; air: AirData }
 export type AnalysisBlock<K extends AnalysisBlockKey = AnalysisBlockKey> = {
+    dining?: DiningResult
     availability_by_category?: PoiCategories<{ status: 'READY' | 'UNAVAILABLE' | 'ERROR'; code: string | null; message: string }>
     method_version?: string
     calculated_at: string; coverage: AnalysisCoverage | null; completeness: AnalysisCompleteness | null

@@ -6,10 +6,15 @@ use App\Http\Middleware\LimitPlaceAnalysisRequest;
 use App\Http\Requests\PlaceAnalysisRequest;
 use App\Services\Addresses\AddressProfileService;
 use App\Services\Addresses\AddressResolverService;
+use App\Services\Air\AirProvider;
+use App\Services\Analysis\BuildingMap;
 use App\Services\Analysis\PlaceAnalysisService;
 use App\Services\Analysis\PlaceServiceArea;
 use App\Services\Analysis\RetailPoiProvider;
+use App\Services\Analysis\SatelliteProvider;
+use App\Services\Dining\DiningProvider;
 use App\Services\Geocoding\GeocodingScope;
+use App\Services\Geocoding\GeocodingTokens;
 use App\Services\Gis\AnalysisArea;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Http;
@@ -331,7 +336,7 @@ class PlaceAnalysisApiTest extends TestCase
     {
         $this->area();
         $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class),
-            app(\App\Services\Geocoding\GeocodingTokens::class), app(\App\Services\Analysis\SatelliteProvider::class), app(\App\Services\Air\AirProvider::class)])
+            app(GeocodingTokens::class), app(SatelliteProvider::class), app(AirProvider::class), app(DiningProvider::class)])
             ->makePartial()->shouldAllowMockingProtectedMethods();
         $service->shouldReceive('calculateBlock')->once()->with('poi', Mockery::type('array'), 500)->andThrow(new RuntimeException('private-canary'));
         $this->app->instance(PlaceAnalysisService::class, $service);
@@ -345,7 +350,7 @@ class PlaceAnalysisApiTest extends TestCase
     {
         $this->area();
         $service = Mockery::mock(PlaceAnalysisService::class, [app(AddressResolverService::class), app(AnalysisArea::class), app(RetailPoiProvider::class), app(PlaceServiceArea::class),
-            app(\App\Services\Geocoding\GeocodingTokens::class), app(\App\Services\Analysis\SatelliteProvider::class), app(\App\Services\Air\AirProvider::class)])
+            app(GeocodingTokens::class), app(SatelliteProvider::class), app(AirProvider::class), app(DiningProvider::class)])
             ->makePartial()->shouldAllowMockingProtectedMethods();
         $service->shouldReceive('calculateBlock')->once()->with('satellite', Mockery::type('array'), 500)->andThrow(new RuntimeException('private-canary'));
         $this->app->instance(PlaceAnalysisService::class, $service);
@@ -380,7 +385,7 @@ class PlaceAnalysisApiTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('code', 'BUILDINGS_INVALID_SCOPE');
         $this->postJson(self::PATH.'/buildings', ['east' => 94] + $viewport)
             ->assertUnprocessable()->assertJsonPath('code', 'BUILDINGS_VIEWPORT_TOO_WIDE');
-        $this->mock(\App\Services\Analysis\BuildingMap::class, fn ($m) => $m->shouldReceive('read')->once()
+        $this->mock(BuildingMap::class, fn ($m) => $m->shouldReceive('read')->once()
             ->andThrow(new \PDOException('private-canary', 57014)));
         Log::shouldReceive('error')->once()->with('Analysis operation failed.', ['operation' => 'buildings', 'category' => 'query_cancelled']);
         $this->postJson(self::PATH.'/buildings', $viewport)->assertStatus(503)

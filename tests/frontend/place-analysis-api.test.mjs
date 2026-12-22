@@ -478,3 +478,18 @@ test('infrastructure counts identities across categories, rejects duplicate purp
         await assert.rejects(fetch(broken), error => error.kind === 'invalid_response')
     }
 })
+
+test('dining errors remain isolated from the POI block', async () => {
+    const place = { lon: 92.85, lat: 56.01, id: 1, name: 'Тест', kind: 'кафе', cuisine: 'русская', price: 250, distance_m: 0 }
+    for (const places of [[place], [place, place], [{ ...place, price: null }], [{ ...place, distance_m: 501 }]]) {
+        const api = analysisApi(async (_, options) => {
+            const response = responseFor(JSON.parse(options.body), { poi: 'READY' })
+            response.blocks.poi.dining = { status: 'READY', data: { snapshot: 7, version: 'test',
+                coverage: 'UNKNOWN', completeness: 'UNKNOWN', observed_at: null, places } }
+            return new Response(JSON.stringify(response))
+        })
+        const poi = (await api.fetchPlaceAnalysis(input)).blocks.poi
+        assert.equal(poi.status, 'READY')
+        assert.equal(poi.dining.status, places.length === 1 && places[0] === place ? 'READY' : 'ERROR')
+    }
+})

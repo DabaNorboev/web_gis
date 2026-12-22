@@ -15,7 +15,7 @@ export type AnalysisTab = 'overview' | 'objects' | 'satellite' | 'air'
 export type AnalysisLayer = 'objects' | 'satellite' | 'stations' | 'radius'
 export type SatelliteMode = 'snapshot' | 'ndvi'
 export type { AnalysisPoint, PoiCategory } from '@/types/placeAnalysis'
-import type { AnalysisPoint, PoiCategory, PoiData } from '@/types/placeAnalysis'
+import type { AnalysisBlock, AnalysisPoint, PoiCategory, PoiData } from '@/types/placeAnalysis'
 export interface PlaceSelection extends AnalysisPoint { id: string | null; label: string }
 
 export const defaultPoiCategories: readonly PoiCategory[] = ['official_stop', 'grocery', 'pharmacy', 'park', 'school', 'kindergarten']
@@ -30,6 +30,18 @@ export const poiGroups: { label: string; categories: PoiCategory[] }[] = [
     { label: 'Транспорт', categories: ['official_stop'] },
 ]
 export type PoiPreset = 'all' | 'none' | 'defaults'
+
+export function foodSource(block?: AnalysisBlock<'poi'>) {
+    if (block?.dining?.data) return 'Cafe_QGIS'
+    if (block?.status !== 'READY' || block.data.counts_by_category.food === undefined) return null
+    return (block.availability_by_category?.food?.status ?? 'READY') === 'READY' ? 'OSM' : null
+}
+
+type FoodSelection = { foodSource: ReturnType<typeof foodSource>; dining?: AnalysisBlock<'poi'>['dining'] }
+export function differentFoodSources(a?: FoodSelection, b?: FoodSelection) {
+    return !!a?.foodSource && !!b?.foodSource
+        && (a.foodSource !== b.foodSource || a.dining?.data?.snapshot !== b.dining?.data?.snapshot)
+}
 
 export function uniquePois<T extends { id: string }>(items: readonly T[]): T[] {
     const seen = new Set<string>()

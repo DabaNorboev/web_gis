@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { markSelectedSatelliteUnusable, normalized, recommendLatest, responseFor } from '../frontend/fixtures/place-analysis.mjs'
+import { infrastructureResponse, markSelectedSatelliteUnusable, normalized, recommendLatest, responseFor } from '../frontend/fixtures/place-analysis.mjs'
 import { enablePlaceComparison, enableVegetation, openMapSettings, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { addressObject, places, searchResponse } from './fixtures.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -1233,4 +1233,115 @@ test('zones survive a failed B POI request after changing radius', async ({ page
     await expect(retry).toBeHidden()
     await expect(block(page, 'poi')).toContainText('Одинаково')
     expect(radii).toEqual([1000])
+})
+
+test('dining filters, map layer and independent prices on both sides', async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: ['phone-320', 'short-desktop'].includes(info.project.name) ? 'dark' : 'light' })
+    await setup(page)
+    await page.route('**/api/v1/place-analysis', route => {
+        const input = normalized(route.request().postDataJSON())
+        const response = responseFor(input, { poi: 'READY', satellite: 'READY', air: 'READY' })
+        const p = response.place.point
+        if (response.blocks.poi) response.blocks.poi.dining = { status: 'READY', data: {
+            snapshot: 7, version: 'test', coverage: 'PARTIAL', completeness: 'UNKNOWN', observed_at: null,
+            places: [
+                { ...p, id: 1, name: 'Тест А', price: 250, kind: 'кафе', cuisine: 'русская', distance_m: 0 },
+                { ...p, lon: p.lon + .001, id: 2, name: 'Тест Б', price: p.lon > 92.91 ? 950 : 550, kind: 'бар', cuisine: 'европейская', distance_m: 65 },
+            ],
+        } }
+        return route.fulfill({ json: response })
+    })
+    await chooseA(page)
+    await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
+    const dining = page.locator('.pa-dining')
+    await dining.locator(':scope > summary').press('Enter')
+    await expect(dining).toContainText('Медиана чека 400 ₽')
+    await expect(dining).toContainText('дополнено по 2ГИС')
+    await dining.getByRole('combobox', { name: 'Тип' }).selectOption('бар')
+    await expect(dining).toContainText('Медиана чека 550 ₽')
+    await dining.getByRole('combobox', { name: 'Тип' }).selectOption('')
+    expect(await dining.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await dining.getByLabel('Чек до, ₽').fill('300')
+    await expect(dining).toContainText('Медиана чека 250 ₽')
+    await dining.locator('details summary').press('Enter')
+    await dining.locator('.pa-dining__item').press('Enter')
+    await expect(page.locator('.pa-dining-marker')).toHaveCount(1)
+    await expect(page.locator('.pa-dining-popup')).toContainText('Тест А')
+    await page.locator('.pa-dining-marker').press('Enter')
+    await expect(page.locator('.pa-dining-popup')).toHaveCount(0)
+    await page.locator('.pa-dining-marker').press('Space')
+    await expect(page.locator('.pa-dining-popup')).toContainText('Тест А')
+    await dining.getByLabel('Кухня').selectOption('европейская')
+    await expect(page.locator('.pa-dining-marker')).toHaveCount(0)
+    await expect(dining).toContainText('нет совпадений')
+    await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
+    await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+    await chooseBPoint(page, 92.92)
+    await page.getByRole('button', { name: 'Использовать точку для Б' }).press('Enter')
+    await openBlock(page, 'poi')
+    await dining.locator('summary').press('Enter')
+    await expect(dining).toContainText('Медиана 400 ₽')
+    await expect(dining).toContainText('Медиана 600 ₽')
+    await expect(dining).toContainText('дополнено по 2ГИС')
+})
+
+test('dining replaces OSM food even for an empty circle and retries only the failed place after swapping', async ({ page }) => {
+    await setup(page)
+    const calls = []
+    await page.route('**/api/v1/place-analysis', route => {
+        const input = normalized(route.request().postDataJSON())
+        if (!input.blocks.includes('poi')) return route.fallback()
+        const response = infrastructureResponse(input)
+        const poi = response.blocks.poi
+        const second = response.place.point.lon > 92.91
+        const failed = second && !calls.includes('b')
+        calls.push(second ? 'b' : 'a')
+        poi.data.items[0].name = 'Кафе из OSM'
+        poi.dining = failed ? { status: 'ERROR', data: null } : { status: 'READY', data: {
+            snapshot: 7, version: 'test', coverage: 'COVERED', completeness: 'UNKNOWN', observed_at: null,
+            places: second ? [{ ...response.place.point, id: 8, name: 'Чайная', price: 350, kind: 'кафе', cuisine: 'русская', distance_m: 0 }] : [],
+        } }
+        return route.fulfill({ json: response })
+    })
+    await chooseA(page)
+    await page.getByRole('tab', { name: 'Что рядом' }).click()
+    await expect(page.locator('.pa-dining')).toContainText('найдено 0')
+    await page.getByRole('button', { name: 'Выбрать категории' }).click()
+    const categories = page.getByRole('group', { name: 'Показывать категории POI' })
+    await categories.getByRole('button', { name: 'Все', exact: true }).click()
+    await expect(categories.getByRole('checkbox', { name: /Кафе и рестораны/ })).toHaveCount(0)
+    await expect(page.locator('.pa-objects')).not.toContainText('Кафе из OSM')
+    await expect(page.locator('.pa-map-marker--food')).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
+    await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
+    await chooseBPoint(page, 92.92)
+    await page.getByRole('button', { name: 'Использовать точку для Б' }).press('Enter')
+    await openBlock(page, 'poi')
+    const panel = block(page, 'poi')
+    const dining = panel.locator('.pa-dining')
+    await dining.locator('summary').press('Enter')
+    await expect(dining).toContainText('ошибка загрузки цен')
+    await expect(dining).toContainText('OpenStreetMap · найдено 1 · без цен')
+    await expect(dining).toContainText('Источники или выпуски различаются')
+    await expect(panel.locator('[data-category="food"]')).toHaveCount(0)
+    await expect(toggle(page, 'poi')).toContainText('Нужен повтор')
+    await showMapLayer(page, 'poi').press('Enter')
+    const foodMarkers = page.locator('.pa-map-marker--food')
+    await expect(foodMarkers).toHaveCount(0)
+    await mapSide(page, 'Б').click()
+    await expect(foodMarkers).toHaveCount(1)
+    await expect(foodMarkers).toHaveAttribute('data-poi-id', 'osm:node:11')
+    await page.getByRole('button', { name: 'Оба', exact: true }).click()
+    await expect(foodMarkers).toHaveCount(0)
+    await showAnalysisSheet(page, 'full')
+    await compare(page).getByRole('button', { name: 'Поменять А и Б местами' }).click()
+    await panel.getByRole('button', { name: 'Повторить загрузку объектов' }).press('Enter')
+    await expect(dining).toContainText('Медиана 350 ₽')
+    await expect(dining.locator('.pa-dining__body > div').first()).toContainText('Место А · ИАР · найдено 1')
+    await expect(dining.locator('.pa-dining__body > div').last()).toContainText('Место Б · ИАР · найдено 0')
+    await expect(toggle(page, 'poi')).not.toContainText('Нужен повтор')
+    await expect(dining).not.toContainText('Источники или выпуски различаются')
+    await expect(foodMarkers).toHaveCount(1)
+    await expect(foodMarkers).toHaveAttribute('data-poi-id', 'dining:7:8')
+    expect(calls).toEqual(['a', 'b', 'b'])
 })

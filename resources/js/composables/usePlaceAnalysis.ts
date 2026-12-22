@@ -70,7 +70,7 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         if (input.value.analysis_version === 2 && 'selection_token' in input.value.place && !input.value.place.selection_token) return
         const poi = blocks.poi.response?.blocks.poi
         if (key === 'poi' && poi?.status === 'READY'
-            && Object.values(poi.availability_by_category ?? {}).some(item => item?.status === 'ERROR')) preserveResponse = true
+            && (poi.dining?.status === 'ERROR' || Object.values(poi.availability_by_category ?? {}).some(item => item?.status === 'ERROR'))) preserveResponse = true
         invalidate(key, preserveResponse)
         const epoch = epochs[key]
         const snapshot = structuredClone(input.value)

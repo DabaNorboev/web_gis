@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DiningPlace } from '@/types/placeAnalysis'
 import { panelOptions } from '@/components/place-analysis/asyncPanel'
 import PointConfirmationCard from '@/components/place-analysis/PointConfirmationCard.vue'
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -22,7 +23,6 @@ import { useAnalysisSearch } from '@/composables/useAnalysisSearch'
 import { useMapPointSelection } from '@/composables/useMapPointSelection'
 import { usePrimarySelection } from '@/composables/usePrimarySelection'
 import { ndviBands } from '@/utils/satellite'
-import PlaceNdviLegend from '@/components/place-analysis/PlaceNdviLegend.vue'
 import { useAnalysisAirHistory } from '@/composables/useAnalysisAirHistory'
 import { useWindOverlay } from '@/composables/useWindOverlay'
 import { useMapControls, useTabLayers } from '@/composables/useMapControls'
@@ -45,7 +45,6 @@ import { useAnalysisSheet } from '@/composables/useAnalysisSheet'
 import type { AnalysisBlockKey } from '@/types/placeAnalysis'
 import { useSatelliteDisplay } from '@/composables/useSatelliteDisplay'
 import { useNdviComparison } from '@/composables/useNdviComparison'
-import NdviPairControls from '@/components/place-analysis/NdviPairControls.vue'
 import { useSatelliteDateSwipe } from '@/composables/useSatelliteDateSwipe'
 import SatelliteDateDivider from '@/components/place-analysis/SatelliteDateDivider.vue'
 import { useObjectOverlay, useAirOverlay } from '@/composables/useMarkerOverlays'
@@ -58,6 +57,9 @@ const PlaceBuildingStats = defineAsyncComponent({ ...panelOptions, loader: () =>
 const PlaceAnalysisGuide = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisGuide.vue') })
 const PlaceAnalysisAir = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisAir.vue') })
 const SatelliteControls = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/SatelliteControls.vue') })
+const NdviPairControls = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/NdviPairControls.vue') })
+const PlaceNdviLegend = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceNdviLegend.vue') })
+const DiningPanel = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/DiningPanel.vue') })
 const PlaceAnalysisResults = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisResults.vue') })
 
 const { vegetationEnabled, placeComparisonEnabled } = useAnalysisPreferences()
@@ -223,6 +225,9 @@ const satelliteOverlay = computed(() => {
         : { ...base, ndviColors }
 })
 const draftAnalysisRadius = computed(() => pickingSecond.value && !comparingFirstSelection.value ? secondInput.value?.radius_m ?? appliedRadius.value : nextRadius.value)
+const diningLayer = ref<DiningPlace[] | null>(null)
+const dining = computed(() => analysis.blocks.poi.phase !== 'loading' && analysis.blocks.poi.response?.radius_m === appliedRadius.value
+    ? realPoi.value?.dining : undefined)
 const pois = useAnalysisPois(realPoi, activeTab, comparing, showObjects)
 const {
     activeCategory, availablePoiCategories, failedPoiCategories, shownPoiCategories, selectedPoiId, highlightedPoi,
@@ -413,7 +418,7 @@ function selectPoi(id: string) {
 }
 
 function selectPoiFromMap(id: string) {
-    if (comparisonBoth.value || showingSecond.value) {
+    if (comparisonBoth.value || showingSecond.value || id.startsWith('dining:')) {
         secondPoi.value = id
         mapRef.value?.centerPoi(id)
         return
@@ -612,6 +617,10 @@ onMounted(() => {
                                 :satellite-needs-radius="satelliteNeedsRadius" :can-load-satellite="!geocodingAuthorizationExpired" :satellite-catalog="satelliteCatalog"
                                 @load="loadBlock" @open="openAnalysisTab" @poi="selectPoi" @highlight-poi="highlightPoi" @category="selectCategory" @toggle-category="togglePoiCategory" @preset="applyPreset"
                                 @vegetation-settings="preferences?.openVegetationSettings()">
+                                <template #dining>
+                                    <DiningPanel v-if="dining?.data" :key="analysis.blocks.poi.response?.calculated_at" :data="dining.data"
+                                        @layer="diningLayer = $event" @focus="place => nextTick(() => mapRef?.focusDining(place))" />
+                                </template>
                                 <template #air-history="{ stations, nearestStation, expanded, setExpanded }">
                                     <AirStationList :stations="stations" :nearest-station="nearestStation"
                                         :expanded="expanded" @update:expanded="setExpanded"
@@ -674,6 +683,7 @@ onMounted(() => {
                     @slide="swipePosition = $event" @close="closeDateSwipe(true)" />
                 <PlaceAnalysisMap
                     ref="mapRef"
+                    :dining="!comparing && !drafting && dining?.data && activeTab === 'objects' ? diningLayer : null"
                     :objects="objectOverlay" :air="airOverlay" :satellite="satelliteOverlay"
                     :has-selection="hasSelection"
                     :center="mapFrame.center"
