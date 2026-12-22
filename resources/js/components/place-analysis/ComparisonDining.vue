@@ -14,12 +14,12 @@ const sides = computed(() => props.columns.map(column => {
 
 <template>
     <details v-if="sides.some(s => s.poi?.dining)" class="pa-dining">
-        <summary>Общепит и цены</summary>
+        <summary>Цены и источники</summary>
         <div class="pa-dining__body">
             <div v-for="{ letter, poi, data, stats } in sides" :key="letter">
                 <strong>Место {{ letter }}</strong>
                 <template v-if="data && stats">
-                    · ИАР · найдено {{ data.places.length }}
+                    · Cafe_QGIS · найдено {{ data.places.length }}
                     <div v-if="stats.median !== null">
                         Медиана чека {{ stats.median }} ₽
                         <span v-if="stats.min !== stats.max"> · от {{ stats.min }} до {{ stats.max }} ₽</span>
@@ -38,7 +38,6 @@ const sides = computed(() => props.columns.map(column => {
             <strong v-if="differentFoodSources(sides[0]?.poi, sides[1]?.poi)">
                 Источники или выпуски различаются. Сравнение некорректно. На карте выберите одно место.
             </strong>
-            <small v-if="sides.some(s => s.data)">ИАР М. Золотухиной · © OpenStreetMap contributors · дополнено по 2ГИС. Полнота и дата цен неизвестны.</small>
         </div>
     </details>
 </template>

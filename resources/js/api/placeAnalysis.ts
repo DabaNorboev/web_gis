@@ -11,6 +11,7 @@ const infrastructureTypes = {
     food: ['restaurant', 'cafe', 'fast_food'], finance: ['bank', 'atm'],
     medical: ['hospital', 'clinic', 'doctors', 'dentist', 'conflict'],
     sport: ['sports_centre', 'stadium', 'swimming_pool', 'fitness_centre', 'sports_hall', 'pitch'],
+    mfc: ['public_service'],
     culture: ['arts_centre', 'cultural_centre', 'conflict'],
 }
 const extendedCategories = [...educationCategories, ...Object.keys(infrastructureTypes)]
@@ -25,7 +26,7 @@ const bounds = (v: any) => Array.isArray(v) && v.length === 4 && position(v.slic
 const utc = (v: any) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(v) && Number.isFinite(Date.parse(v))
 const date = (v: any) => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v
 const ids = (v: any) => Array.isArray(v) && v.length <= 20 && v.every(id => typeof id === 'string' && id.length >= 1 && id.length <= 64) && new Set(v).size === v.length
-const sameSet = (a: string[], b: string[]) => a.length === b.length && new Set(a).size === a.length && a.every(id => b.includes(id))
+const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && new Set(a).size === a.length && a.every(id => b.includes(id))
 const invalid = (): never => { throw new ApiRequestError('invalid_response', null, null, null, 'Ответ анализа не соответствует запросу.') }
 function geometry(v: any): boolean {
     const ring = (r: any) => Array.isArray(r) && r.length >= 4 && r.every(position) && JSON.stringify(r[0]) === JSON.stringify(r.at(-1))
@@ -245,6 +246,10 @@ function airData(d: any, selectedIds: string[]): boolean {
         if (!record(s) || !stationId(s.id) || typeof s.name !== 'string' || !s.name.length || s.source !== airSource
             || !airPosition(s) || (s.distance_m !== null && (s.crs !== 'EPSG:4326' || !finite(s.distance_m) || s.distance_m < 0))
             || s.selected !== selectedIds.includes(s.id) || s.group !== (s.selected ? 'selected' : 'unlocated') || s.status !== 'UNKNOWN') return false
+        const size = Math.min(hours, 48)
+        if (s.recent_rows !== undefined && (s.distance_m === null || !Array.isArray(s.recent_rows)
+            || s.recent_rows.length !== size || !s.recent_rows.every((row: { observed_at_raw: string }, i: number) =>
+                airRow(row) && sourceHour(row.observed_at_raw) === sourceHour(d.window_raw.end_exclusive) - (size - i) * hourMs))) return false
         const h = s.history
         if (!record(h) || !integer(h.row_count, 0, hours) || !integer(h.null_values, 0, h.row_count) || h.missing_hour_bins !== hours - h.row_count) return false
         if (h.row_count === 0) return h.status === 'UNAVAILABLE' && h.reason === 'SOURCE_ROW_MISSING'
@@ -333,8 +338,10 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
     if (key === 'satellite' ? v.coverage !== null || v.completeness !== null
         : key === 'air' ? v.coverage !== null || !completeness(v.completeness)
             : (v.coverage !== null && !coverage(v.coverage)) || !completeness(v.completeness)) return false
-    const extended = v.method_version === 'poi-v5-infrastructure'
-    const categories: readonly string[] = extended ? extendedCategories : v.method_version === 'poi-v4-geography-source-geometry-education' ? educationCategories : coreCategories
+    const legacyInfrastructure = v.method_version === 'poi-v5-infrastructure'
+    const extended = legacyInfrastructure || v.method_version === 'poi-v6-infrastructure'
+    const categories: readonly string[] = legacyInfrastructure ? extendedCategories.filter(c => c !== 'mfc')
+        : extended ? extendedCategories : v.method_version === 'poi-v4-geography-source-geometry-education' ? educationCategories : coreCategories
     if (key === 'poi' && v.availability_by_category !== undefined && (!record(v.availability_by_category)
         || !categories.every(c => { const s = v.availability_by_category[c]; return record(s)
             && ['READY', 'UNAVAILABLE', 'ERROR'].includes(s.status) && typeof s.message === 'string'
@@ -346,7 +353,7 @@ function block(v: any, key: AnalysisBlockKey, requestDate: string | null, select
     if (v.status !== 'READY' || v.code !== null || !record(v.data)) return false
     const d = v.data
     if (key === 'poi' && extended && ![v.availability_by_category, v.coverage?.by_category, v.completeness?.by_category,
-        d.counts_by_category, d.dataset_by_category].every(group => record(group) && sameSet(Object.keys(group), extendedCategories))) return false
+        d.counts_by_category, d.dataset_by_category].every(group => record(group) && sameSet(Object.keys(group), categories))) return false
     if (key === 'poi') return coverage(v.coverage) && categories.every(c => coverage(v.coverage.by_category?.[c]) && completeness(v.completeness.by_category?.[c]))
         && (d.dataset_by_category === undefined || record(d.dataset_by_category)
             && categories.every(c => d.dataset_by_category[c] === null || integer(d.dataset_by_category[c], 1)))

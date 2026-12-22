@@ -15,7 +15,7 @@ export function useObjectOverlay(
         'activeCategory' | 'selectedPoiId' | 'highlightedPoi' | 'poiNumbers'>,
     markers: Pick<ReturnType<typeof useComparisonMarkers>, 'secondMapPois' | 'comparisonPois'>,
     view: Pick<View, 'comparisonCategory' | 'comparisonPoiLayer' | 'comparisonBoth' | 'showingSecond' | 'secondPoi' | 'secondHighlight'>,
-    activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>,
+    activeTab: Ref<AnalysisTab>, comparing: Ref<boolean>, groupPois: Ref<boolean>,
 ) {
     const { mapPois, eligibleMapPois, hiddenMapCategories, activeCategory, selectedPoiId, highlightedPoi, poiNumbers } = pois
     const { secondMapPois, comparisonPois } = markers
@@ -46,6 +46,7 @@ export function useObjectOverlay(
         if (comparisonCategory.value) hiddenMapCategories.value = hiddenMapCategories.value.filter(item => item !== category)
     }
     const objectOverlay = computed<PoiOverlay>(() => ({
+        groupPois: groupPois.value,
         pois: comparing.value ? comparisonPois.value : mapPois.value,
         showObjects: (!comparing.value || comparisonPoiLayer.value) && someMapCategoriesVisible.value,
         categoryFilter: comparing.value ? (comparisonPoiLayer.value ? comparisonCategory.value : null) : mapCategoryFilter.value,

@@ -1,4 +1,4 @@
-import { BookOpen, Dumbbell, Hospital, Landmark, Mail, Palette, Smile, Utensils, Baby, BusFront, GraduationCap, Pill, ShoppingBasket, Trees } from '@lucide/vue'
+import { Files, BookOpen, Dumbbell, Hospital, Landmark, Mail, Palette, Smile, Utensils, Baby, BusFront, GraduationCap, Pill, ShoppingBasket, Trees } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { PoiCategory } from '@/place-analysis'
 
@@ -10,6 +10,7 @@ export const categoryIcons = {
     school: GraduationCap,
     kindergarten: Baby,
     post_office: Mail,
+    mfc: Files,
     library: BookOpen,
     playground: Smile,
     food: Utensils,

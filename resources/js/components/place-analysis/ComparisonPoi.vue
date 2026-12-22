@@ -3,7 +3,7 @@ import ComparisonDining from './ComparisonDining.vue'
 import { computed } from 'vue'
 import type { ComparisonSide } from '@/composables/usePlaceComparison'
 import type { ComparisonResultColumn } from './comparisonColumn'
-import type { PoiCategory } from '@/place-analysis'
+import { differentFoodSources, type PoiCategory } from '@/place-analysis'
 import { categoryIcons } from './categoryIcons'
 import { comparePoiCounts } from '@/utils/placeComparisonMetrics'
 
@@ -30,7 +30,6 @@ const poiNotes = computed(() => {
 </script>
 
 <template>
-    <ComparisonDining :columns="columns" :equal-radius="equalRadius" />
     <p v-if="poiNotes" class="pa-comparison__note">{{ poiNotes }}</p>
     <p v-if="sharedCondition" class="pa-comparison__note">Обе зоны · {{ sharedCondition }}</p>
     <div v-for="column in columns" :key="column.side" :data-side="column.side">
@@ -56,7 +55,7 @@ const poiNotes = computed(() => {
                 @click="emit('category', row.key)">
                 <component :is="categoryIcons[row.key]" :size="16" aria-hidden="true" />{{ row.label }}
             </button>
-            <div class="pa-comparison__bars">
+            <div v-if="row.key !== 'food' || !differentFoodSources(columns[0]?.summary?.poi, columns[1]?.summary?.poi)" class="pa-comparison__bars">
                 <div v-for="column in poiColumns" :key="column.side" :data-side="column.side" role="group"
                     class="pa-comparison__count" :class="{ 'is-b': column.index === 1 }" :aria-label="`Место ${column.letter}`">
                     <span v-if="columns.length === 2 && equalRadius && row.counts[column.position] != null" class="pa-comparison__track" aria-hidden="true">
@@ -72,6 +71,7 @@ const poiNotes = computed(() => {
                     </small>
                 </div>
             </div>
+            <ComparisonDining v-if="row.key === 'food'" :columns="columns" :equal-radius="equalRadius" />
         </li>
     </ul>
 </template>

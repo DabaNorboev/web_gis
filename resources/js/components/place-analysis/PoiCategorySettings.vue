@@ -5,7 +5,6 @@ import { poiGroups, type PoiCategory, type PoiPreset } from '@/place-analysis'
 import PoiCategoryCheckbox from './PoiCategoryCheckbox.vue'
 
 const props = defineProps<{
-    separateDining: boolean
     enabled: readonly PoiCategory[]
     available: readonly PoiCategory[]
     availability?: Partial<Record<PoiCategory, { status: string; message: string }>>
@@ -17,7 +16,6 @@ function reason(key: PoiCategory) {
     if (state?.status === 'UNAVAILABLE') return 'Нет активного набора'
     return null
 }
-const groups = computed(() => props.separateDining ? poiGroups.filter(group => !group.categories.includes('food')) : poiGroups)
 const ready = computed(() => props.available.filter(key => !reason(key)))
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ toggle: [PoiCategory]; preset: [PoiPreset] }>()
@@ -45,16 +43,12 @@ function close() {
             <button type="button" class="pa-outline" @click="emit('preset', 'none')">Снять выбор</button>
             <button type="button" class="pa-outline" @click="emit('preset', 'defaults')">По умолчанию</button>
         </div>
-        <fieldset v-for="group in groups" :key="group.label">
+        <fieldset v-for="group in poiGroups" :key="group.label">
             <legend>{{ group.label }}</legend>
             <PoiCategoryCheckbox v-for="key in group.categories" :key="key" class="pa-poi-category"
                 :category="key" :size="15" :checked="enabled.includes(key)" :disabled="!!reason(key)" @toggle="emit('toggle', $event)">
                 <small v-if="reason(key)">{{ reason(key) }}</small>
             </PoiCategoryCheckbox>
-            <label v-if="group.categories.includes('post_office')" class="pa-layer-row pa-poi-category">
-                <input type="checkbox" disabled>
-                <span>МФЦ</span><small>Пока нет подтверждённого источника</small>
-            </label>
         </fieldset>
     </div>
 </template>

@@ -362,6 +362,9 @@ test('station distances accept zero with verified coordinates and reject invente
     const api = analysisApi(() => assert.fail('No HTTP needed'))
     const check = () => api.validateAnalysisResponse(response, api.normalizeAnalysisInput(request)).blocks.air.data.stations[0]
     assert.equal(check().distance_m, 0)
+    located.recent_rows = []
+    assert.throws(check, { kind: 'invalid_response' })
+    delete located.recent_rows
     located.coordinate_reason = 'A12_PILOT_OPERATOR_MAP_INTERPRETATION'
     assert.throws(check, { kind: 'invalid_response' })
     located.coordinate_provenance.raw_file = 'raw/project.json'
@@ -464,12 +467,19 @@ test('infrastructure counts identities across categories, rejects duplicate purp
     const response = infrastructureResponse()
     const fetch = data => analysisApi(async () => new Response(JSON.stringify(data))).fetchPlaceAnalysis(input)
     assert.equal((await fetch(response)).blocks.poi.data.count, 4)
+    const legacy = structuredClone(response)
+    const block = legacy.blocks.poi
+    block.method_version = 'poi-v5-infrastructure'
+    for (const map of [block.data.counts_by_category, block.data.dataset_by_category, block.coverage.by_category,
+        block.completeness.by_category, block.availability_by_category]) delete map.mfc
+    assert.equal((await fetch(legacy)).blocks.poi.data.count, 4)
     for (const breakContract of [
         b => b.data.count++,
         b => b.data.items.push(b.data.items[0]),
         b => b.data.items[0].dataset_import_id++,
         b => b.data.items[0].subtype = 'bank',
         b => delete b.coverage.by_category.sport,
+        b => delete b.data.counts_by_category.mfc,
         b => b.coverage.by_category.food.status = 'PARTIAL',
         b => b.availability_by_category.finance = { status: 'ERROR', code: 'FAILED', message: 'Unavailable' },
     ]) {

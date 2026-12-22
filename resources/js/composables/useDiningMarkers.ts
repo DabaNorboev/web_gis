@@ -1,35 +1,36 @@
-import { watchEffect } from 'vue'
-import { Marker, Popup, type Map as MapLibreMap } from 'maplibre-gl'
-import type { DiningPlace } from '@/types/placeAnalysis'
+import { onBeforeUnmount } from 'vue'
+import { Popup, type Map as MapLibreMap } from 'maplibre-gl'
+import type { MapPoi } from './useMapPoiGroups'
 
-export function useDiningMarkers(map: () => MapLibreMap | null, places: () => DiningPlace[] | null | undefined) {
-    const markers = new Map<number, Marker>()
-    watchEffect(cleanup => {
-        const target = map()
-        if (!target) return
-        for (const p of places() ?? []) {
-            const button = document.createElement('button')
-            button.type = 'button'
-            button.className = 'pa-dining-marker'
-            button.textContent = '₽'
-            button.setAttribute('aria-label', p.name + ' · ' + p.price + ' ₽')
-            const popup = new Popup({ className: 'pa-dining-popup', offset: 16 })
-                .setText([p.name, p.kind, p.cuisine + ' кухня', p.price + ' ₽ (дата неизвестна)', Math.round(p.distance_m) + ' м'].join(' · '))
-            // Native button activation already emits click on Enter and Space.
-            button.addEventListener('keypress', event => event.stopImmediatePropagation())
-            const marker = new Marker({ element: button }).setLngLat([p.lon, p.lat]).setPopup(popup).addTo(target)
-            button.addEventListener('click', event => { event.stopPropagation(); marker.togglePopup() })
-            markers.set(p.id, marker)
-        }
-        cleanup(() => {
-            markers.forEach(marker => marker.remove())
-            markers.clear()
-        })
-    })
-    return (p: DiningPlace, inset: number) => {
-        const marker = markers.get(p.id)
-        if (!marker) return
-        map()?.easeTo({ center: marker.getLngLat(), duration: 0, offset: [0, -inset / 2] })
-        if (!marker.getPopup()?.isOpen()) marker.togglePopup()
+// One preview for the entire POI layer. Hover and focus never change the selected place.
+export function useDiningPreview(map: () => MapLibreMap | null) {
+    let popup: Popup | undefined
+    let owner: HTMLButtonElement | undefined
+    function close() {
+        popup?.remove()
+        owner = undefined
     }
+    onBeforeUnmount(close)
+
+    function bind(button: HTMLButtonElement, poi: MapPoi, label: string) {
+        if (poi.category !== 'food') return
+        const text = [label, poi.diningDetails ? poi.diningDetails + ' · дата цен неизвестна' : 'OpenStreetMap · чек и кухня неизвестны'].join(' · ')
+        button.removeAttribute('title')
+        button.setAttribute('aria-label', text)
+        function show() {
+            const target = map()
+            if (!target || owner === button && popup?.isOpen()) return
+            close()
+            owner = button
+            popup ??= new Popup({ className: 'pa-dining-popup', offset: 20, closeButton: false, focusAfterOpen: false, maxWidth: '240px' })
+            popup.setLngLat([poi.lon, poi.lat]).setText(text).addTo(target)
+        }
+        button.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') show() })
+        button.addEventListener('pointerleave', () => { if (owner === button && !button.matches(':focus')) close() })
+        button.addEventListener('focus', show)
+        button.addEventListener('blur', () => { if (owner === button) close() })
+        button.addEventListener('click', show)
+        button.addEventListener('keydown', event => { if (event.key === 'Escape' && owner === button) close() })
+    }
+    return { bind, close }
 }

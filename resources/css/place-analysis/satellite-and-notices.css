@@ -10,7 +10,7 @@
 .pa-sat-field .pa-select { min-width: 0; min-height: 42px; border-color: var(--pa-control-border); border-radius: var(--pa-control-radius); }
 .pa-sat-field--date .pa-select { background: var(--pa-control-fill); }
 .pa-sat-actions { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-block: 0 12px; }
-.pa-sat-actions .pa-sat-preview { min-height: 44px; max-width: 100%; margin: 0; }
+.pa-sat-actions .pa-outline { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; max-width: 100%; margin: 0; }
 @container (min-width: 440px) {
     .pa-sat-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -27,15 +27,16 @@
 .pa-analysis-retry > div { flex-basis: 130px; }
 .pa-analysis-retry strong { font-size: inherit; }
 .pa-analysis-retry .pa-outline { max-width: 100%; min-height: 44px; margin: 0; }
-.pa-sat-meta { display: grid; gap: 3px; margin: 12px 0; font-size: 13px; }
-.pa-sat-meta .pa-sat-mean, .pa-sat-reasons li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
-.pa-sat-meta .pa-sat-source dd { color: var(--pa-muted); }
-.pa-sat-context time { white-space: nowrap; }
-.pa-sat-meta dt { color: var(--pa-muted); }
-.pa-sat-meta dd { margin: 0; color: var(--pa-ink); text-align: start; }
-.pa-sat-meta .pa-sat-mean { align-items: start; }
-.pa-sat-meta .pa-sat-mean dt { color: var(--pa-ink); font-weight: 650; }
-.pa-sat-meta .pa-sat-mean dd { font-size: 22px; font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.pa-sat-meta { display: grid; gap: 4px; margin: 12px 0 0; font-size: 13px; }
+.pa-sat-meta > div, .pa-sat-reasons li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.pa-sat-meta dt { align-self: start; line-height: 25px; color: var(--pa-ink); font-weight: 650; }
+.pa-sat-meta dd { margin: 0; font-size: 22px; font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.pa-sat-context { margin-bottom: 8px; color: var(--pa-muted); font-size: 13px; }
+.pa-sat-context summary { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 36px; cursor: pointer; list-style: none; }
+.pa-sat-context summary::-webkit-details-marker { display: none; }
+.pa-sat-context summary svg { color: var(--pa-accent); flex: none; }
+.pa-sat-context time, .pa-sat-context [data-satellite-coverage] { white-space: nowrap; }
+.pa-sat-context p { margin: 0 0 5px; }
 .pa-sat-details { margin: 9px 0; border-top: 1px solid light-dark(#e6ede6, #364940); padding-top: 8px; color: var(--pa-muted); font-size: 12px; }
 .pa-sat-details summary { cursor: pointer; color: var(--pa-ink); font-size: 13px; font-weight: 600; }
 .pa-sat-details p { margin: 6px 0; }

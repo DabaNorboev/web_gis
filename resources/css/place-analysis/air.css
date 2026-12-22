@@ -176,7 +176,20 @@
 .pa-heat__legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .pa-heat__gradient { width: 64px; height: 10px; border-radius: 2px; background: linear-gradient(90deg, color-mix(in srgb, var(--pa-accent) 15%, var(--pa-surface)), var(--pa-accent)); }
 .pa-heat__missing { width: 14px; height: 12px; border: 1px solid var(--pa-border); border-radius: 2px; }
-.pa-heat__reading { margin: 0; }
+.pa-heat__reading {
+    position: fixed;
+    z-index: 1000;
+    pointer-events: none;
+    width: max-content;
+    max-width: min(280px, 96vw);
+    margin: 0;
+    padding: 6px 10px;
+    background: var(--pa-surface);
+    color: var(--pa-ink);
+    border: 1px solid var(--pa-border);
+    border-radius: 6px;
+    font-size: 13px;
+}
 .pa-heat__scroll {
     --pa-heat-date-width: 3.25rem;
     min-width: 0;
@@ -197,3 +210,44 @@
 .pa-heat td button { background: color-mix(in srgb, var(--pa-accent) var(--strength), var(--pa-surface)); }
 .pa-heat :is(.pa-heat__missing, button.is-missing) { background: repeating-linear-gradient(135deg, var(--pa-border) 0 2px, transparent 2px 5px); }
 .pa-heat button:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 2px solid var(--pa-ink); outline-offset: -2px; }
+
+.pa-air-dock .pa-heat { grid-template-rows: auto minmax(0, 1fr); gap: 2px; }
+.pa-air-dock .pa-heat__scroll {
+    container: heat-grid / size;
+    max-height: calc(21px + var(--heat-days) * 37px);
+}
+.pa-air-dock .pa-heat table { min-width: 0; }
+.pa-air-dock .pa-heat :is(th, td) { padding: 0 1px 1px 0; line-height: 1; }
+.pa-air-dock .pa-heat thead th { height: 18px; }
+.pa-air-dock .pa-heat button {
+    height: calc((100cqh - 19px) / var(--heat-days) - 1px);
+    min-height: 4px;
+    border-radius: 1px;
+    font-size: 11px;
+}
+@container heat-grid (height < 415px) {
+    .pa-heat tbody:where(:has(tr:nth-child(16))) tr:nth-child(even) th button { color: transparent; }
+}
+@container heat-grid (height < 235px) {
+    .pa-heat tbody:where(:has(tr:nth-child(16))) tr:not(:nth-child(4n + 1)) th button { color: transparent; }
+}
+.pa-air-dock .pa-heat tbody th button { line-height: 0; }
+.pa-air-dock .pa-heat tbody :is(th, td) { font-size: 0; }
+.pa-air-dock .pa-heat tbody th button:is(:hover, :focus-visible) { color: var(--pa-ink); background: var(--pa-surface); }
+
+.pa-air-dock .pa-air-latest p { flex-basis: auto; }
+@container heat-grid (width < 420px) {
+    .pa-heat thead th { font-size: 10px; }
+    .pa-heat thead th:nth-child(odd):not(:first-child) { color: transparent; }
+}
+@container air-dock (min-width: 540px) {
+    .pa-history__main:has(.pa-heat) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 170px;
+        grid-template-rows: auto 1fr;
+        column-gap: 12px;
+    }
+    .pa-history__main:has(.pa-heat) .pa-history__heading { display: flex; flex-direction: column; align-items: stretch; }
+    .pa-history__main:has(.pa-heat) .pa-air-metrics { align-content: start; }
+    .pa-air-dock .pa-heat { grid-area: 1 / 1 / -1 / 2; }
+}

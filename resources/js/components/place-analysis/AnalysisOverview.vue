@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Layers, Satellite, Wind, RotateCw, ChevronRight } from '@lucide/vue'
+import { Layers, Leaf, Wind, RotateCw, ChevronRight } from '@lucide/vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
-import { formatCircleFraction, formatMeanNdvi, formatObservationDate } from '@/utils/satellite'
+import type { CurrentWeather } from '@/api/weather'
+import SatelliteOverview from './SatelliteOverview.vue'
 import AirNearestReading from './AirNearestReading.vue'
-import type { AnalysisBlock, AnalysisBlockKey, AnalysisStation, PoiCategory, SatelliteSelected } from '@/types/placeAnalysis'
+import type { AnalysisBlock, AnalysisBlockKey, AnalysisStation, PoiCategory, SatelliteData } from '@/types/placeAnalysis'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
 
 interface Card {
@@ -26,13 +27,15 @@ const props = defineProps<{
     poi?: AnalysisBlock<'poi'>
     enabledCategories: readonly PoiCategory[]
     nearestStation?: AnalysisStation
-    observation: SatelliteSelected | null
+    wind?: CurrentWeather
+    satellite: SatelliteData | null
+    bounds?: [number, number, number, number]
     radius: number
 }>()
 const emit = defineEmits<{ open: [AnalysisBlockKey]; load: [AnalysisBlockKey]; 'vegetation-settings': [] }>()
 
 const cardNames = { poi: 'Объекты рядом', satellite: 'Растительность', air: 'Воздух' }
-const cardIcons = { poi: Layers, satellite: Satellite, air: Wind }
+const cardIcons = { poi: Layers, satellite: Leaf, air: Wind }
 const actionNames = { poi: 'объекты', satellite: 'растительность', air: 'воздух' }
 
 function cardAction(card: Card) {
@@ -65,15 +68,9 @@ function cardAction(card: Card) {
         <div v-else-if="card.phase === 'loading'" class="pa-analysis-skeleton" aria-hidden="true">
             <span></span><span></span>
         </div>
-        <AirNearestReading v-else-if="card.key === 'air' && card.phase === 'ready' && nearestStation" :station="nearestStation" />
-        <div v-else-if="card.key === 'satellite' && card.phase === 'ready' && observation?.status === 'READY'" class="pa-overview-reading">
-            <div class="pa-overview-reading__line">
-                <span>NDVI <strong>{{ formatMeanNdvi(observation.mean_ndvi) }}</strong></span>
-                <time :datetime="observation.date ?? undefined">Sentinel-2 · {{ formatObservationDate(observation.date) }}</time>
-            </div>
-            <p>Радиус {{ radius }} м<template v-if="observation.coverage"> · Данные для {{ formatCircleFraction(observation.coverage.usable_fraction) }} круга</template></p>
-            <p v-if="observation.warnings?.length">Есть ограничения съёмки. Подробности во вкладке NDVI.</p>
-        </div>
+        <AirNearestReading v-else-if="card.key === 'air' && card.phase === 'ready' && nearestStation" :station="nearestStation" :wind="wind" />
+        <SatelliteOverview v-else-if="card.key === 'satellite' && card.phase === 'ready' && satellite?.selected.status === 'READY'"
+            :satellite="satellite" :radius="radius" :bounds="bounds" />
         <p v-else-if="card.phase !== 'error' && !(card.phase === 'idle' && card.cancelled) && (card.key !== 'poi' || poi?.status !== 'READY' || card.partial)"
             class="pa-card__summary">{{ card.summary }}</p>
         <template v-if="navigable && card.key === 'poi' && poi?.status === 'READY'">

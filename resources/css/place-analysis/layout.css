@@ -65,18 +65,16 @@
 }
 .pa-air-dock .pa-station-detail__header { flex: none; flex-wrap: nowrap; padding-bottom: 4px; }
 .pa-air-dock .pa-station-detail__header .pa-outline { flex: none; margin: 0; }
-.pa-air-dock .pa-station-detail__body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.pa-air-dock .pa-station-detail__body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; container-type: size; }
 .pa-air-dock .pa-station-detail__body > .pa-note { margin-top: 4px; }
+.pa-air-dock .pa-history__overview { height: 100cqh; grid-template-rows: auto minmax(0, 1fr); gap: 4px; }
+.pa-air-dock .pa-history__main { min-height: 0; gap: 4px; }
+.pa-air-dock :is(.pa-chart, .pa-heat, .pa-daily-air) { flex: 1; min-height: 0; }
+.pa-air-dock .pa-chart__plot { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+.pa-air-dock .pa-chart .pa-chart__series { height: 100%; min-height: 0; }
 .pa-air-dock .pa-history { margin: 0; padding-top: 0; border: 0; }
-.pa-air-dock .pa-history__main { --pa-dock-controls-height: 248px; }
-.pa-air-dock .pa-history__main:has(.pa-air-metrics) { --pa-dock-controls-height: 278px; }
-.pa-air-dock .pa-chart__series { height: clamp(72px, calc(var(--air-dock-height) - var(--pa-dock-controls-height)), 400px); }
 .pa-air-dock .pa-air-latest { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 8px; }
 .pa-air-dock .pa-air-latest strong { font-size: 17px; }
-@media (max-width: 820px) {
-    .pa-air-dock .pa-history__main { --pa-dock-controls-height: 288px; }
-    .pa-air-dock .pa-history__main:has(.pa-air-metrics) { --pa-dock-controls-height: 372px; }
-}
 @media (max-width: 420px) {
     .pa-air-dock .pa-station-detail__header {
         display: grid;
@@ -95,13 +93,11 @@
 }
 @container air-dock (min-width: 800px) {
     .pa-air-dock .pa-history__overview {
-        grid-template: 'chart summary' / minmax(0, 1fr) 224px;
+        grid-template: 'chart summary' minmax(0, 1fr) / minmax(0, 1fr) 224px;
         column-gap: clamp(16px, 2cqw, 28px);
     }
-    .pa-air-dock .pa-history__main { --pa-dock-controls-height: 188px; }
-    .pa-air-dock .pa-history__main:has(.pa-air-metrics) { --pa-dock-controls-height: 202px; }
     .pa-air-dock .pa-history__summary { grid-area: summary; display: grid; align-content: start; gap: 10px; }
     .pa-air-dock .pa-air-latest { grid-area: auto; display: grid; gap: 4px; padding: 10px 12px; }
     .pa-air-dock .pa-air-latest strong { font-size: 22px; }
-    .pa-air-dock .pa-history__overview:not(:has(.pa-history__summary)) { grid-template: 'chart' / minmax(0, 1fr); }
+    .pa-air-dock .pa-history__overview:not(:has(.pa-history__summary)) { grid-template: 'chart' minmax(0, 1fr) / minmax(0, 1fr); }
 }

@@ -5,7 +5,7 @@ import type { Point, Polygon, MultiPolygon } from 'geojson'
 export type AnalysisBlockKey = 'poi' | 'satellite' | 'air'
 type CorePoiCategory = 'grocery' | 'pharmacy' | 'official_stop' | 'park'
 type OptionalPoiCategory = 'school' | 'kindergarten' | 'post_office' | 'library' | 'playground'
-    | 'food' | 'finance' | 'medical' | 'sport' | 'culture'
+    | 'food' | 'finance' | 'medical' | 'sport' | 'culture' | 'mfc'
 export type PoiCategory = CorePoiCategory | OptionalPoiCategory
 type PoiCategories<T> = Record<CorePoiCategory, T> & Partial<Record<OptionalPoiCategory, T>>
 export interface AnalysisPoint { lon: number; lat: number }
@@ -59,6 +59,7 @@ export interface AnalysisCompleteness {
     by_category?: PoiCategories<AnalysisCompleteness>
 }
 export interface AnalysisPoi {
+    diningDetails?: string
     source_version?: string | null
     source_url?: string | null
     limitations?: string | null
@@ -190,6 +191,7 @@ export type AnalysisStation = {
     group: 'selected' | 'unlocated'
     selected: boolean
     status: 'UNKNOWN'
+    recent_rows?: AirObservation[]
     latest: AirObservation | null
     history: {
         status: 'AVAILABLE' | 'UNAVAILABLE'

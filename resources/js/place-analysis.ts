@@ -20,9 +20,9 @@ export interface PlaceSelection extends AnalysisPoint { id: string | null; label
 
 export const defaultPoiCategories: readonly PoiCategory[] = ['official_stop', 'grocery', 'pharmacy', 'park', 'school', 'kindergarten']
 export const categoryOrder: PoiCategory[] = [...defaultPoiCategories,
-    'post_office', 'library', 'playground', 'food', 'finance', 'medical', 'sport', 'culture']
+    'post_office', 'library', 'playground', 'food', 'finance', 'medical', 'sport', 'culture', 'mfc']
 export const poiGroups: { label: string; categories: PoiCategory[] }[] = [
-    { label: 'Повседневные услуги', categories: ['grocery', 'post_office', 'finance'] },
+    { label: 'Повседневные услуги', categories: ['grocery', 'post_office', 'finance', 'mfc'] },
     { label: 'Здоровье', categories: ['pharmacy', 'medical'] },
     { label: 'Образование', categories: ['school', 'kindergarten', 'library'] },
     { label: 'Отдых и спорт', categories: ['park', 'playground', 'sport', 'culture'] },
@@ -88,6 +88,7 @@ export const categoryMeta: Record<PoiCategory, { label: string; objectLabel: str
     finance: { label: 'Банки и банкоматы', objectLabel: 'Финансовые услуги', color: '#0f766e' },
     medical: { label: 'Медучреждения', objectLabel: 'Медучреждение', color: '#be123c' },
     sport: { label: 'Спорт', objectLabel: 'Спортивный объект', color: '#0369a1' },
+    mfc: { label: 'МФЦ', objectLabel: 'МФЦ', color: '#92400e' },
     culture: { label: 'Культурные центры', objectLabel: 'Культурный центр', color: '#7e22ce' },
     kindergarten: { label: 'Детские сады', objectLabel: 'Детский сад', color: '#a63b78' },
 }

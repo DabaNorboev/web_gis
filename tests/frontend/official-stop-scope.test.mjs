@@ -38,9 +38,6 @@ test('UI hides only excluded records; unknown records still warn and found count
     const satellite = loadModule(new URL('../../resources/js/utils/satellite.ts', import.meta.url))
     const airObservation = loadModule(new URL('../../resources/js/utils/airObservation.ts', import.meta.url))
     const placeAnalysis = loadModule(new URL('../../resources/js/place-analysis.ts', import.meta.url))
-    const airNearestReading = loadComponent(new URL('../../resources/js/components/place-analysis/AirNearestReading.vue', import.meta.url), {
-        '@/utils/airObservation': airObservation,
-    })
     const components = new URL('../../resources/js/components/', import.meta.url)
     const categoryIcons = loadModule(new URL('place-analysis/categoryIcons.ts', components), { '@lucide/vue': icons })
     const checkbox = loadComponent(new URL('place-analysis/PoiCategoryCheckbox.vue', components), {
@@ -57,9 +54,6 @@ test('UI hides only excluded records; unknown records still warn and found count
         './PoiResultList.vue': loadComponent(new URL('place-analysis/PoiResultList.vue', components), {
             './categoryIcons': categoryIcons, '@/place-analysis': placeAnalysis,
         }),
-        './PoiSources.vue': loadComponent(new URL('place-analysis/PoiSources.vue', components), {
-            '@lucide/vue': icons, '@/place-analysis': placeAnalysis, '@/utils/satellite': satellite,
-        }),
         './SatelliteRecalculation.vue': loadComponent(new URL('place-analysis/SatelliteRecalculation.vue', components)),
         './SatelliteObservation.vue': loadComponent(new URL('place-analysis/SatelliteObservation.vue', components), {
             '@lucide/vue': icons, '@/utils/satellite': satellite,
@@ -68,7 +62,7 @@ test('UI hides only excluded records; unknown records still warn and found count
         './PoiCategoryChart.vue': poiCategoryChart,
         './PoiCategorySettings.vue': settings, '@/components/place-analysis/categoryIcons': categoryIcons,
         './AnalysisOverview.vue': loadComponent(new URL('place-analysis/AnalysisOverview.vue', components), {
-            './AirNearestReading.vue': airNearestReading, './PoiCategoryChart.vue': poiCategoryChart,
+            './AirNearestReading.vue': {}, './SatelliteOverview.vue': {}, './PoiCategoryChart.vue': poiCategoryChart,
             '@/utils/satellite': satellite,
             '@lucide/vue': icons,
         }),
@@ -79,7 +73,7 @@ test('UI hides only excluded records; unknown records still warn and found count
         response.blocks.poi.data.official_stop_summary.found_count = count
         const blocks = Object.fromEntries(['poi', 'satellite', 'air'].map(key => [key, { phase: key === 'poi' ? 'ready' : 'unavailable', response, error: null }]))
         return renderToString(h(component, {
-            canLoad: true, canLoadSatellite: true, tab, blocks, cancelledBlocks: [], failedCategories: [],
+            canLoad: true, canLoadSatellite: true, tab, blocks, poi: response.blocks.poi, cancelledBlocks: [], failedCategories: [],
             poiList: { selectedPoi: null, highlightedPoi: null, items: response.blocks.poi.data.items,
                 observations: response.blocks.poi.data.items, mappedPois: response.blocks.poi.data.items, inViewPoiIds: null }, category: 'official_stop',
             vegetationEnabled: false, satelliteStaleRadius: null, satelliteNeedsRadius: false,

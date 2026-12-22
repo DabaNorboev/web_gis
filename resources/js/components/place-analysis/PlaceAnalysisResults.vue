@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { CurrentWeather } from '@/api/weather'
 import PoiCategorySettings from './PoiCategorySettings.vue'
 import { categoryIcons } from '@/components/place-analysis/categoryIcons'
 import { computed, ref } from 'vue'
@@ -10,7 +11,6 @@ import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
 import SatelliteRecalculation from './SatelliteRecalculation.vue'
 import SatelliteObservation from './SatelliteObservation.vue'
 import PoiResultList, { type PoiListState } from './PoiResultList.vue'
-import PoiSources from './PoiSources.vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
 import { categoryMeta, foodSource, poiCategoryCount, poiTotal, type PoiPreset } from '@/place-analysis'
 import {
@@ -21,6 +21,7 @@ import AnalysisOverview from './AnalysisOverview.vue'
 import { nearestAirStation } from '@/utils/airObservation'
 
 const props = defineProps<{
+    wind?: CurrentWeather
     appliedRadius: number
     canLoad: boolean
     canLoadSatellite: boolean
@@ -31,6 +32,7 @@ const props = defineProps<{
     blocks: Record<AnalysisBlockKey, AnalysisBlockState>
     cancelledBlocks: readonly AnalysisBlockKey[]
     failedCategories: readonly PoiCategory[]
+    poi: import('@/types/placeAnalysis').AnalysisBlock<'poi'> | undefined
     poiList: PoiListState
     category: PoiCategory | 'all'
     enabledCategories: readonly PoiCategory[]
@@ -77,7 +79,7 @@ function status(key: AnalysisBlockKey): string {
     if (key === 'air') return 'Не удалось загрузить данные о воздухе'
     return 'Ошибка загрузки блока'
 }
-const poi = computed(() => props.blocks.poi.response?.blocks.poi)
+const poi = computed(() => props.poi)
 const visibleCategories = computed(() => props.category === 'all'
     ? props.enabledCategories
     : props.enabledCategories.filter(category => category === props.category))
@@ -241,7 +243,7 @@ function reloadAirSummary() {
     </div>
     <AnalysisOverview v-if="keys.length" :cards="cards" :navigable="tab === 'overview'"
         :vegetation-enabled="vegetationEnabled" :poi="poi" :enabled-categories="enabledCategories"
-        :nearest-station="nearestStation" :observation="selectedSatellite" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)"
+        :nearest-station="nearestStation" :wind="wind" :satellite="satelliteData" :bounds="blocks.satellite.response?.analysis_bounds" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)"
         @vegetation-settings="emit('vegetation-settings')">
         <template #recalculate>
             <SatelliteRecalculation compact :previous="oldSatelliteSummary" :radius="appliedRadius"
@@ -249,7 +251,6 @@ function reloadAirSummary() {
                 :disabled="!canLoad || !canLoadSatellite" @reload="emit('load', 'satellite')" />
         </template>
     </AnalysisOverview>
-    <slot v-if="tab === 'objects'" name="dining" />
     <template v-if="tab === 'objects' && poi?.status === 'READY'">
         <div v-if="hasFailure('poi')" class="pa-alert pa-alert--error pa-alert--retry pa-analysis-retry">
             <TriangleAlert :size="16" aria-hidden="true" />
@@ -265,7 +266,7 @@ function reloadAirSummary() {
         <p v-else-if="blocks.poi.phase === 'loading'" class="pa-note" role="status">Обновляем объекты…</p>
         <p v-if="foodSource(poi) === 'OSM'" class="pa-note">Общепит по OpenStreetMap · без цен. Выберите «Кафе и рестораны» в категориях.</p>
         <p v-else-if="poi.dining?.status === 'UNAVAILABLE'" class="pa-note">Данные об общепите недоступны.</p>
-        <PoiCategorySettings :separate-dining="!!poi.dining?.data" v-model:open="categorySettingsOpen" :enabled="enabledCategories"
+        <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
             :available="availableCategories" :availability="poi.availability_by_category" @preset="emit('preset', $event)"
             @toggle="emit('toggle-category', $event)">
             <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
@@ -274,6 +275,7 @@ function reloadAirSummary() {
             <button class="pa-chip" :class="{ 'is-active': category === 'all' }" :aria-pressed="category === 'all'" type="button" @click="emit('category', 'all')"><Layers :size="14" aria-hidden="true" />Все</button>
             <button v-for="key in enabledCategories" :key="key" class="pa-chip" :class="{ 'is-active': category === key }" :aria-pressed="category === key" type="button" @click="emit('category', key)"><component :is="categoryIcons[key]" :size="14" aria-hidden="true" />{{ categoryMeta[key].label }} ({{ poiCategoryCount(poi.data, key) ?? '—' }})</button>
         </div>
+        <slot v-if="category === 'food'" name="dining" />
         <template v-for="categoryKey in visibleCategories" :key="categoryKey">
             <p v-if="poi.availability_by_category?.[categoryKey]?.status !== undefined && poi.availability_by_category[categoryKey].status !== 'READY'" class="pa-note" role="status">{{ categoryMeta[categoryKey].label }}: {{ poi.availability_by_category[categoryKey].status === 'ERROR' ? 'Ошибка категории' : 'Категория недоступна' }}: {{ poi.availability_by_category[categoryKey].message }}</p>
             <p v-if="categoryKey === 'official_stop' && unlocatedStops" class="pa-note pa-stop-unlocated">В исходном наборе {{ unlocatedStops }} {{ unlocatedWord }} без координат. Неизвестно, относятся ли они к этой окрестности</p>
@@ -284,7 +286,6 @@ function reloadAirSummary() {
         </section>
         <PoiResultList v-bind="poiList" :empty="!!emptyPoiSummary" :all-categories="category === 'all'"
             @poi="emit('poi', $event)" @highlight-poi="(id, origin) => emit('highlight-poi', id, origin)" />
-        <PoiSources :items="poiList.observations" />
     </template>
     <template v-if="tab === 'air'">
         <div v-if="hasFailure('air')" class="pa-alert pa-alert--error pa-alert--retry pa-analysis-retry">

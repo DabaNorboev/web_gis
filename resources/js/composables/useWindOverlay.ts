@@ -5,7 +5,7 @@ import { windReading } from '@/utils/wind'
 import { useMapWind } from './useMapWind'
 
 export function useWindOverlay(windEnabled: Ref<boolean>, windMapVisible: Ref<boolean>, center: Ref<AnalysisPoint>,
-    selectedStation: () => AnalysisPoint | null, keepStationClear: () => void) {
+    selectedStation: () => AnalysisPoint | null, keepStationClear: () => void, currentEnabled: Ref<boolean>) {
     const windStationLine = computed<StationLink | null>(previous => {
         const station = selectedStation()
         if (!windMapVisible.value || !station) return null
@@ -14,7 +14,7 @@ export function useWindOverlay(windEnabled: Ref<boolean>, windMapVisible: Ref<bo
             && previous.station.lon === station.lon && previous.station.lat === station.lat) return previous
         return { place: { lon, lat }, station: { lon: station.lon, lat: station.lat } }
     })
-    const { roseOpen, current, rose, stationSide } = useMapWind(windEnabled, windStationLine)
+    const { roseOpen, current, rose, stationSide } = useMapWind(windEnabled, windStationLine, currentEnabled)
     const { state: currentWind, retry: retryCurrentWind } = current
     const { state: windRose, retry: retryWindRose } = rose
     const windArrow = computed(() => {

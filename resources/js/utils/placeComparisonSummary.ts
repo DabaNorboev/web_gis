@@ -61,7 +61,9 @@ export function placeComparisonSummary(
             hasErrors, reasons,
             text: phaseText(blocks.poi, cancelled.includes('poi')) ?? (hasErrors ? 'Сбой части категорий' : ''),
             finance: financeSummary(poiData),
-            counts: poiData?.counts_by_category ?? {},
+            counts: poiData && poi?.dining?.data ? { ...poiData.counts_by_category,
+                food: poi.dining.data.coverage === 'COVERED' ? poi.dining.data.places.length : null,
+            } : poiData?.counts_by_category ?? {},
             condition: !poiData ? null : coverage === 'PARTIAL' ? 'Частичное покрытие'
                 : coverage !== 'COVERED' ? 'Покрытие не подтверждено' : null,
             version: versions ? JSON.stringify(categoryOrder.map(key => versions[key] ?? null)) : null,

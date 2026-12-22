@@ -1,3 +1,4 @@
+import { useDiningPreview } from './useDiningMarkers'
 import type { MapDraft } from '@/place-analysis'
 import { categoryIcons } from '@/components/place-analysis/categoryIcons'
 import { computed, h, render, watch } from 'vue'
@@ -11,6 +12,7 @@ import { poiSpacing, useMapPoiGroups, type MapPoi } from './useMapPoiGroups'
 import { markerRank, useMapMarkerSet } from './useMapMarkerSet'
 
 export interface PoiOverlay {
+    groupPois: boolean
     pois: MapPoi[]
     categoryFilter: PoiCategory | null
     selectedPoi: string | null
@@ -33,6 +35,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
     highlight: (id: string | null, source: 'pointer' | 'focus') => void
     focusMap: () => void
 }) {
+    const diningPreview = useDiningPreview(readyMap)
     const { markers: poiMarkers, visibleIds: visiblePoiIds, clear, project } = useMapMarkerSet('poiId')
     const poiCategory = computed(() => props.objects.categoryFilter)
     const { activePoiGroup, poiGroupListId, setPoiGroup, syncPoiGroups, orderPoiGroups } =
@@ -54,7 +57,8 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
         const areas = props.comparison?.points.length
             ? props.comparison.points.map(point => point.area?.coordinates[0] ?? [])
             : [props.analysisArea?.coordinates[0] ?? []]
-        syncPoiGroups(instance, poiMarkers, props.draft.pickMode || props.draft.moveMode ? [] : visiblePois, areas, props.comparison ? null : props.objects.selectedPoi)
+        const group = props.objects.groupPois && !props.draft.pickMode && !props.draft.moveMode
+        syncPoiGroups(instance, poiMarkers, group ? visiblePois : [], areas, props.comparison ? null : props.objects.selectedPoi)
         orderPois()
     }
 
@@ -95,6 +99,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
             event.stopPropagation()
             actions.select(poi.id)
         })
+        diningPreview.bind(element, poi, label)
         linkMarkerHighlight(element, poi.id, actions.highlight)
         render(h(categoryIcons[poi.category], { size: 16, 'stroke-width': 2.2, 'aria-hidden': 'true' }), element)
         const number = document.createElement('span')
@@ -132,6 +137,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
     function syncPoiMarkers() {
         const instance = readyMap()
         if (!instance) return
+        diningPreview.close()
         clear()
         if (props.objects.showObjects) {
             const filter = poiCategory.value
@@ -165,7 +171,7 @@ export function useMapPois(readyMap: () => MapLibreMap | null, props: PoiLayer, 
     }
 
     watch(() => props.objects.selectedPoi, syncVisiblePois)
-    watch([() => props.coveredBottom, () => props.draft.pickMode, () => props.draft.moveMode,
+    watch([() => props.objects.groupPois, () => props.coveredBottom, () => props.draft.pickMode, () => props.draft.moveMode,
         () => props.analysisArea, () => props.comparison?.points], syncVisiblePois)
     watch([() => props.objects.selectedPoi, () => props.objects.highlightedPoi], () => {
         if (hasPoiGeometry) syncPoiGeometry()
