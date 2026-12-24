@@ -1202,6 +1202,36 @@ test('cancelled A POI can resume independently in comparison', async ({ page }) 
 
 test('zones survive a failed B POI request after changing radius', async ({ page }) => {
     await openReadyPair(page)
+test('dining stays visible when other POI sources fail and can be retried', async ({ page }) => {
+    await setup(page)
+    let attempts = 0
+    await page.route('**/api/v1/place-analysis', route => {
+        const input = normalized(route.request().postDataJSON())
+        if (!input.blocks.includes('poi')) return route.fallback()
+        const response = responseFor(input, { poi: ++attempts === 1 ? 'UNAVAILABLE' : 'ERROR' })
+        response.blocks.poi.dining = { status: 'READY', data: {
+            snapshot: 7, version: 'test', coverage: 'COVERED', completeness: 'UNKNOWN', observed_at: null,
+            places: [{ ...response.place.point, id: 1, name: 'Тестовое кафе', price: 250, kind: 'кафе', cuisine: 'русская', distance_m: 0 }],
+        } }
+        return route.fulfill({ json: response })
+    })
+    await chooseA(page)
+    await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
+    const retry = page.getByRole('button', { name: 'Повторить загрузку объектов' })
+    await expect(retry).toBeVisible()
+    await page.getByRole('button', { name: 'Выбрать категории' }).click()
+    await page.getByRole('checkbox', { name: /Кафе и рестораны/ }).check()
+    await page.getByRole('button', { name: 'Выбрать категории' }).click()
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption('food')
+    await expect(page.locator('.pa-dining')).toContainText('Медиана 250 ₽')
+    await expect(page.locator('.pa-map-marker--food')).toHaveCount(1)
+    await retry.click()
+    await expect.poll(() => attempts).toBe(2)
+    await expect(page.locator('.pa-found-summary')).toContainText('1 объект')
+    await expect(page.getByText('Тестовое кафе', { exact: true }).first()).toBeVisible()
+    await expect(retry).toBeVisible()
+})
+
     const relation = compare(page).locator('.pa-comparison__relation')
     await expect(relation).toContainText('Между точками')
     const radii = []
@@ -1252,7 +1282,7 @@ test('dining filters, map layer and independent prices on both sides', async ({ 
     await page.getByRole('button', { name: 'Выбрать категории' }).click()
     await page.getByRole('checkbox', { name: /Кафе и рестораны/ }).check()
     await page.getByRole('button', { name: 'Выбрать категории' }).click()
-    await page.getByRole('button', { name: /Кафе и рестораны/ }).first().press('Enter')
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption('food')
     const dining = page.locator('.pa-dining')
     await expect(dining).toContainText('Медиана 400 ₽')
     await expect(dining).not.toContainText('дополнено по 2ГИС')
@@ -1267,6 +1297,7 @@ test('dining filters, map layer and independent prices on both sides', async ({ 
     await low.scrollIntoViewIfNeeded()
     const track = await dining.locator('.pa-dining__range').boundingBox()
     const y = track.y + track.height / 2
+    await expect(page.locator('.pa-found-summary')).toContainText('Нет заведений по выбранным фильтрам')
     await page.mouse.move(track.x + 12, y)
     await page.mouse.down()
     await page.mouse.move(track.x + track.width - 36, y, { steps: 6 })

@@ -22,8 +22,11 @@ const tabIcons: Record<AnalysisTab, Component> = {
 const analysisTabProblems = computed<Partial<Record<AnalysisTab, string>>>(() => {
     const problem = (key: AnalysisBlockKey) => props.blocks[key].phase === 'error' ? 'Сбой'
         : props.blocks[key].phase === 'unavailable' ? 'Недоступно' : undefined
+    const poiProblem = problem('poi')
+    const partial = poiProblem ? !!props.blocks.poi.response?.blocks.poi?.dining?.data
+        : props.blocks.poi.phase === 'ready' && props.partialPoi
     return {
-        objects: problem('poi') ?? (props.blocks.poi.phase === 'ready' && props.partialPoi ? 'Сбой части' : undefined),
+        objects: partial ? 'Сбой части' : poiProblem,
         air: problem('air'),
         satellite: problem('satellite'),
     }

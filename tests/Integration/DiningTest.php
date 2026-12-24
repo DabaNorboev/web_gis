@@ -25,6 +25,23 @@ class DiningTest extends PostgisTestCase
         parent::tearDown();
     }
 
+    public function test_read_budgets_are_local_to_the_dining_transaction(): void
+    {
+        DB::rollBack();
+        $settings = "SELECT current_setting('statement_timeout') AS statement, current_setting('lock_timeout') AS lock";
+        $before = DB::selectOne($settings);
+        $during = null;
+        DB::listen(function ($query) use ($settings, &$during) {
+            if (str_contains($query->sql, 'dataset_imports')) {
+                $during = DB::selectOne($settings);
+            }
+        });
+        app(DiningProvider::class)->analyze(['lon' => 92.85, 'lat' => 56.01], 500);
+        $this->assertSame('2s', $during->statement);
+        $this->assertSame('500ms', $during->lock);
+        $this->assertEquals($before, DB::selectOne($settings));
+    }
+
     public function test_radius_and_unknown_coverage(): void
     {
         $provider = app(DiningProvider::class);

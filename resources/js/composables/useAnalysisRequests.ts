@@ -95,7 +95,7 @@ export function useAnalysisRequests(analysis: ReturnType<typeof usePlaceAnalysis
         const radiusChanged = !hasDraft && applyRadius()
         if (!radiusChanged) syncInput()
         for (const key of retry) {
-            if (key === 'poi' && radiusChanged || key === 'satellite' && satelliteNeedsRadius.value) continue
+            if (radiusChanged && (key === 'poi' || key === 'satellite' && satelliteNeedsRadius.value)) continue
             loadBlock(key)
         }
         return { renewed, radiusChanged }

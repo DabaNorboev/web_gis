@@ -54,6 +54,7 @@ const failedCategoryLabels = computed(() => [
 const names = { poi: 'Что рядом', satellite: 'Растительность', air: 'Воздух' }
 const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? ['poi', 'air', 'satellite'] : props.tab === 'objects' && poi.value?.status !== 'READY' ? ['poi'] : [])
 function status(key: AnalysisBlockKey): string {
+    if (key === 'poi' && poi.value?.dining?.data && (s.phase === 'error' || s.phase === 'unavailable')) return 'Часть объектов недоступна'
     const s = props.blocks[key]
     if (key === 'satellite' && props.satelliteNeedsRadius && s.phase !== 'loading') return 'Нужен пересчёт'
     if (s.phase === 'idle') return props.cancelledBlocks.includes(key) ? 'Не загружено' : 'Данные можно загрузить.'
@@ -87,7 +88,9 @@ const unlocatedWord = computed(() => { const plural = new Intl.PluralRules('ru')
 const emptyPoiSummary = computed(() => {
     const selected = visibleCategories.value
     const block = poi.value
-    if (block?.status !== 'READY' || props.blocks.poi.phase !== 'ready' || props.poiList.items.length || !selected.length) return null
+    if (block?.status !== 'READY' || props.poiList.items.length || !selected.length) return null
+    if (props.category === 'food' && block.dining?.data?.places.length) return 'Нет заведений по выбранным фильтрам.'
+    if (props.blocks.poi.phase !== 'ready' && props.category !== 'food') return null
     const availability = selected.map(c => block.availability_by_category?.[c]?.status)
     if (availability.every(status => status === 'ERROR' || status === 'UNAVAILABLE')) return null
     const coverage = selected.map(c => block.coverage?.by_category?.[c]?.status)
@@ -162,6 +165,7 @@ function partial(key: AnalysisBlockKey): boolean {
 }
 function summary(key: AnalysisBlockKey): string {
     const state = props.blocks[key]
+    if (key === 'poi' && poi.value?.dining?.data && state.phase !== 'ready') return 'Общепит доступен. Часть объектов не загрузилась.'
     if (state.phase === 'idle') return props.canLoad ? 'Данные ещё не загружены.' : 'Выберите место для анализа.'
     if (state.phase === 'loading') return 'Получаем данные…'
     if (state.phase === 'error') return ''
@@ -267,7 +271,8 @@ function reloadAirSummary() {
                 <strong v-if="blocks.poi.phase === 'ready'">Не загрузились категории: {{ failedCategoryLabels }}</strong>
                 <template v-else>
                     <strong>{{ status('poi') }}</strong>
-                    <p>Показаны загруженные ранее объекты.</p>
+                    <p v-if="blocks.poi.response?.blocks.poi?.status !== 'READY' && poi.dining?.data">Данные об общепите доступны.</p>
+                    <p v-else>Показаны загруженные ранее объекты.</p>
                 </template>
             </div>
             <button id="pa-load-poi" class="pa-outline" type="button" :disabled="!canLoad" @click="emit('load', 'poi')">{{ retryLabels.poi }}</button>

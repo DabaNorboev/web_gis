@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-11-29
+updated: 2026-12-24
 verified: code
 ---
 
@@ -122,7 +122,7 @@ Confirm выдаёт `selection_id` (UUID), `selection_token` (≤6144 байт,
 
 Reconfirm принимает прежний selection-token из памяти страницы, не клиентские координаты/подпись. Проверяются MAC/схема/purpose/provider, критерии снимка и действующий scope/hash. Истёкший `expires_at` допустим только здесь, candidate-token запрещён. Обязательно: `snapshot_expires_at=snapshot_created_at+7 суток`, `snapshot_created_at<=issued_at<expires_at<=min(issued_at+24 часа,snapshot_expires_at)`, `issued_at<=now`. При `now>=snapshot_expires_at` — 410 `SNAPSHOT_EXPIRED` и новый поиск/выбор; смена scope — 409 `SCOPE_CHANGED`; непроверяемый токен — 422 `INVALID_SELECTION`.
 
-Явное reconfirm сохраняет selection_id, place, исходные даты/атрибуцию и snapshot-времена; меняются только `issued_at=now`, `expires_at=min(now+24 часа,snapshot_expires_at)` и шифротекст. Повтор старого токена и цепочка обменов потолок не сдвигают. Запрос идёт к Laravel, без Geoapify/кэша; `meta.cache=NONE`, `received_at` исходный. UI: timeout 5 с, epoch-проверка; ошибка сохраняет выбор. Переподтверждение не обновляет данные источника.
+Явное reconfirm сохраняет selection_id, place, исходные даты/атрибуцию и snapshot-времена; меняются только `issued_at=now`, `expires_at=min(now+24 часа,snapshot_expires_at)` и шифротекст. Повтор старого токена и цепочка обменов потолок не сдвигают. Запрос идёт к Laravel, без Geoapify/кэша; `meta.cache=NONE`, `received_at` исходный. UI: timeout 5 с, epoch-проверка; ошибка сохраняет выбор. Переподтверждение не обновляет данные источника. При смене радиуса возобновляет прерванные запросы POI и спутника.
 
 Токены stateless, индивидуального отзыва нет; очистка кэша/выход из UI копии не отзывает. Новый APP_KEY при пустом APP_PREVIOUS_KEYS инвалидирует все токены; смена ключей вне задания. Expiry запрещает серверное принятие, не удаляет копии у клиента. UI убирает токены при сбросе/закрытии и абсолютном expiry; готовые результаты сохраняются на экране. Восстановления после закрытия и таблицы мест нет.
 

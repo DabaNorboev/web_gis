@@ -28,8 +28,8 @@ function phaseText(state: AnalysisBlockState, cancelled: boolean): string | null
 export function placeComparisonSummary(
     blocks: Record<AnalysisBlockKey, AnalysisBlockState>, radius: number, cancelled: readonly AnalysisBlockKey[] = [],
 ): PlaceComparisonSummary {
-    const poi = blocks.poi.response?.blocks.poi
-    const poiData = blocks.poi.response?.radius_m === radius && poi?.status === 'READY' ? poi.data : null
+    const poi = blocks.poi.response?.radius_m === radius ? blocks.poi.response.blocks.poi : undefined
+    const poiData = poi?.status === 'READY' ? poi.data : null
     const reasons: Partial<Record<PoiCategory, string>> = {}
     const source = foodSource(poi)
     let hasErrors = poi?.dining?.status === 'ERROR'
@@ -55,13 +55,13 @@ export function placeComparisonSummary(
     const ndvi = selected?.status === 'READY' ? selected.mean_ndvi : null
     return {
         poi: {
-            foodSource: blocks.poi.response?.radius_m === radius ? source : null,
-            dining: blocks.poi.response?.radius_m === radius ? poi?.dining : undefined,
+            foodSource: source,
+            dining: poi?.dining,
             loading: blocks.poi.phase === 'loading',
             hasErrors, reasons,
             text: phaseText(blocks.poi, cancelled.includes('poi')) ?? (hasErrors ? 'Сбой части категорий' : ''),
             finance: financeSummary(poiData),
-            counts: poiData && poi?.dining?.data ? { ...poiData.counts_by_category,
+            counts: poi?.dining?.data ? { ...poiData?.counts_by_category,
                 food: poi.dining.data.coverage === 'COVERED' ? poi.dining.data.places.length : null,
             } : poiData?.counts_by_category ?? {},
             condition: !poiData ? null : coverage === 'PARTIAL' ? 'Частичное покрытие'

@@ -96,6 +96,20 @@ test('comparison distinguishes numeric zero from unknown, conditions and provide
 })
 
 
+test('comparison keeps dining independent of failed POI and only for the current radius', () => {
+    const response = responseFor(input, { poi: 'ERROR' })
+    const data = { coverage: 'COVERED', places: [] }
+    response.blocks.poi.dining = { status: 'READY', data }
+    const blocks = { poi: { phase: 'error', response }, satellite: { phase: 'idle' }, air: { phase: 'idle' } }
+    const result = radius => summary.placeComparisonSummary(blocks, radius).poi
+    assert.deepEqual(result(500).counts, { food: 0 })
+    assert.equal(result(500).foodSource, 'Cafe_QGIS')
+    data.coverage = 'PARTIAL'
+    assert.equal(result(500).counts.food, null)
+    assert.equal(result(800).dining, undefined)
+    assert.deepEqual(result(800).counts, {})
+})
+
 test('B date selector keeps its catalogue while loading and rejects a late previous date', async () => {
     const { calls, b, dispose } = harness()
     try {

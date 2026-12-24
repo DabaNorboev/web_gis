@@ -69,6 +69,7 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         if (disposed || !input.value || key === 'satellite' && !satelliteEnabled) return
         if (input.value.analysis_version === 2 && 'selection_token' in input.value.place && !input.value.place.selection_token) return
         const poi = blocks.poi.response?.blocks.poi
+        if (key === 'poi' && poi?.dining?.data && poi.status !== 'READY') preserveResponse = true
         if (key === 'poi' && poi?.status === 'READY'
             && (poi.dining?.status === 'ERROR' || Object.values(poi.availability_by_category ?? {}).some(item => item?.status === 'ERROR'))) preserveResponse = true
         invalidate(key, preserveResponse)
@@ -104,7 +105,8 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
                 if (key === 'poi') awaitingPoiGeometry = false
             }
             const block = response.blocks[key]!
-            if (block.status === 'READY' || !preserveResponse || !blocks[key].response) blocks[key].response = response
+            const diningOnly = key === 'poi' && block.dining?.data && poi?.status !== 'READY'
+            if (block.status === 'READY' || diningOnly || !preserveResponse || !blocks[key].response) blocks[key].response = response
             blocks[key].phase = block.status === 'READY' ? 'ready' : block.status === 'UNAVAILABLE' ? 'unavailable' : 'error'
         } catch (error) {
             if (!current()) return
@@ -151,9 +153,12 @@ export function usePlaceAnalysis(options: { timeoutMs?: number; satelliteEnabled
         const loading = analysisBlockKeys.filter(key => blocks[key].phase === 'loading')
         if (!loading.length) return
         for (const key of loading) {
-            const ready = blocks[key].response?.blocks[key]?.status === 'READY'
-            invalidate(key, ready)
+            const previous = blocks[key].response?.blocks[key]
+            const ready = previous?.status === 'READY'
+            const diningOnly = key === 'poi' && !!previous?.dining?.data
+            invalidate(key, ready || diningOnly)
             if (ready) blocks[key].phase = 'ready'
+            else if (diningOnly) blocks[key].phase = previous.status === 'ERROR' ? 'error' : 'unavailable'
         }
         cancelledBlocks.value = [...cancelledBlocks.value, ...loading]
     }

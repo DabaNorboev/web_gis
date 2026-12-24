@@ -198,6 +198,24 @@ test('partial POI stays visible during a failed retry until the radius changes',
     cleanup()
 })
 
+test('cancelling a POI retry keeps independent dining until the radius changes', async t => {
+    const { state, pending, cleanup } = setup()
+    t.after(cleanup)
+    const first = state.load('poi')
+    const response = responseFor(pending[0].request, { poi: 'ERROR' })
+    response.blocks.poi.dining = { status: 'READY', data: { snapshot: 7, places: [] } }
+    pending[0].resolve(response)
+    await first
+    const retry = state.load('poi')
+    state.cancelLoading()
+    await retry
+    assert.equal(state.blocks.poi.phase, 'error')
+    assert.equal(state.blocks.poi.response.blocks.poi.dining.data.snapshot, 7)
+    assert.deepEqual(state.cancelledBlocks.value, ['poi'])
+    state.setInput({ ...input, radius_m: 800 })
+    assert.equal(state.blocks.poi.response, null)
+})
+
 function setupRequests() {
     const { state, cleanup, pending } = setup()
     const { useAnalysisRequests } = loadModule(new URL('../../resources/js/composables/useAnalysisRequests.ts', import.meta.url), {
@@ -306,6 +324,33 @@ test('reconfirmation preserves ready results and never commits a draft radius', 
     requests.retireGeocodingSelection()
     requests.loadBlock('poi')
     assert.equal(pending.length, 8)
+})
+
+test('reconfirmation retries satellite once when authorization expired during a radius change', async t => {
+    const { requests, pending, state, stop } = setupRequests()
+    t.after(stop)
+    const place = externalPlace()
+    const token = selection_token => ({ place, selection_id: place.selection_id, selection_token })
+    requests.acceptAuthorization(token('first'), false)
+    requests.start()
+    finish(pending[2])
+    requests.radius.value = 800
+    requests.applyRadius()
+    for (const call of pending.slice(3)) call.reject(new errors.ApiRequestError('http', 410, 'SELECTION_EXPIRED'))
+    await nextTurn()
+    assert.equal(requests.selectionError.value, 'SELECTION_EXPIRED')
+    requests.geocodingAuthorizationExpired.value = true
+    requests.acceptAuthorization(token('renewed'), false)
+    assert.deepEqual(pending.slice(5).map(call => call.request.blocks[0]), ['poi', 'satellite'])
+    assert.equal(pending[6].request.place.selection_token, 'renewed')
+    assert.equal(pending[6].request.radius_m, 800)
+    const response = responseFor(pending[6].request, { satellite: 'READY' })
+    recommendLatest(response.blocks.satellite.data)
+    pending[6].resolve(response)
+    await nextTurn()
+    assert.equal(requests.satelliteNeedsRadius.value, false)
+    assert.equal(state.blocks.satellite.phase, 'ready')
+    assert.equal(pending.length, 7)
 })
 
 test('vegetation enabled after expiry waits for reconfirmation and respects a later opt-out', async t => {
