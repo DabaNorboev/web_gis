@@ -38,7 +38,6 @@
 .pa-air-trend i { position: absolute; translate: -50% -50%; width: 5px; height: 5px; background: currentColor; border-radius: 50%; }
 .pa-air-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .pa-air-tags > span { display: inline-flex; gap: 5px; align-items: center; padding: 6px 10px; background: var(--pa-control-fill); color: var(--pa-ink); border-radius: 16px; font-size: var(--pa-text-secondary); font-weight: var(--pa-weight-medium); overflow-wrap: anywhere; }
-.pa-air-tags svg { pointer-events: none; color: var(--pa-accent); flex: none; }
 .pa-ndvi-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .pa-ndvi-thumbnail { flex: none; width: min(32%, 112px); aspect-ratio: 1; border-radius: 50%; border: 2px dashed var(--pa-accent); color: var(--pa-accent); background: repeating-linear-gradient(135deg, var(--pa-border) 0 1px, transparent 1px 5px); }
 .pa-ndvi-shares { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; font-size: var(--pa-text-secondary); color: var(--pa-ink); }

@@ -1,7 +1,6 @@
-import { computed, h, onBeforeUnmount, render, watch } from 'vue'
-import { ArrowUp, RadioTower } from '@lucide/vue'
-import { Marker, type GeoJSONSource, type Map as MapLibreMap } from 'maplibre-gl'
-import type { StationLink } from '@/api/weather'
+import { computed, h, render, watch } from 'vue'
+import { RadioTower } from '@lucide/vue'
+import { Marker, type Map as MapLibreMap } from 'maplibre-gl'
 import type { AnalysisLayer, AnalysisPoint } from '@/place-analysis'
 import type { AirObservation } from '@/types/placeAnalysis'
 import { linkMarkerHighlight } from './useMarkerHighlight'
@@ -18,8 +17,6 @@ export interface AirOverlay {
     selectedStation: string | null
     comparisonStationIds: readonly string[]
     airHourRows: ReadonlyMap<string, AirObservation> | null
-    windArrow: { reference: AnalysisPoint; direction: number; label: string } | null
-    windStationLine: StationLink | null
     stationContext: AnalysisPoint | null
 }
 
@@ -33,11 +30,9 @@ interface AirLayer {
 export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, actions: {
     select: (id: string) => void
     highlight: (id: string | null, origin: 'pointer' | 'focus') => void
-    openWind: () => void
 }) {
     const { markers: stationMarkers, visibleIds: visibleStationIds, clear, project } = useMapMarkerSet('stationId')
     const comparedStationIds = computed(() => new Set(props.air.comparisonStationIds))
-    let windMarker: Marker | null = null
     let markerSyncBusy = false
     let markerSyncQueued = false
 
@@ -54,17 +49,6 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
     function syncVisibleStations() {
         const instance = readyMap()
         if (instance) project(instance, props.coveredBottom)
-    }
-
-    function selectedStationElement() {
-        return stationMarkers.find(item => item.getElement().dataset.stationId === props.air.selectedStation)?.getElement()
-    }
-
-    function clearWind() {
-        if (!windMarker) return
-        render(null, windMarker.getElement())
-        windMarker.remove()
-        windMarker = null
     }
 
     function syncStationHourLabels() {
@@ -105,40 +89,6 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
         } finally {
             markerSyncBusy = false
         }
-    }
-
-    function syncWind() {
-        const instance = readyMap()
-        const source = instance?.getSource<GeoJSONSource>('pa-wind-station')
-        if (!instance || !source) return
-        const link = props.air.windStationLine
-        source.setData(link ? {
-            type: 'LineString',
-            coordinates: [[link.place.lon, link.place.lat], [link.station.lon, link.station.lat]],
-        } : { type: 'FeatureCollection', features: [] })
-        const arrow = props.air.windArrow
-        if (!arrow) {
-            clearWind()
-            return
-        }
-        if (!windMarker) {
-            const element = document.createElement('button')
-            element.type = 'button'
-            element.className = 'pa-map-wind-arrow'
-            element.setAttribute('aria-label', 'Текущий ветер в Красноярске')
-            element.setAttribute('aria-controls', 'pa-wind-summary')
-            render(h(ArrowUp, { size: 22, 'stroke-width': 2.8, 'aria-hidden': 'true' }), element)
-            element.addEventListener('click', event => {
-                event.stopPropagation()
-                actions.openWind()
-            })
-            windMarker = new Marker({ element, rotationAlignment: 'map', pitchAlignment: 'viewport' })
-                .setLngLat([arrow.reference.lon, arrow.reference.lat]).addTo(instance)
-        }
-        const element = windMarker.getElement()
-        element.title = arrow.label
-        element.setAttribute('aria-description', arrow.label)
-        windMarker.setLngLat([arrow.reference.lon, arrow.reference.lat]).setRotation((arrow.direction + 180) % 360)
     }
 
     function syncStationMarkersNow() {
@@ -187,18 +137,8 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
 
     watch(() => props.highlightedStation, orderStations)
     watch(() => props.coveredBottom, syncVisibleStations)
-    watch([() => props.air.windArrow, () => props.air.windStationLine], syncWind)
     watch(() => props.air.airHourRows, syncStationHourLabels)
     watch([() => props.air.showStations, () => props.air.selectedStation, () => props.air.stations, () => props.air.comparisonStationIds], syncStationMarkers)
-    onBeforeUnmount(clearWind)
 
-    return { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations }
-}
-
-export function addWindLayers(map: MapLibreMap) {
-    map.addSource('pa-wind-station', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
-    map.addLayer({ id: 'pa-wind-station-casing', type: 'line', source: 'pa-wind-station',
-        paint: { 'line-color': '#f6f8f7', 'line-width': 3, 'line-opacity': .88 } })
-    map.addLayer({ id: 'pa-wind-station-line', type: 'line', source: 'pa-wind-station',
-        paint: { 'line-color': '#515d58', 'line-width': 1.5, 'line-dasharray': [2, 2.5] } })
+    return { visibleStationIds, syncVisibleStations, syncStationMarkers, orderStations }
 }

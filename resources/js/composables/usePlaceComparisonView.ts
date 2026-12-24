@@ -14,7 +14,6 @@ export function usePlaceComparisonView(comparison: ReturnType<typeof usePlaceCom
     const comparisonPoiLayer = computed(() => comparisonMapLayer.value === 'poi')
     const comparisonAirLayer = computed(() => comparisonMapLayer.value === 'air')
     const comparisonNdviLayer = computed(() => comparisonMapLayer.value === 'satellite')
-    const comparisonAirOpen = computed(() => openComparisonBlocks.value.has('air'))
     const comparisonCategory = shallowRef<PoiCategory | null>(null)
     const comparisonStation = shallowRef<string | null>(null)
     const secondPoi = ref<string | null>(null)
@@ -110,7 +109,7 @@ export function usePlaceComparisonView(comparison: ReturnType<typeof usePlaceCom
         startSelection, endSelection, showSide, openComparisonView, resetComparison,
         secondPoi, secondHighlight, showNewPair,
         comparisonLabels, sharedComparisonZone, comparisonBoth, openComparisonBlocks, comparisonMapLayer,
-        comparisonPoiLayer, comparisonAirLayer, comparisonNdviLayer, comparisonAirOpen, comparisonCategory, comparisonStation,
+        comparisonPoiLayer, comparisonAirLayer, comparisonNdviLayer, comparisonCategory, comparisonStation,
         comparisonLetter, showingSecond, toggleComparisonBlock, openComparisonBlocksByDefault, clearComparisonView,
     }
 }

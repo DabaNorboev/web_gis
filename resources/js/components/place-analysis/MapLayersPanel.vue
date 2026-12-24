@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, Pin, PinOff, Wind } from '@lucide/vue'
+import { ChevronDown, Pin, PinOff } from '@lucide/vue'
 import type { AnalysisLayer, PoiCategory } from '@/place-analysis'
 import type { AnalysisBlockKey, SatelliteLegend } from '@/types/placeAnalysis'
 import AirScale from './AirScale.vue'
@@ -17,17 +17,15 @@ const props = defineProps<{
     radius: number
     categories: { available: readonly PoiCategory[]; hidden: readonly PoiCategory[]; partial: boolean }
     satellite: { label: string; ndvi: boolean; needsRadius: boolean; hasRasters: boolean; legendVisible: boolean; legend: SatelliteLegend | null }
-    air: { active: boolean; mapped: boolean; hasStations: boolean; arrow: boolean; line: boolean }
+    air: { active: boolean; mapped: boolean; hasStations: boolean }
 }>()
 const comparisonLayer = defineModel<AnalysisBlockKey | null>('comparisonLayer', { required: true })
 const opacity = defineModel<number>('opacity', { required: true })
-const showWind = defineModel<boolean>('showWind', { required: true })
 const showServiceBoundary = defineModel<boolean>('showServiceBoundary', { required: true })
 const emit = defineEmits<{ toggle: [AnalysisLayer, boolean]; move: [number, -1 | 1]; category: [PoiCategory] }>()
 const legendOpen = ref(false)
 const hasAirKey = computed(() => !props.comparing && props.checked.stations && props.air.mapped)
 const hasNdviKey = computed(() => (props.comparing ? props.satellite.hasRasters && opacity.value > 0 : props.satellite.legendVisible) && props.satellite.legend)
-const hasWindKey = computed(() => props.air.active && (props.air.arrow || props.air.line))
 const objectCount = computed(() => props.categories.available.filter(key => !props.categories.hidden.includes(key)).length)
 const airPinned = ref(true)
 </script>
@@ -56,16 +54,9 @@ const airPinned = ref(true)
                 <span>Граница анализа</span>
             </label>
         </template>
-        <template v-if="air.active" #wind>
-            <label class="pa-layer-row">
-                <input v-model="showWind" type="checkbox">
-                <Wind class="pa-wind-icon" :size="18" aria-hidden="true" />
-                <span>Ветер</span>
-            </label>
-        </template>
     </MapLayerList>
 
-    <button v-if="hasAirKey || hasNdviKey || hasWindKey" type="button" class="pa-layer-legend-toggle"
+    <button v-if="hasAirKey || hasNdviKey" type="button" class="pa-layer-legend-toggle"
         :aria-expanded="legendOpen" aria-controls="pa-layer-keys" @click="legendOpen = !legendOpen">
         Условные обозначения <ChevronDown :size="16" aria-hidden="true" />
     </button>
@@ -87,10 +78,6 @@ const airPinned = ref(true)
                 <div class="pa-legend__row"><i aria-hidden="true"></i>Нет данных</div>
             </section>
         </Teleport>
-        <div v-if="hasWindKey" class="pa-legend">
-            <div v-if="air.arrow" class="pa-legend__row"><Wind class="pa-legend__icon" :size="14" aria-hidden="true" /> Куда дует ветер</div>
-            <div v-if="air.line" class="pa-legend__row"><span class="pa-wind-line-key" aria-hidden="true" /> Место и станция</div>
-        </div>
     </div>
     <p v-if="air.active && air.hasStations && !air.mapped" class="pa-legend__note">Станции без координат доступны в списке.</p>
 </template>

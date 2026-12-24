@@ -53,14 +53,14 @@ test('replacing B keeps collapsed blocks, reopening from a point restores defaul
     view.secondPoi.value = 'old'
     view.secondHighlight.value = 'old'
     view.showNewPair(true)
-    assert.equal(view.comparisonAirOpen.value, false)
+    assert.equal(view.openComparisonBlocks.value.has('air'), false)
     assert.equal(view.comparisonLabels.name('a'), 'First')
     assert.equal(view.comparisonLabels.name('b'), '')
     assert.equal(view.secondPoi.value, null)
     assert.equal(view.secondHighlight.value, null)
     view.clearComparisonView()
     view.showNewPair(true)
-    assert.equal(view.comparisonAirOpen.value, true)
+    assert.equal(view.openComparisonBlocks.value.has('air'), true)
     assert.equal(view.comparisonBoth.value, true)
 })
 
@@ -263,7 +263,7 @@ test('map markers and readings return to single-place selections after compariso
     }, {
         comparisonMapStations: vue.ref([]), comparisonStationIds: vue.ref([]),
         comparisonStationContext: vue.ref(null), comparisonReadings: vue.ref(['pair']),
-    }, view, { windArrow: vue.ref(null), windStationLine: vue.ref('line') }, vue.ref(true), comparison.open)
+    }, view, vue.ref(true), comparison.open)
     view.comparisonMapLayer.value = 'poi'
     view.showSide('b')
     assert.equal(objects.objectOverlay.value.showObjects, false)
@@ -271,13 +271,11 @@ test('map markers and readings return to single-place selections after compariso
     assert.equal(objects.objectOverlay.value.showObjects, true)
     assert.equal(objects.objectOverlay.value.poiNumbers.size, 0)
     assert.equal(air.value.selectedStation, null)
-    assert.equal(air.value.windStationLine, null)
     assert.deepEqual(air.value.airHourRows, ['pair'])
     view.clearComparisonView()
     assert.equal(objects.objectOverlay.value.categoryFilter, 'park')
     assert.equal(objects.objectOverlay.value.poiNumbers.get('p'), 1)
     assert.equal(air.value.selectedStation, 's')
-    assert.equal(air.value.windStationLine, 'line')
     assert.deepEqual(air.value.airHourRows, ['single'])
 })
 

@@ -38,7 +38,7 @@ import { useMapTerrain } from '@/composables/useMapTerrain'
 import { useMapBuildings } from '@/composables/useMapBuildings'
 import { useMapBuildingShadows } from '@/composables/useMapBuildingShadows'
 import { buildingCategoryLayer, firstLabelLayer, vectorBasemapSourceId } from '@/utils/buildingMap'
-import { addWindLayers, useMapAir, type AirOverlay } from '@/composables/useMapAir'
+import { useMapAir, type AirOverlay } from '@/composables/useMapAir'
 import { useMapCamera, scaleControlWidth } from '@/composables/useMapCamera'
 import { addPoiLayers, useMapPois, type PoiOverlay } from '@/composables/useMapPois'
 
@@ -64,7 +64,7 @@ const props = withDefaults(defineProps<{
     draft: MapDraft
 }>(), { showPlacePin: true, geometryStale: false, analysisArea: null, analysisBounds: null, addressPreview: null })
 
-const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'highlight-station': [id: string | null, source: 'pointer' | 'focus']; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
+const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'highlight-station': [id: string | null, source: 'pointer' | 'focus']; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': [] }>()
 const BuildingShadowControls = defineAsyncComponent({ ...panelOptions, loader: () => import('./BuildingShadowControls.vue') })
 const BuildingLayerSettings = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/BuildingLayerSettings.vue') })
 const toolbar = useTemplateRef<InstanceType<typeof MapToolbar>>('toolbar')
@@ -91,9 +91,9 @@ const imageryBasemap = useImageryBasemap({
 })
 const { mode: basemapMode, imagery, error: basemapError, select: selectBasemap } = imageryBasemap
 const readyMap = () => mapReady.value ? map : null
-const { visibleStationIds, syncVisibleStations, selectedStationElement, syncStationMarkers, syncWind, orderStations } =
+const { visibleStationIds, syncVisibleStations, syncStationMarkers, orderStations } =
     useMapAir(readyMap, props, {
-        select: id => emit('select-station', id), openWind: () => emit('open-wind'),
+        select: id => emit('select-station', id),
         highlight: (id, source) => emit('highlight-station', id, source),
     })
 const { visiblePoiIds, activePoiGroup, poiGroupListId, setPoiGroup, poiPosition,
@@ -102,9 +102,9 @@ const { visiblePoiIds, activePoiGroup, poiGroupListId, setPoiGroup, poiPosition,
     highlight: (id, source) => emit('highlight-poi', id, source),
     focusMap,
 })
-const { fitContext, fitStation, fitPlace, keepStationClearOfWind, draftCardPosition, positionDraftCard,
+const { fitContext, fitStation, fitPlace, draftCardPosition, positionDraftCard,
     centerPoi, syncZoom, zoomMap, canZoomIn, canZoomOut } =
-    useMapCamera(() => map, readyMap, container, props, { selectedStationElement, poiPosition })
+    useMapCamera(() => map, readyMap, container, props, { poiPosition })
 
 function syncVisibleMarkers() {
     syncVisibleStations()
@@ -262,13 +262,11 @@ function initMap() {
         addBoundary(map, serviceBoundaryUrl)
         addAddressLayers(map)
         addPoiLayers(map)
-        addWindLayers(map)
         addRadii(map)
         addComparisonLayers(map)
         addBuildingCategories(map)
         addBuildingShadows(map)
         syncComparisonMap()
-        syncWind()
         addSatelliteClips(map)
         syncPoiGeometry()
         syncSatelliteRasters(true)
@@ -326,7 +324,7 @@ function showCity(point: AnalysisPoint) {
 
 defineExpose({
     focusMap, showCity, fitPlace, centerPoi, visibleStationIds, visiblePoiIds, restorePendingPoint,
-    fitContext, fitStation, keepStationClearOfWind, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
+    fitContext, fitStation, draftCardPosition, mapReady, viewportBuildingStats, retryBuildings,
     dateSwipeBounds,
     closeMenus: () => toolbar.value?.closeMenus(),
 })

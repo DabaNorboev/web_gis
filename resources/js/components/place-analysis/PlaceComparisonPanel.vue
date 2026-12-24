@@ -231,7 +231,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', closeMenuOutside))
                     <template v-else-if="block.key === 'air'">
                         <ComparisonAir :columns="resultColumns" :first="first.summary.air" :second="second.summary?.air"
                             @retry="emit('retry', $event, 'air')" />
-                        <slot v-if="second.label" name="wind" />
                     </template>
                     <ComparisonVegetation v-else :columns="resultColumns" :first="first.summary" :second="second.summary"
                         :equal-radius="equalRadius" :date="dateA" :can-choose-date="!choosing && canEditA && canEditDateA"

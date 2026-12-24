@@ -29,7 +29,7 @@
 .pa-layer-count { font-weight: var(--pa-weight-medium); background: var(--pa-control-fill); border-radius: 5px; padding: 1px 5px; color: var(--pa-muted); font-size: var(--pa-text-caption); }
 .pa-layers .pa-layer-row input { order: 1; margin-inline-start: auto; width: 16px; height: 16px; }
 .pa-layers .pa-layer-row svg { flex: none; }
-[data-layer-key="objects"] .pa-layer-icon, .pa-wind-icon { color: light-dark(#166ac8, #70b8ff); }
+[data-layer-key="objects"] .pa-layer-icon { color: light-dark(#166ac8, #70b8ff); }
 .pa-building-icon { color: light-dark(#8042c5, #ce9bff); }
 [data-layer-key="satellite"] .pa-layer-icon { color: light-dark(#46801b, #9eda68); }
 [data-layer-key="stations"] .pa-layer-icon { color: var(--pa-accent); }

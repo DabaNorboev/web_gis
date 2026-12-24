@@ -56,8 +56,7 @@ const labels = computed(() => ({
         <span>Только зоны анализа</span>
     </label>
     <template v-for="section in sections" :key="section.id">
-        <h3 v-if="section.keys.length || section.id === 'area' || (section.id === 'objects' && !comparing)
-            || (section.id === 'environment' && $slots.wind)" class="pa-layer-heading">{{ section.name }}</h3>
+        <h3 v-if="section.keys.length || section.id === 'area' || (section.id === 'objects' && !comparing)" class="pa-layer-heading">{{ section.name }}</h3>
         <slot v-if="section.id === 'area'" name="boundary" />
         <template v-for="(key, index) in section.keys" :key="key">
             <div class="pa-layer-item" :data-layer-key="key">
@@ -97,7 +96,6 @@ const labels = computed(() => ({
         </template>
         <slot v-if="!comparing && (ordering || section.id === 'objects')" name="buildings"
             :expanded="expanded === 'buildings'" :toggle="() => toggleGroup('buildings')" />
-        <slot v-if="ordering || section.id === 'environment'" name="wind" />
         <slot v-if="ordering" name="boundary" />
     </template>
 </template>

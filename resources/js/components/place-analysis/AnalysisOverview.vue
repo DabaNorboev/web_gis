@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Layers, Leaf, Wind, RotateCw, ChevronRight } from '@lucide/vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
-import type { CurrentWeather } from '@/api/weather'
 import SatelliteOverview from './SatelliteOverview.vue'
 import AirNearestReading from './AirNearestReading.vue'
 import type { AnalysisBlock, AnalysisBlockKey, AnalysisStation, PoiCategory, SatelliteData } from '@/types/placeAnalysis'
@@ -26,7 +25,6 @@ const props = defineProps<{
     poi?: AnalysisBlock<'poi'>
     enabledCategories: readonly PoiCategory[]
     nearestStation?: AnalysisStation
-    wind?: CurrentWeather
     satellite: SatelliteData | null
     bounds?: [number, number, number, number]
     radius: number
@@ -67,7 +65,7 @@ function cardAction(card: Card) {
         <div v-else-if="card.phase === 'loading'" class="pa-analysis-skeleton" aria-hidden="true">
             <span></span><span></span>
         </div>
-        <AirNearestReading v-else-if="card.key === 'air' && card.phase === 'ready' && nearestStation" :station="nearestStation" :wind="wind" />
+        <AirNearestReading v-else-if="card.key === 'air' && card.phase === 'ready' && nearestStation" :station="nearestStation" />
         <SatelliteOverview v-else-if="card.key === 'satellite' && card.phase === 'ready' && satellite?.selected.status === 'READY'"
             :satellite="satellite" :radius="radius" :bounds="bounds" />
         <p v-else-if="card.phase !== 'error' && !(card.phase === 'idle' && card.cancelled) && (card.key !== 'poi' || poi?.status !== 'READY' || card.partial)"

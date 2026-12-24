@@ -21,7 +21,7 @@ interface CameraContext {
 
 export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => MapLibreMap | null,
     container: Ref<HTMLElement | null>, props: CameraContext,
-    anchors: { selectedStationElement: () => HTMLElement | undefined; poiPosition: (id: string) => { center: LngLat; zoomDelta: number } | undefined }) {
+    anchors: { poiPosition: (id: string) => { center: LngLat; zoomDelta: number } | undefined }) {
     const draftCardPosition = shallowRef<CSSProperties>()
     const canZoomIn = ref(false)
     const canZoomOut = ref(false)
@@ -58,21 +58,6 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
 
     function fitStation(point: AnalysisPoint) {
         fitMapBounds(false, point)
-    }
-
-    function keepStationClearOfWind() {
-        if (!props.air.stationContext) return
-        const marker = anchors.selectedStationElement()
-        const card = container.value?.closest('.pa-map-shell')?.querySelector('.pa-wind--map')
-        if (!marker || !card) return
-        const cardBounds = card.getBoundingClientRect()
-        const label = marker.querySelector('.pa-map-station__name')
-        if ([marker, label].some(element => {
-            if (!element) return false
-            const bounds = element.getBoundingClientRect()
-            return bounds.right > cardBounds.left && bounds.left < cardBounds.right
-                && bounds.bottom > cardBounds.top && bounds.top < cardBounds.bottom
-        })) fitStation(props.air.stationContext)
     }
 
     function fitMapBounds(focusPlace: boolean, station = props.air.stationContext) {
@@ -113,7 +98,6 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
         const stacked = window.matchMedia('(max-width: 820px)').matches
         const bottom = cameraBottomInset(area.height)
         const zoomBottom = frameStation ? shell?.querySelector('.pa-map-zoom')?.getBoundingClientRect().bottom : undefined
-        const windWidth = frameStation ? shell?.querySelector('.pa-wind--map')?.getBoundingClientRect().width ?? 0 : 0
         // On mobile the pinned legend occupies the space below the zoom controls.
         const legendBottom = stacked && frameStation && menu?.matches('.pa-air-key')
             ? menu.getBoundingClientRect().bottom : undefined
@@ -124,7 +108,7 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
             top: legendBottom ? Math.min(top, Math.max(0, area.height - bottomPadding - 32)) : top,
             left: stacked ? 16 : 32,
             bottom: bottomPadding,
-            right: stacked ? 60 : Math.min(Math.max((menu?.clientWidth ?? 0) + 32, windWidth ? windWidth + 48 : 0), area.width - 120),
+            right: stacked ? 60 : Math.min((menu?.clientWidth ?? 0) + 32, area.width - 120),
         }
     }
 
@@ -219,6 +203,6 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
         if (point) fitContext()
     })
 
-    return { fitContext, fitStation, fitPlace: () => fitMapBounds(true), keepStationClearOfWind,
+    return { fitContext, fitStation, fitPlace: () => fitMapBounds(true),
         draftCardPosition, positionDraftCard, centerPoi, syncZoom, zoomMap, canZoomIn, canZoomOut }
 }

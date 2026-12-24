@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Navigation } from '@lucide/vue'
-import type { CurrentWeather } from '@/api/weather'
 import type { AnalysisStation } from '@/types/placeAnalysis'
 import { airHourLabel, airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
 import { airChart } from '@/utils/airChart'
-import { windReading } from '@/utils/wind'
 
-const props = defineProps<{ station: AnalysisStation; wind?: CurrentWeather }>()
+const props = defineProps<{ station: AnalysisStation }>()
 const concentration = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 4 })
 const reading = computed(() => props.station.latest)
 const rows = computed(() => props.station.recent_rows ?? [])
@@ -52,11 +49,6 @@ const trend = computed(() => {
         <p v-else-if="rows.length">За {{ rows.length }} ч нет измерений</p>
         <div class="pa-air-tags">
             <span><span class="sr-only">Ближайшая станция · </span>{{ station.name }} · {{ airStationDistanceLabel(station.distance_m) }}</span>
-            <span v-if="wind && wind.wind_speed_m_s !== null" title="Текущий ветер в Красноярске">
-                <Navigation v-if="wind.wind_direction_deg !== null && wind.wind_speed_m_s" :size="14" aria-hidden="true"
-                    :style="{ transform: 'rotate(' + (wind.wind_direction_deg + 135) + 'deg)' }" />
-                {{ windReading(wind) }}
-            </span>
         </div>
     </div>
 </template>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { CurrentWeather } from '@/api/weather'
 import PoiCategorySettings from './PoiCategorySettings.vue'
 import PlaceAnalysisGuide from './PlaceAnalysisGuide.vue'
 import { computed, ref } from 'vue'
@@ -21,7 +20,6 @@ import { nearestAirStation } from '@/utils/airObservation'
 
 const plurals = new Intl.PluralRules('ru')
 const props = defineProps<{
-    wind?: CurrentWeather
     appliedRadius: number
     canLoad: boolean
     canLoadSatellite: boolean
@@ -54,9 +52,9 @@ const failedCategoryLabels = computed(() => [
 const names = { poi: 'Что рядом', satellite: 'Растительность', air: 'Воздух' }
 const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? ['poi', 'air', 'satellite'] : props.tab === 'objects' && poi.value?.status !== 'READY' ? ['poi'] : [])
 function status(key: AnalysisBlockKey): string {
-    if (key === 'poi' && poi.value?.dining?.data && (s.phase === 'error' || s.phase === 'unavailable')) return 'Часть объектов недоступна'
     const s = props.blocks[key]
     if (key === 'satellite' && props.satelliteNeedsRadius && s.phase !== 'loading') return 'Нужен пересчёт'
+    if (key === 'poi' && poi.value?.dining?.data && (s.phase === 'error' || s.phase === 'unavailable')) return 'Часть объектов недоступна'
     if (s.phase === 'idle') return props.cancelledBlocks.includes(key) ? 'Не загружено' : 'Данные можно загрузить.'
     if (s.phase === 'loading') return 'Загрузка…'
     if (s.phase === 'ready') {
@@ -165,9 +163,9 @@ function partial(key: AnalysisBlockKey): boolean {
 }
 function summary(key: AnalysisBlockKey): string {
     const state = props.blocks[key]
-    if (key === 'poi' && poi.value?.dining?.data && state.phase !== 'ready') return 'Общепит доступен. Часть объектов не загрузилась.'
     if (state.phase === 'idle') return props.canLoad ? 'Данные ещё не загружены.' : 'Выберите место для анализа.'
     if (state.phase === 'loading') return 'Получаем данные…'
+    if (key === 'poi' && poi.value?.dining?.data && state.phase !== 'ready') return 'Общепит доступен. Часть объектов не загрузилась.'
     if (state.phase === 'error') return ''
     if (state.phase === 'unavailable') return key === 'satellite' ? 'Спутниковые снимки пока недоступны.' : key === 'air' ? 'Данные о станциях и наблюдениях пока недоступны.' : 'Данные об объектах недоступны.'
     if (key === 'poi') return partial(key) ? 'Данные загружены частично' : 'Данные загружены'
@@ -257,7 +255,7 @@ function reloadAirSummary() {
     </div>
     <AnalysisOverview v-if="keys.length" :cards="cards" :navigable="tab === 'overview'"
         :poi="poi" :enabled-categories="enabledCategories"
-        :nearest-station="nearestStation" :wind="wind" :satellite="satelliteData" :bounds="blocks.satellite.response?.analysis_bounds" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)">
+        :nearest-station="nearestStation" :satellite="satelliteData" :bounds="blocks.satellite.response?.analysis_bounds" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)">
         <template #recalculate>
             <SatelliteRecalculation compact :previous="oldSatelliteSummary" :radius="appliedRadius"
                 :loading="blocks.satellite.phase === 'loading'" :failed="blocks.satellite.phase === 'error'"

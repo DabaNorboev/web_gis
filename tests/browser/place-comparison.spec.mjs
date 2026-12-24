@@ -627,21 +627,6 @@ test('comparison shows one map layer independently of sections and keeps A visib
         }
         return route.fulfill({ json: data })
     })
-    await page.route('**/api/v1/weather/current', route => route.fulfill({ json: {
-        reference: { lon: 92.85, lat: 56.01 }, valid_at: '2026-11-29T01:00:00Z',
-        temperature_c: -3, wind_speed_m_s: 4, wind_direction_deg: 0,
-    } }))
-    let roseCalls = 0
-    await page.route('**/api/v1/weather/wind-rose', route => {
-        roseCalls++
-        return route.fulfill({ json: {
-            start_date: '2026-10-30', end_date: '2026-11-28', timezone: 'Asia/Krasnoyarsk', model: 'ECMWF IFS',
-            expected_hours: 720, missing_hours: 20, calm_hours: 100, calm_share: 1 / 7,
-            sectors: Array.from({ length: 8 }, (_, index) => ({
-                direction_deg: 45 * index, hours: index === 0 ? 600 : 0, share: index === 0 ? 6 / 7 : 0,
-            })),
-        } })
-    })
     await page.route('**/api/v1/satellite/**', route => route.fulfill({ contentType: 'image/png', body: comparisonTile }))
     if (info.project.name === 'short-desktop') await page.setViewportSize({ width: 1440, height: 900 })
     await chooseA(page)
@@ -727,13 +712,6 @@ test('comparison shows one map layer independently of sections and keeps A visib
     await expect(block(page, 'air').locator('.pa-comparison-bar')).toHaveCount(0)
     await expect(block(page, 'air').getByText('Ближайшая станция', { exact: false })).toHaveCount(1)
     await expect(detail(page, 'air', 'b')).toContainText('1,43 км')
-    const wind = block(page, 'air').getByRole('region', { name: 'Ветер в Красноярске' })
-    await expect(wind).toContainText('4 м/с')
-    await expect(page.getByRole('region', { name: 'Ветер в Красноярске' })).toHaveCount(1)
-    expect(roseCalls).toBe(0)
-    await wind.getByRole('button', { name: 'Роза ветров', exact: true }).click()
-    await expect(page.locator('.pa-wind__chart')).toBeVisible()
-    expect(roseCalls).toBe(1)
     await openBlock(page, 'satellite')
     await expect(block(page, 'air')).toBeVisible()
     await expect(bMarkers).toHaveCount(1)
@@ -745,7 +723,6 @@ test('comparison shows one map layer independently of sections and keeps A visib
         return label.getBoundingClientRect().top >= sideSwitch.getBoundingClientRect().bottom
     })).toBe(true)
     await showAnalysisSheet(page, 'full')
-    await expect(page.locator('.pa-wind__chart')).toBeVisible()
     await expect(block(page, 'satellite')).toContainText('Без различий по NDVI · 0,44')
     await expect(block(page, 'satellite').locator('.pa-comparison-bar')).toHaveCount(0)
     const activeRasters = () => page.evaluate(() => {
@@ -919,7 +896,6 @@ test('nearly coincident zones expose the radius control and preserve unknown sta
 test('comparison reports station observations and NDVI differences without bars', async ({ page }) => {
     await setup(page)
     await page.route('**/api/v1/satellite/**', route => route.fulfill({ contentType: 'image/png', body: comparisonTile }))
-    await page.route('**/api/v1/weather/**', route => route.fulfill({ status: 503, json: { code: 'WEATHER_DISABLED' } }))
     await page.route('**/api/v1/place-analysis', route => {
         const input = normalized(route.request().postDataJSON())
         const isB = input.place.lon > 92.91
@@ -971,11 +947,6 @@ test('comparison reports station observations and NDVI differences without bars'
     await expect(block(page, 'air').locator('.pa-comparison-bar')).toHaveCount(0)
     await expect(block(page, 'air')).not.toContainText('показание выше')
     await expect(block(page, 'air').getByText(/09.08.2026, 00:00/)).toHaveCount(1)
-    const wind = block(page, 'air').getByRole('region', { name: 'Ветер в Красноярске' })
-    await expect(wind).toContainText('Погодный источник отключён')
-    await wind.getByRole('button', { name: 'Роза ветров', exact: true }).click()
-    await expect(wind).toContainText('Исторический источник отключён')
-
     await toggle(page, 'air').press('Enter')
     await openBlock(page, 'satellite')
     await expect(block(page, 'satellite')).toContainText('Средний NDVI для Б выше на 0,40')
@@ -1202,6 +1173,35 @@ test('cancelled A POI can resume independently in comparison', async ({ page }) 
 
 test('zones survive a failed B POI request after changing radius', async ({ page }) => {
     await openReadyPair(page)
+    const relation = compare(page).locator('.pa-comparison__relation')
+    await expect(relation).toContainText('Между точками')
+    const radii = []
+    await page.route('**/api/v1/place-analysis/comparison', route => {
+        radii.push(route.request().postDataJSON().b.radius_m)
+        return route.fallback()
+    })
+    let fail = true
+    await page.route('**/api/v1/place-analysis', route => {
+        if (!fail || route.request().postDataJSON().blocks[0] !== 'poi') return route.fallback()
+        fail = false
+        return route.fulfill({ status: 503, json: {} })
+    })
+    await zone(page).click()
+    await compare(page).getByRole('checkbox', { name: 'Отдельный радиус для каждого места' }).check()
+    const slider = compare(page).getByRole('slider', { name: 'Радиус Б', exact: true })
+    await slider.press('End')
+    await slider.press('Escape')
+    const retry = block(page, 'poi').getByText('Повторить загрузку объектов')
+    await expect(retry).toBeVisible()
+    await expect(block(page, 'satellite')).toContainText('разные радиусы')
+    await expect(relation).toContainText('Между точками')
+    expect(radii).toEqual([1000])
+    await retry.click()
+    await expect(retry).toBeHidden()
+    await expect(block(page, 'poi')).toContainText('Одинаково')
+    expect(radii).toEqual([1000])
+})
+
 test('dining stays visible when other POI sources fail and can be retried', async ({ page }) => {
     await setup(page)
     let attempts = 0
@@ -1230,35 +1230,6 @@ test('dining stays visible when other POI sources fail and can be retried', asyn
     await expect(page.locator('.pa-found-summary')).toContainText('1 объект')
     await expect(page.getByText('Тестовое кафе', { exact: true }).first()).toBeVisible()
     await expect(retry).toBeVisible()
-})
-
-    const relation = compare(page).locator('.pa-comparison__relation')
-    await expect(relation).toContainText('Между точками')
-    const radii = []
-    await page.route('**/api/v1/place-analysis/comparison', route => {
-        radii.push(route.request().postDataJSON().b.radius_m)
-        return route.fallback()
-    })
-    let fail = true
-    await page.route('**/api/v1/place-analysis', route => {
-        if (!fail || route.request().postDataJSON().blocks[0] !== 'poi') return route.fallback()
-        fail = false
-        return route.fulfill({ status: 503, json: {} })
-    })
-    await zone(page).click()
-    await compare(page).getByRole('checkbox', { name: 'Отдельный радиус для каждого места' }).check()
-    const slider = compare(page).getByRole('slider', { name: 'Радиус Б', exact: true })
-    await slider.press('End')
-    await slider.press('Escape')
-    const retry = block(page, 'poi').getByText('Повторить загрузку объектов')
-    await expect(retry).toBeVisible()
-    await expect(block(page, 'satellite')).toContainText('разные радиусы')
-    await expect(relation).toContainText('Между точками')
-    expect(radii).toEqual([1000])
-    await retry.click()
-    await expect(retry).toBeHidden()
-    await expect(block(page, 'poi')).toContainText('Одинаково')
-    expect(radii).toEqual([1000])
 })
 
 test('dining filters, map layer and independent prices on both sides', async ({ page }, info) => {
@@ -1297,7 +1268,6 @@ test('dining filters, map layer and independent prices on both sides', async ({ 
     await low.scrollIntoViewIfNeeded()
     const track = await dining.locator('.pa-dining__range').boundingBox()
     const y = track.y + track.height / 2
-    await expect(page.locator('.pa-found-summary')).toContainText('Нет заведений по выбранным фильтрам')
     await page.mouse.move(track.x + 12, y)
     await page.mouse.down()
     await page.mouse.move(track.x + track.width - 36, y, { steps: 6 })
@@ -1327,6 +1297,7 @@ test('dining filters, map layer and independent prices on both sides', async ({ 
     await dining.getByLabel('Кухня').selectOption('европейская')
     await expect(page.locator('.pa-map-marker--food')).toHaveCount(0)
     await expect(dining).toContainText('Нет совпадений')
+    await expect(page.locator('.pa-found-summary')).toContainText('Нет заведений по выбранным фильтрам')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
     await chooseBPoint(page, 92.92)

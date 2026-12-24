@@ -6,7 +6,7 @@ import PointConfirmationCard from '@/components/place-analysis/PointConfirmation
 import { computed, defineAsyncComponent, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import {
     ArrowLeftRight, ChevronDown, ChevronUp,
-    Wind, PanelLeftClose, PanelLeftOpen, LocateFixed,
+    PanelLeftClose, PanelLeftOpen, LocateFixed,
 } from '@lucide/vue'
 import { useSiteTheme } from '@/composables/useSiteTheme'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
@@ -25,7 +25,6 @@ import { useMapPointSelection } from '@/composables/useMapPointSelection'
 import { usePrimarySelection } from '@/composables/usePrimarySelection'
 import { ndviBands } from '@/utils/satellite'
 import { useAnalysisAirHistory } from '@/composables/useAnalysisAirHistory'
-import { useWindOverlay } from '@/composables/useWindOverlay'
 import { useMapControls, useTabLayers } from '@/composables/useMapControls'
 import { useMarkerHighlight } from '@/composables/useMarkerHighlight'
 import { useAnalysisPois } from '@/composables/useAnalysisPois'
@@ -52,7 +51,6 @@ import '../../css/place-analysis.css'
 const SatelliteDateDivider = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/SatelliteDateDivider.vue') })
 const AirStationList = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/AirStationList.vue') })
 const MapLayersPanel = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/MapLayersPanel.vue') })
-const PlaceAnalysisWind = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisWind.vue') })
 const PlaceBuildingStats = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceBuildingStats.vue') })
 const PlaceAnalysisAir = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/PlaceAnalysisAir.vue') })
 const SatelliteControls = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/SatelliteControls.vue') })
@@ -71,7 +69,7 @@ const comparisonView = usePlaceComparisonView(comparison, vegetationEnabled)
 const {
     searchingSecond, pickingSecond, comparisonTarget, comparingFirstSelection,
     comparisonLabels, sharedComparisonZone, comparisonBoth, openComparisonBlocks, comparisonMapLayer,
-    comparisonAirOpen, comparisonCategory, comparisonStation,
+    comparisonCategory, comparisonStation,
     comparisonLetter, showingSecond, toggleComparisonBlock, secondPoi, secondHighlight,
 } = comparisonView
 const sheet = useAnalysisSheet()
@@ -166,7 +164,7 @@ const geometry = useComparisonGeometry({
     displayedGeometry, stale: computed(() => geometryStale.value || replacingSelection.value),
 }, comparison, comparisonView)
 const {
-    firstCenter, mapFrame, comparisonOverlay, sameComparisonPoint,
+    mapFrame, comparisonOverlay, sameComparisonPoint,
     comparisonZones, comparisonZonePhase, retryComparisonZones, comparisonRasters,
 } = geometry
 const {
@@ -247,27 +245,9 @@ const airDock = useAirDockHeight(mapWorkspace)
 const { height: airDockHeight, min: airDockMin, max: airDockMax, dragging: airDockDragging } = airDock
 const sidebar = useSidebarWidth(workspace, 'analysis')
 const { enabled: sidebarResizable, width: sidebarWidth, bounds: sidebarBounds, style: sidebarStyle, dragging: sidebarDragging } = sidebar
-const showWind = ref(false)
-const windEnabled = computed(() => comparing.value
-    ? !!secondPlace.value && comparisonAirOpen.value : showWind.value && activeTab.value === 'air')
-const windMapVisible = computed(() => !comparing.value && windEnabled.value && !drafting.value && !geocodingPreview.value)
-const currentWindEnabled = computed(() => windEnabled.value || (!comparing.value && showWind.value && activeTab.value === 'overview' && !!nearestMappedStation.value))
-const wind = useWindOverlay(windEnabled, windMapVisible, firstCenter, () => {
-    const station = historyStation.value
-    return showStations.value && hasSelection.value && station?.crs === 'EPSG:4326' ? station : null
-}, () => mapRef.value?.keepStationClearOfWind(), currentWindEnabled)
-
-const {
-    windStationLine, windArrow, mobileWindLabel, roseOpen, stationSide,
-    currentWind, retryCurrentWind, windRose, retryWindRose,
-} = wind
 const { highlighted: highlightedStation, highlight: highlightStation } = useMarkerHighlight([activeTab, mapStations, showStations, comparing, selectedStationId])
-const airOverlay = useAirOverlay(history, markers, comparisonView, wind, showStations, comparing)
+const airOverlay = useAirOverlay(history, markers, comparisonView, showStations, comparing)
 
-function focusWindSummary() {
-    if (mobile.value) sheetPosition.value = 'full'
-    void nextTick(() => document.getElementById('pa-wind-summary')?.focus())
-}
 const stationToShow = computed(() => {
     const view = mapRef.value
     if (!showStations.value || !view?.mapReady || drafting.value || geocodingPreview.value) return null
@@ -556,10 +536,6 @@ onMounted(() => {
                                         ? 'Место должно быть в пределах Красноярска.' : 'Не удалось проверить место. Повторите выбор.' }}</p>
                                     <button type="button" class="pa-outline" @click="cancelSecondSelection()">Отмена выбора адреса {{ comparisonLetter(comparisonTarget) }}</button>
                                 </div>
-                                <template #wind>
-                                    <PlaceAnalysisWind v-if="windEnabled" :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="null"
-                                        @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
-                                </template>
                             </PlaceComparisonPanel>
                             <section v-else class="pa-comparison">
                                 <h2 id="pa-comparison-title" tabindex="-1">Сравнение мест</h2>
@@ -589,15 +565,12 @@ onMounted(() => {
                                 <button v-if="placeComparisonEnabled && activeTab === 'overview'" ref="compareButton" type="button" class="pa-outline pa-sheet-compare"
                                     @click="openComparison">Сравнить с другим местом</button>
                             </div>
-                            <PlaceAnalysisWind v-if="mobile && windEnabled" class="pa-wind--sheet"
-                                :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="showingSecond ? null : stationSide"
-                                @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
                             <div v-if="!mobile && activeTab === 'overview'" class="pa-result-heading">
                                 <h1>{{ analysisPlaceLabel }}</h1>
                                 <button v-if="placeComparisonEnabled && activeTab === 'overview'" ref="compareButton" type="button"
                                     class="pa-outline pa-overview-compare" @click="openComparison"><ArrowLeftRight :size="16" aria-hidden="true" />Сравнить с другим местом</button>
                             </div>
-                            <PlaceAnalysisResults :wind="currentWind.phase === 'ready' ? currentWind.data : undefined" :tab="activeTab" :poi="displayedPoi" :blocks="analysis.blocks" :cancelled-blocks="cancelledBlocks"
+                            <PlaceAnalysisResults :tab="activeTab" :poi="displayedPoi" :blocks="analysis.blocks" :cancelled-blocks="cancelledBlocks"
                                 :failed-categories="failedPoiCategories"
                                 :category="activeCategory" :enabled-categories="shownPoiCategories"
                                 :poi-list="{ items: listedPois, observations, selectedPoi: selectedPoiId, highlightedPoi, mappedPois: mapPois,
@@ -681,7 +654,6 @@ onMounted(() => {
                     :show-service-boundary="showServiceBoundary"
                     :layer-order="layerOrder"
                     :address-preview="searchingSecond ? secondSearch?.preview : pickMode || moveMode || searchMode !== 'local' ? null : localSearchRef?.preview"
-                    @open-wind="focusWindSummary"
                     :draft="mapDraft"
                     @select-point="onMapPoint"
                     @drag-point="onPointDrag"
@@ -700,10 +672,9 @@ onMounted(() => {
                             :categories="{ available: availableMapCategories, hidden: hiddenMapCategories, partial: someMapCategoriesVisible && !allMapCategoriesVisible }"
                             :satellite="{ label: satelliteLabel, ndvi: satelliteMode === 'ndvi', needsRadius: satelliteNeedsRadius, hasRasters: !!comparisonRasters.length,
                                 legendVisible: ndviLegendVisible, legend: activeSatelliteLegend }"
-                            :air="{ active: !comparing && activeTab === 'air', mapped: !!mapStations.length, hasStations: !!airData?.stations.length,
-                                arrow: !!windArrow, line: !!windStationLine }"
+                            :air="{ active: !comparing && activeTab === 'air', mapped: !!mapStations.length, hasStations: !!airData?.stations.length }"
                             v-model:comparison-layer="comparisonMapLayer" v-model:opacity="satelliteOpacity"
-                            v-model:show-wind="showWind" v-model:show-service-boundary="showServiceBoundary"
+                            v-model:show-service-boundary="showServiceBoundary"
                             @toggle="changeMapLayer" @move="moveLayer" @category="toggleMapCategory">
                             <template #buildings="settings"><component :is="buildings" v-bind="settings" /></template>
                         </MapLayersPanel>
@@ -727,14 +698,6 @@ onMounted(() => {
                         <button v-if="stationToShow" class="pa-outline" type="button" @click="showStationOnMap">{{ stationToShow.label }}</button>
                     </template>
                 </PlaceAnalysisMap>
-
-                <PlaceAnalysisWind v-if="!mobile && !comparing && windMapVisible" ref="mapWindCard" class="pa-wind--map"
-                    :current="currentWind" :rose="windRose" :rose-open="roseOpen" :station-side="showingSecond ? null : stationSide"
-                    @toggle="roseOpen = !roseOpen" @retry-current="retryCurrentWind" @retry-rose="retryWindRose" />
-                <button v-if="mobile && windMapVisible && (sheetClosed || sheetPosition === 'half')"
-                    type="button" class="pa-outline pa-wind-mobile" aria-controls="pa-wind-summary" @click="focusWindSummary">
-                    <Wind :size="16" aria-hidden="true" /> {{ mobileWindLabel }}
-                </button>
 
                 <div v-if="moveMode" ref="moveHint" class="pa-move-hint" @keydown.esc.stop="cancelPoint">
                     <p role="status">Перетащите текущий маркер или нажмите Enter, чтобы выбрать центр карты. Анализ начнётся после проверки нового положения.</p>

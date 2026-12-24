@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-11
+updated: 2026-12-24
 verified: not verified
 ---
 
@@ -19,7 +19,6 @@ verified: not verified
 | Владельцы состояния и связи модулей | [frontend-structure](../frontend-structure.md); границы стека — [architecture](../architecture.md) |
 | Площади OSM и независимые категории | [area-analysis](area-analysis.md) |
 | Территория и покрытие данных | [coverage](coverage.md) |
-| Текущий ветер и температура, городская роза ветров и положение станции | [weather](weather.md) |
 
 ## Сохранённые API и совместимость
 

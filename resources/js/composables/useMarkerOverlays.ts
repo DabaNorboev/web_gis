@@ -4,7 +4,6 @@ import type { useAnalysisPois } from './useAnalysisPois'
 import type { useAnalysisAirHistory } from './useAnalysisAirHistory'
 import type { useComparisonMarkers } from './useComparisonMarkers'
 import type { usePlaceComparisonView } from './usePlaceComparisonView'
-import type { useWindOverlay } from './useWindOverlay'
 import type { PoiOverlay } from './useMapPois'
 import type { AirOverlay } from './useMapAir'
 
@@ -61,14 +60,12 @@ export function useAirOverlay(
     history: Pick<ReturnType<typeof useAnalysisAirHistory>, 'mapStations' | 'selectedStationId' | 'stationContext' | 'hourRows'>,
     markers: Pick<ReturnType<typeof useComparisonMarkers>, 'comparisonMapStations' | 'comparisonStationIds' |
         'comparisonStationContext' | 'comparisonReadings'>,
-    view: Pick<View, 'comparisonAirLayer' | 'showingSecond' | 'comparisonBoth'>,
-    wind: Pick<ReturnType<typeof useWindOverlay>, 'windArrow' | 'windStationLine'>,
+    view: Pick<View, 'comparisonAirLayer'>,
     showStations: Ref<boolean>, comparing: Ref<boolean>,
 ) {
     const { mapStations, selectedStationId, stationContext, hourRows } = history
     const { comparisonMapStations, comparisonStationIds, comparisonStationContext, comparisonReadings } = markers
-    const { comparisonAirLayer, showingSecond, comparisonBoth } = view
-    const { windArrow, windStationLine } = wind
+    const { comparisonAirLayer } = view
     return computed<AirOverlay>(() => ({
         stations: comparing.value ? comparisonMapStations.value : mapStations.value,
         showStations: comparing.value ? comparisonAirLayer.value : showStations.value,
@@ -76,7 +73,5 @@ export function useAirOverlay(
         stationContext: comparing.value ? comparisonStationContext.value : stationContext.value,
         comparisonStationIds: comparisonStationIds.value,
         airHourRows: comparing.value ? comparisonReadings.value : hourRows.value,
-        windArrow: windArrow.value,
-        windStationLine: showingSecond.value || comparisonBoth.value ? null : windStationLine.value,
     }))
 }
