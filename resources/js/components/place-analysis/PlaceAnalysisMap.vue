@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import MapViewSettings from '@/components/place-analysis/MapViewSettings.vue'
-import BuildingShadowControls from '@/components/place-analysis/BuildingShadowControls.vue'
 import { useMapTheme } from '@/composables/useMapTheme'
 import { currentShadowDate } from '@/utils/buildingShadows'
 import { useBuildingPreferences } from '@/composables/useAnalysisPreferences'
@@ -66,6 +65,7 @@ const props = withDefaults(defineProps<{
 }>(), { showPlacePin: true, geometryStale: false, analysisArea: null, analysisBounds: null, addressPreview: null })
 
 const emit = defineEmits<{ 'select-point': [point: AnalysisPoint]; 'drag-point': [point: AnalysisPoint]; 'select-station': [id: string]; 'highlight-station': [id: string | null, source: 'pointer' | 'focus']; 'select-poi': [id: string]; 'highlight-poi': [id: string | null, source: 'pointer' | 'focus']; 'cancel-pick': []; 'highlight-address': [id: string | null, source: 'pointer' | 'focus']; 'select-address': [id: string]; 'retry-satellite': []; 'open-wind': [] }>()
+const BuildingShadowControls = defineAsyncComponent({ ...panelOptions, loader: () => import('./BuildingShadowControls.vue') })
 const BuildingLayerSettings = defineAsyncComponent({ ...panelOptions, loader: () => import('@/components/place-analysis/BuildingLayerSettings.vue') })
 const toolbar = useTemplateRef<InstanceType<typeof MapToolbar>>('toolbar')
 const { theme, setTheme: setMapTheme } = useMapTheme()
