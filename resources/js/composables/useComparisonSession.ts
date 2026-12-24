@@ -32,8 +32,7 @@ export function useComparisonSession(
     const { radius, appliedRadius, realDate, loadBlock } = requests
     const { cancelSelectionCheck, clearPointDraft, validateSelection } = draft
     const { open: comparing, second: secondPlace } = comparison
-    const { comparingFirstSelection, searchingSecond, pickingSecond, sharedComparisonZone, comparisonLabels,
-        openComparisonBlocks, toggleComparisonBlock } = comparisonView
+    const { comparingFirstSelection, searchingSecond, pickingSecond, sharedComparisonZone, comparisonLabels } = comparisonView
     const secondInput = comparison.state.input
     const secondQuery = ref('')
     const firstSummary = computed(() => placeComparisonSummary(blocks, appliedRadius.value, cancelledBlocks.value))
@@ -156,14 +155,6 @@ export function useComparisonSession(
         if (comparing.value && sharedComparisonZone.value) comparison.editRadius(appliedRadius.value)
     }
 
-    function setSatelliteEnabled(enabled: boolean) {
-        // Clearing the date of A synchronously updates B. Disable B first to avoid a redundant request.
-        comparison.state.setSatelliteEnabled(enabled)
-        requests.setSatelliteEnabled(enabled)
-        if (enabled && secondPlace.value) comparison.retry('satellite')
-        if (comparing.value && openComparisonBlocks.value.has('satellite') !== enabled) toggleComparisonBlock('satellite')
-    }
-
     watch(place, () => {
         comparisonLabels.rename('a', '')
         if ((comparing.value || secondPlace.value) && !comparingFirstSelection.value) {
@@ -179,6 +170,6 @@ export function useComparisonSession(
         firstSummary, secondSummary, comparisonRetryable, comparisonPointCoordinates, secondQuery,
         acceptLocalAddress, acceptSecondAddress, confirmPending, cancelSecondSelection,
         openComparison, close, changeComparisonRadius, setSharedComparisonZone, retryComparison,
-        setSatelliteEnabled, syncComparisonRadius,
+        syncComparisonRadius,
     }
 }

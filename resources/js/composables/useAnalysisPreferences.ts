@@ -13,11 +13,22 @@ function analysisPreference(key: string, fallback: boolean) {
     return value
 }
 
+export const defaultRadiusOptions = [200, 300, 400, 500, 600, 700, 800, 900, 1000]
+export const standardRadius = 500
+
 export function useAnalysisPreferences() {
-    const vegetationEnabled = analysisPreference('placelens:vegetation:v1', false)
+    const radiusKey = 'placelens:default-radius:v1'
+    const defaultRadius = ref(standardRadius)
+    try {
+        const saved = Number(window.localStorage.getItem(radiusKey))
+        if (defaultRadiusOptions.includes(saved)) defaultRadius.value = saved
+    } catch { /* Storage may be blocked. */ }
+    watch(defaultRadius, value => {
+        try { window.localStorage.setItem(radiusKey, String(value)) } catch { /* Keep selection in memory. */ }
+    })
     const placeComparisonEnabled = analysisPreference('placelens:place-comparison:v1', false)
     const groupPois = analysisPreference('placelens:group-pois:v1', true)
-    return { vegetationEnabled, placeComparisonEnabled, groupPois }
+    return { defaultRadius, placeComparisonEnabled, groupPois }
 }
 
 export function useBuildingPreferences() {

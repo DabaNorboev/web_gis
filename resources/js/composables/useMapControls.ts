@@ -1,19 +1,16 @@
-import { computed, reactive, ref, useTemplateRef, type Ref } from 'vue'
+import { computed, ref, useTemplateRef, watch, type Ref } from 'vue'
 import type { AnalysisLayer, AnalysisTab } from '@/place-analysis'
 
 export function useTabLayers(tab: Ref<AnalysisTab>) {
-    const manual = reactive<Partial<Record<AnalysisLayer, boolean>>>({})
-    function layer(key: Exclude<AnalysisLayer, 'radius'>, owner: AnalysisTab) {
-        return computed({
-            get: () => manual[key] ?? (tab.value === owner || tab.value === 'overview' && key !== 'satellite'),
-            set: (visible: boolean) => { manual[key] = visible },
-        })
-    }
-
-    return {
-        manual, showObjects: layer('objects', 'objects'), showStations: layer('stations', 'air'),
-        showSatellite: layer('satellite', 'satellite'),
-    }
+    const showObjects = ref(false)
+    const showStations = ref(false)
+    const showSatellite = ref(false)
+    watch(tab, current => {
+        showObjects.value = current === 'overview' || current === 'objects'
+        showStations.value = current === 'overview' || current === 'air'
+        showSatellite.value = current === 'satellite'
+    }, { immediate: true, flush: 'sync' })
+    return { showObjects, showStations, showSatellite }
 }
 
 export function useMapControls(availability: () => Record<AnalysisLayer, boolean>) {
@@ -37,13 +34,16 @@ export function useMapControls(availability: () => Record<AnalysisLayer, boolean
     }
 }
 
-export function useMapMenus() {
+export function useMapMenus(hasAirKey: () => boolean) {
     const mapMenu = ref<'layers' | 'view' | null>(null)
     const layersToggle = useTemplateRef<{ focus(): void }>('layersToggle')
     const mapViewToggle = useTemplateRef<{ focus(): void }>('mapViewToggle')
-    const layersOpened = ref(false)
+    const layersMounted = ref(false)
+    watch(hasAirKey, visible => {
+        if (visible) layersMounted.value = true
+    }, { immediate: true })
     function toggleMapMenu(menu: 'layers' | 'view') {
-        if (menu === 'layers') layersOpened.value = true
+        if (menu === 'layers') layersMounted.value = true
         mapMenu.value = mapMenu.value === menu ? null : menu
     }
 
@@ -55,5 +55,5 @@ export function useMapMenus() {
         event.stopPropagation()
     }
 
-    return { mapMenu, layersOpened, toggleMapMenu, closeMapControls }
+    return { mapMenu, layersMounted, toggleMapMenu, closeMapControls }
 }

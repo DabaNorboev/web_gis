@@ -48,7 +48,7 @@ test('root is the only screen; retired URLs redirect, demo is gone and stored re
     await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
     await page.getByRole('button', { name: 'Открыть объекты', exact: true }).click()
-    await page.getByRole('button', { name: 'Все', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Все категории' })
     await expect(page.locator('.pa-objects > li')).toHaveCount(1)
 })
 
@@ -64,6 +64,7 @@ test('initial state explains selection and unlocks tabs only after a point is co
     await expect(page.getByRole('heading', { name: 'Анализ территории' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Анализ территории' }).getByRole('button')).toHaveCount(0)
     await expect(page.getByText('Выберите адрес или точку на карте.', { exact: true })).toBeVisible()
+    await expect(page.locator('.pa-start-features li')).toHaveCount(4)
     const radius = page.getByRole('banner').getByRole('button', { name: 'Радиус 500 м', exact: true })
     await expect(radius).toHaveCount(0)
     await expect(page.getByRole('tablist')).toHaveCount(0)
@@ -76,6 +77,7 @@ test('initial state explains selection and unlocks tabs only after a point is co
     await layersToggle.press('Enter')
     const layers = page.getByRole('complementary', { name: 'Слои карты' })
     await expect(layers.getByRole('checkbox')).toHaveCount(2)
+    await expect(layers.locator('.pa-layer-heading')).toHaveText(['Объекты', 'Территория'])
     await expect(layers.getByRole('checkbox', { name: 'Граница территории анализа' })).toBeVisible()
     await expect(layers.getByRole('checkbox', { name: 'Категории и статистика зданий' })).toBeVisible()
     await expect(layers.getByRole('button', { name: 'Порядок слоёв' })).toHaveCount(0)
@@ -90,11 +92,12 @@ test('initial state explains selection and unlocks tabs only after a point is co
     await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Анализ территории' })).toHaveCount(0)
     await expect(radius).toBeVisible()
-    await expect(page.getByRole('tab')).toHaveCount(3)
-    for (const name of ['Обзор', 'Что рядом', 'Воздух']) {
+    await expect(page.getByRole('tab')).toHaveCount(4)
+    for (const name of ['Обзор', 'Что рядом', 'Растительность (NDVI)', 'Воздух']) {
         await expect(page.getByRole('tab', { name, exact: true })).toBeEnabled()
     }
     await layersToggle.press('Enter')
+    await layers.getByRole('button', { name: 'Категории объектов на карте' }).click()
     const pharmacy = layers.getByRole('checkbox', { name: 'Аптеки', exact: true })
     await expect(pharmacy).toBeChecked()
     await expect(layers.getByRole('group', { name: 'Объекты на карте' }).getByRole('checkbox')).toHaveCount(1)

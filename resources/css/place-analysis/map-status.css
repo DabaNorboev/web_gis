@@ -11,7 +11,7 @@
     border-radius: 8px;
     background: light-dark(#fffffff2, #17231ef2);
     color: var(--pa-muted);
-    font-size: 12px;
+    font-size: var(--pa-text-caption);
     text-align: center;
     transform: translate(-50%, -50%);
     pointer-events: none;

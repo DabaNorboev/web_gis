@@ -1,11 +1,10 @@
 import { switchAddressMode } from './support/geocoding.mjs'
-import { enableVegetation, openMapLayers, showAnalysisSheet, showSatelliteInLayers } from './support/map-controls.mjs'
+import { openMapLayers, showAnalysisSheet, showSatelliteInLayers } from './support/map-controls.mjs'
 import { fixtures as geocodingFixtures, preview as geocodingPreview } from './support/geocoding.mjs'
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { airSnapshot, recommendLatest, responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 const satelliteTile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
@@ -64,7 +63,7 @@ async function expectReadableText(locator, { pseudo = null, minSize = 13 } = {})
     expect(fontSize, `Text size for ${locator}`).toBeGreaterThanOrEqual(minSize)
 }
 
-async function mockMappedStation(page) {
+async function mockMappedStation(page, address) {
     const { summary } = airFixture()
     const station = summary.stations[0]
     Object.assign(station, {
@@ -72,9 +71,30 @@ async function mockMappedStation(page) {
         coordinate_reason: 'A11_OPERATOR_MAP_INTERPRETATION',
         coordinate_provenance: { raw_file: 'raw/air-project9-api.json', source_id: station.id },
     })
-    await page.route('**/api/v1/place-analysis', route =>
-        route.fulfill({ json: analysisWithAir(route.request().postDataJSON(), summary) }))
+    await page.route('**/api/v1/place-analysis', route => {
+        const input = route.request().postDataJSON()
+        if (!address) return route.fulfill({ json: analysisWithAir(input, summary) })
+        const response = analysisWithAir({ ...input, place: { kind: 'point', ...address.point } }, summary)
+        return route.fulfill({ json: { ...response, analysis_version: 2, place: address } })
+    })
 }
+
+test('address analysis pins the station legend until manually unpinned', async ({ page }) => {
+    const geo = await geocodingFixtures(page)
+    await mockMappedStation(page, geo.selected.place)
+    await page.goto('/analysis')
+    await switchAddressMode(page)
+    await geocodingPreview(page)
+    await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
+    const legend = page.locator('#pa-pinned-legend .pa-air-key')
+    await expect(legend).toBeVisible()
+    await legend.getByRole('button', { name: 'Открепить легенду станций' }).click()
+    await page.getByRole('tab', { name: 'Что рядом', exact: true }).press('Enter')
+    await expect(page.locator('.pa-map-station')).toHaveCount(0)
+    await airTab(page).press('Enter')
+    await expect(page.locator('.pa-map-station')).toHaveCount(1)
+    await expect(legend).toHaveCount(0)
+})
 
 test('satellite opacity and POI category filters leave independent map markers in place', async ({ page }) => {
     await mockMappedStation(page)
@@ -87,24 +107,41 @@ test('satellite opacity and POI category filters leave independent map markers i
     await expect(stationMarker).toHaveCount(1)
     await poi.evaluate(element => { element.dataset.markerProbe = 'poi' })
     await stationMarker.evaluate(element => { element.dataset.markerProbe = 'station' })
+    const pinned = page.locator('#pa-pinned-legend')
+    await expect(pinned.locator('.pa-air-key')).toBeVisible()
+    await expect(page.locator('#pa-layers-body')).toBeHidden()
 
     await showSatelliteInLayers(page)
     await openMapLayers(page)
-    await page.getByRole('button', { name: 'Закрепить — Станции воздуха' }).press('Enter')
+    const layersToggle = page.getByRole('button', { name: 'Слои карты', exact: true })
+    const legendToggle = page.getByRole('button', { name: 'Условные обозначения' })
+    await expect(legendToggle).toHaveAttribute('aria-expanded', 'false')
+    await legendToggle.click()
+    await expect(page.getByRole('button', { name: 'Открепить легенду станций' })).toHaveAttribute('aria-pressed', 'true')
+    await layersToggle.click()
+    await expect(pinned).toContainText('Нет данных')
+    await expect(pinned.locator('.pa-air-key__labels span')).toHaveText(['0', '5', '15', '50', '90', '140+'])
+    await expect(pinned.locator('.pa-air-key__scale')).toBeVisible()
+    await expect(pinned.locator('.pa-air-key')).toBeInViewport({ ratio: 1 })
+    await pinned.getByRole('button', { name: 'Открепить легенду станций' }).click()
+    await expect(pinned.locator('.pa-air-key')).toHaveCount(0)
+    await layersToggle.click()
+    await page.getByRole('button', { name: 'Закрепить легенду станций' }).click()
     await page.getByLabel('Непрозрачность спутникового слоя').press('ArrowLeft')
     await expect(page.locator('.pa-opacity output')).toHaveText('35%')
     await expect(poi).toHaveAttribute('data-marker-probe', 'poi')
     await expect(stationMarker).toHaveAttribute('data-marker-probe', 'station')
 
     await page.getByRole('tab', { name: 'Что рядом', exact: true }).press('Enter')
-    await page.getByRole('button', { name: 'Аптеки (1)', exact: true }).press('Enter')
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Аптеки (1)' })
     await expect(poi).toHaveCount(1)
-    await expect(stationMarker).toHaveAttribute('data-marker-probe', 'station')
+    await expect(stationMarker).toHaveCount(0)
+    await expect(page.locator('.pa-air-key')).toHaveCount(0)
     await poi.press('Enter')
     await expect(page.locator('.pa-objects [data-poi-id="osm:node:1"] > button')).toHaveAttribute('aria-pressed', 'true')
 })
 
-test('layers follow tabs until an explicit choice and can return to automatic visibility', async ({ page }) => {
+test('layers follow tabs again after temporary visibility changes', async ({ page }) => {
     await mockMappedStation(page)
     await page.route('**/api/v1/satellite/**/*.png', route => route.fulfill({ body: satelliteTile, contentType: 'image/png' }))
     await page.goto('/')
@@ -117,30 +154,26 @@ test('layers follow tabs until an explicit choice and can return to automatic vi
     await tab('Что рядом')
     await expect(poi).toHaveCount(1)
     await expect(station).toHaveCount(0)
-    await tab('NDVI — Растительность')
+    await tab('Растительность (NDVI)')
     await expect(layer('satellite')).toBeChecked()
     await expect(poi).toHaveCount(0)
     await layer('objects').press('Space')
+    await expect(poi).toHaveCount(1)
     await tab('Воздух')
     await expect(station).toHaveCount(1)
-    await expect(poi).toHaveCount(1)
+    await expect(poi).toHaveCount(0)
     await expect(layer('satellite')).not.toBeChecked()
     await layer('stations').press('Space')
-    await tab('NDVI — Растительность')
+    await tab('Растительность (NDVI)')
     await layer('satellite').press('Space')
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await expect(layer('satellite')).not.toBeChecked()
     await tab('Воздух')
-    await expect(station).toHaveCount(0)
-    await page.getByRole('button', { name: 'По вкладке — Станции воздуха' }).press('Enter')
     await expect(station).toHaveCount(1)
-    await page.getByRole('button', { name: 'По вкладке — Объекты рядом' }).press('Enter')
     await expect(poi).toHaveCount(0)
-    await tab('NDVI — Растительность')
+    await tab('Растительность (NDVI)')
     await expect(station).toHaveCount(0)
-    await expect(layer('satellite')).not.toBeChecked()
-    await page.getByRole('button', { name: /^По вкладке — NDVI/ }).press('Enter')
     await expect(layer('satellite')).toBeChecked()
 })
 
@@ -157,10 +190,10 @@ test('analysis guides explain air and NDVI without reloading results', async ({ 
     await expect(page.getByText('Как это работает', { exact: true })).toHaveCount(0)
     for (const [tab, title, explanation] of [
         ['Воздух', 'Как читать график воздуха', 'Почему станция может быть только в списке?'],
-        ['NDVI — Растительность', 'Как читать снимок и NDVI', 'NDVI сам по себе не показывает долю растительности'],
+        ['Растительность (NDVI)', 'Как читать снимок и NDVI', 'NDVI сам по себе не показывает долю растительности'],
     ]) {
         await page.getByRole('tab', { name: tab, exact: true }).click()
-        const guide = page.getByText('Как это работает', { exact: true })
+        const guide = page.locator('.pa-guide summary')
         const heading = page.getByRole('heading', { name: title, exact: true })
         await expect(heading).not.toBeVisible()
         await guide.focus(); await page.keyboard.press('Enter')
@@ -235,7 +268,7 @@ test('API blocks arrive and retry independently; real POI selection and server c
     expect(calls.map(r => r.blocks[0]).filter(k => k === 'poi')).toHaveLength(1)
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Готово')
     await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
-    await page.getByRole('button', { name: 'Аптеки (1)', exact: true }).click()
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Аптеки (1)' })
     const row = page.getByRole('button', { name: 'Synthetic API pharmacy 0 м по прямой', exact: true })
     await row.click(); await expect(row).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('.pa-map-marker[data-poi-id="osm:node:1"]')).toHaveAttribute('aria-pressed', 'true')
@@ -254,7 +287,7 @@ test('date change reloads only satellite; late replies are discarded and radius 
     await page.goto('/analysis'); await choosePoint(page)
     await expect.poll(() => calls.length).toBe(3)
     for (const route of routes.slice()) await fixture(route, { poi: 'READY', satellite: 'READY' })
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await expect(page.getByLabel('Дата снимка')).toHaveValue('2024-08-15')
     await expect.poll(() => calls.length).toBe(4)
     expect(calls[3]).toMatchObject({ blocks: ['satellite'], date: '2024-08-15' })
@@ -325,7 +358,7 @@ test('unavailable providers never display demo objects or measurements; malforme
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Получен несогласованный ответ')
     await card(page, 'poi').locator('#pa-load-poi').click()
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Данные недоступны')
-    for (const tab of ['Что рядом', 'NDVI — Растительность', 'Воздух']) {
+    for (const tab of ['Что рядом', 'Растительность (NDVI)', 'Воздух']) {
         await page.getByRole('tab', { name: tab, exact: true }).click()
         await expect(page.locator('.pa-map-marker, .pa-map-station, .pa-history')).toHaveCount(0)
         await expect(page.getByText('PM2,5 18,6', { exact: false })).toHaveCount(0)
@@ -403,7 +436,13 @@ test('overview charts keep missing hours and show NDVI shares independently of m
     expect((await air.locator('.pa-air-trend path[vector-effect]').getAttribute('d')).match(/M/g)).toHaveLength(2)
     await expect(vegetation.locator('.pa-ndvi-thumbnail image').first()).toBeAttached()
     await expect(vegetation.locator('.pa-ndvi-shares b')).toHaveText(['25 %', '50 %', '25 %'])
+    await page.evaluate(() => document.fonts.ready)
+    expect(await page.evaluate(() => Array.from(document.fonts).some(face =>
+        face.family.includes('Golos Text') && face.status === 'loaded'))).toBe(true)
     for (const item of [air, vegetation]) {
+        const metric = item.locator('.pa-overview-reading strong')
+        await expect(metric).toHaveCSS('font-family', /Golos Text/)
+        await expect(metric).toHaveCSS('font-weight', '600')
         expect(await item.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
 })
@@ -446,6 +485,12 @@ test('nearest station reading opens Air; an off-screen station can be shown agai
         const box = marker.getBoundingClientRect()
         return marker.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
     })).toBe(true)
+    if (page.viewportSize().width <= 820) {
+        const legend = page.locator('#pa-pinned-legend .pa-air-key')
+        await expect(legend).toBeVisible()
+        const bounds = await legend.boundingBox()
+        expect((await nearestMarker.boundingBox()).y).toBeGreaterThan(bounds.y + bounds.height)
+    }
     await showAnalysisSheet(page)
     await expect(list.getByRole('button', { name: 'Станция 1', exact: true })).toHaveAttribute('aria-pressed', 'false')
     const search = page.getByRole('searchbox', { name: 'Поиск станции' })
@@ -531,6 +576,10 @@ test('exact address and keyboard station choice show zero and two distinct gaps'
     await page.keyboard.press('Tab')
     await expect(page.getByRole('searchbox', { name: 'Поиск станции' })).toBeFocused()
     await page.keyboard.press('Tab')
+    await expect(page.locator('.pa-station-columns button').first()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.locator('.pa-station-columns button').last()).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(alpha).toBeFocused()
     await page.keyboard.press('Space')
     await expect(alpha).toHaveAttribute('aria-pressed', 'true')
@@ -578,7 +627,7 @@ test('exact address and keyboard station choice show zero and two distinct gaps'
     expect(historyCalls).toBe(1)
     const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
     await layers.press('Enter')
-    await expect(page.getByText('В выпуске нет станций с координатами для карты.', { exact: false })).toBeVisible()
+    await expect(page.getByText('Станции без координат доступны в списке.', { exact: false })).toBeVisible()
     await layers.press('Escape')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await expect(card(page, 'poi').getByRole('status')).toHaveText('Готово')
@@ -697,7 +746,11 @@ test('only an explicit station choice fits the circle and docking keeps the load
     expect(await camera()).toEqual(initialCamera)
 
     await airTab(page).click()
-    await expect(page.locator('.pa-station small')).toHaveText(['Ближайшая · 3,5 км по прямой', '4,4 км по прямой', 'Расстояние неизвестно'])
+    await expect(page.locator('.pa-station small')).toHaveText(['3,5 км по прямой', '4,4 км по прямой', '—Расстояние неизвестно'])
+    await expect(page.locator('.pa-station.is-nearest')).toContainText('Ближайшая')
+    await page.locator('.pa-station-columns button').first().click()
+    await expect(page.locator('.pa-station strong').first()).toHaveText('Станция Бета')
+    await expect(page.locator('.pa-station small').last()).toContainText('Расстояние неизвестно')
     await stationButton(page, 'Станция Альфа').focus()
     await expect(stationMarker(page, '1001')).toHaveClass(/is-highlighted/)
     await stationButton(page, 'Станция Альфа').click()
@@ -875,7 +928,7 @@ test('409 refreshes only the summary and a history failure retries only the GET'
         return route.fulfill({ json: analysisWithAir(request, current.summary) })
     })
     await openPointAir(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-05-07')
     await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
     await airTab(page).click()
@@ -973,7 +1026,7 @@ test.describe('one hour for all stations', () => {
         await page.route('**/api/v1/satellite/**/*.png', route => route.abort())
 
         await openPointAir(page)
-        await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+        await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
         await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-05-07')
         await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
         await airTab(page).click()
@@ -1029,7 +1082,8 @@ test.describe('one hour for all stations', () => {
         await expect(legend.locator('time')).toHaveText('9 августа 2026 · 02:00')
         await expect(markerReading('1001')).toHaveText('—')
         await expect(stationMarker(page, '1001')).toHaveAttribute('data-pm-band', 'unknown')
-        await expect(stationMarker(page, '1001')).toHaveCSS('background-color', 'rgb(96, 96, 96)')
+        await expect(stationMarker(page, '1001')).toHaveCSS('background-color', 'rgb(203, 209, 214)')
+        await expect(stationButton(page, 'Станция Альфа').locator('.pa-station-dot')).toHaveCSS('background-color', 'rgb(203, 209, 214)')
         await expect(markerReading('1002')).toHaveText('∅')
         await expect(selectedReading('Станция Альфа')).toHaveText('Нет данных')
         await expect(selectedReading('Станция Бета')).toHaveText('Нет данных')
@@ -1064,7 +1118,7 @@ test.describe('one hour for all stations', () => {
         await expect(legend).toHaveCount(0)
         await expect(page.getByRole('region', { name: 'Показания станций' })).toBeFocused()
         await expect(markerReading('1001')).toBeHidden()
-        await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+        await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
         await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2024-05-07')
         await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
         await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
@@ -1132,12 +1186,22 @@ test('station markers default to the last numeric hour and restore it after a ma
     await expect(readings).not.toContainText('Актуальность неизвестна.')
     const layersToggle = page.getByRole('button', { name: 'Слои карты', exact: true })
     await layersToggle.click()
-    await expect(page.getByRole('complementary', { name: 'Слои карты' })).toContainText('концентрация мелких частиц PM2,5')
+    await page.getByRole('button', { name: 'Условные обозначения' }).click()
+    const legend = page.getByRole('region', { name: 'Легенда станций воздуха' })
+    await expect(legend).toContainText('PM2,5 · мкг/м³')
+    await expect(legend.locator('.pa-air-key__labels')).toHaveText(await page.locator('.pa-station-scale .pa-air-key__labels').textContent())
     await layersToggle.click()
 
     await expect(stationButton(page, 'Станция Альфа').locator('.pa-station__hour')).toHaveText('0 мкг/м³')
     await expect(stationButton(page, 'Станция Бета').locator('.pa-station__hour')).toHaveText('Нет данных')
     await expect(stationButton(page, 'Станция Гамма').locator('.pa-station__hour')).toHaveText('Нет данных')
+    const byReading = page.locator('.pa-station-columns button').last()
+    await byReading.click()
+    await expect(byReading).toHaveAccessibleName('PM2,5, по убыванию')
+    await expect(page.locator('.pa-station strong').first()).toHaveText('Станция Альфа')
+    await byReading.click()
+    await expect(byReading).toHaveAccessibleName('PM2,5, по возрастанию')
+    await expect(page.locator('.pa-station strong').first()).toHaveText('Станция Альфа')
     const alphaReading = stationButton(page, 'Станция Альфа').locator('.pa-station__hour')
     const betaReading = stationButton(page, 'Станция Бета').locator('.pa-station__hour')
     const [alphaBox, betaBox, timeBox] = await Promise.all([alphaReading.boundingBox(), betaReading.boundingBox(), readings.boundingBox()])
@@ -1600,9 +1664,11 @@ test('pinned A11 map and list open the same station weeks', async ({ page }) => 
     }
 
     await page.goto('/analysis'); await choosePoint(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2024-08-15')
-    await expect(page.locator('[data-satellite-coverage]')).toBeVisible()
+    // All 1600 pixels of the August fixture are usable. Only partial coverage gets a label.
+    await expect(page.locator('.pa-sat-mean dd')).toHaveText('0,44')
+    await expect(page.locator('[data-satellite-coverage]')).toHaveCount(0)
     await expect(page.locator('.pa-map-station')).toHaveCount(0)
     await airTab(page).click()
     await expect(page.locator('.pa-map-station')).toHaveCount(3)

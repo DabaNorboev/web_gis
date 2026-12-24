@@ -1,10 +1,9 @@
-import { enableVegetation, openMapLayers, openMapSettings, showSatelliteInLayers } from './support/map-controls.mjs'
+import { openMapLayers, openMapSettings, showSatelliteInLayers } from './support/map-controls.mjs'
 import { expect, test } from '@playwright/test'
 import { GeoJSONVT } from '@maplibre/geojson-vt'
 import { fromGeojsonVt } from '@maplibre/vt-pbf'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 const terrainTiles = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/**'
 const terrainPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAAB/klEQVR42u3TQQ0AAAgDsUlHClL3xwJNquCSy2zgLQkwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADIABVMAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwABgADAAGAAOAAcAAYAAwAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABMIAEGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAYAA4ABwABgADAAGAAMAAbAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHAAGAAMAAYAAwABgADgAHgKPTkEOHbz54BAAAAAElFTkSuQmCC', 'base64') // 160 m, encoded as Terrarium RGB.
@@ -69,11 +68,11 @@ async function openAnalysis(page, withStation = false) {
 }
 
 async function openVegetationWithMarkers(page, withStation = false) {
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).press('Enter')
     await openMapLayers(page)
-    await page.getByRole('button', { name: 'Закрепить — Объекты рядом' }).press('Enter')
-    if (withStation) await page.getByRole('button', { name: 'Закрепить — Станции воздуха' }).press('Enter')
+    await page.getByRole('checkbox', { name: 'Объекты рядом' }).check()
+    if (withStation) await page.getByRole('checkbox', { name: 'Станции воздуха' }).check()
     await openMapSettings(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).press('Enter')
 }
 
 test('3D loads terrain on demand and fits the selected place while preserving analysis', async ({ page }) => {
@@ -427,6 +426,7 @@ test('building categories color 3D roofs and walls and keep unknown heights flat
     await openMapLayers(page)
     const checkbox = page.getByRole('checkbox', { name: 'Категории и статистика зданий' })
     await checkbox.check()
+    await page.getByRole('button', { name: 'Категории зданий на карте' }).click()
     const buildingDetails = page.getByRole('button', { name: 'Статистика зданий в радиусе' })
     await buildingDetails.press('Enter')
     await expect(page.getByRole('region', { name: 'Статистика по зданиям' })).toContainText('Всего в наборе: 3')
@@ -446,7 +446,7 @@ test('building categories color 3D roofs and walls and keep unknown heights flat
     await expect.poll(() => categories(layer)).toEqual([])
     await openMapLayers(page)
     const expand = async () => {
-        if (!await page.locator('.pa-building-filter[open]').count()) await page.locator('.pa-building-filter summary').click()
+        if (!await page.locator('.pa-building-filter').isVisible()) await page.getByRole('button', { name: 'Категории зданий на карте' }).click()
     }
     await expand()
     const homes = page.getByRole('checkbox', { name: 'Жилые', exact: true })

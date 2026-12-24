@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ChevronDown } from '@lucide/vue'
+import { SlidersHorizontal, X } from '@lucide/vue'
+import UiIconButton from '@/components/ui/UiIconButton.vue'
 import { computed, ref } from 'vue'
 import { poiGroups, type PoiCategory, type PoiPreset } from '@/place-analysis'
 import PoiCategoryCheckbox from './PoiCategoryCheckbox.vue'
@@ -30,10 +31,10 @@ function close() {
 <template>
     <div class="pa-poi-filter-bar">
         <slot />
-        <button ref="trigger" class="pa-outline pa-poi-settings" type="button" :aria-expanded="open"
+        <button ref="trigger" class="pa-poi-settings" title="Выбрать категории" aria-label="Выбрать категории" type="button" :aria-expanded="open"
             aria-controls="pa-poi-category-settings" @click="open = !open" @keydown.esc="open && close()">
-            Выбрать категории <span aria-hidden="true">{{ enabled.filter(key => ready.includes(key)).length }}/{{ ready.length }}</span>
-            <ChevronDown :size="14" aria-hidden="true" />
+            <SlidersHorizontal :size="17" aria-hidden="true" />
+            <span>{{ enabled.filter(key => ready.includes(key)).length }} из {{ ready.length }}</span>
         </button>
     </div>
     <div v-show="open" id="pa-poi-category-settings" class="pa-poi-category-settings" role="group"
@@ -42,6 +43,7 @@ function close() {
             <button type="button" class="pa-outline" @click="emit('preset', 'all')">Все</button>
             <button type="button" class="pa-outline" @click="emit('preset', 'none')">Снять выбор</button>
             <button type="button" class="pa-outline" @click="emit('preset', 'defaults')">По умолчанию</button>
+            <UiIconButton class="pa-poi-close" label="Закрыть выбор категорий" :icon="X" :size="17" @click="close" />
         </div>
         <fieldset v-for="group in poiGroups" :key="group.label">
             <legend>{{ group.label }}</legend>

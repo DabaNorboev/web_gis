@@ -12,10 +12,6 @@ export async function openMapLayers(page) {
     }
 }
 
-export async function enableVegetation(page) {
-    await page.addInitScript(() => localStorage.setItem('placelens:vegetation:v1', 'true'))
-}
-
 export async function showSatelliteInLayers(page) {
     const layers = page.getByRole('button', { name: 'Слои карты', exact: true })
     const view = page.getByRole('button', { name: 'Вид карты', exact: true })

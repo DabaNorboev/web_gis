@@ -74,7 +74,7 @@
 .pa-air-dock .pa-chart .pa-chart__series { height: 100%; min-height: 0; }
 .pa-air-dock .pa-history { margin: 0; padding-top: 0; border: 0; }
 .pa-air-dock .pa-air-latest { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 8px; }
-.pa-air-dock .pa-air-latest strong { font-size: 17px; }
+.pa-air-dock .pa-air-latest strong { font-size: var(--pa-text-menu-title); }
 @media (max-width: 420px) {
     .pa-air-dock .pa-station-detail__header {
         display: grid;
@@ -98,6 +98,6 @@
     }
     .pa-air-dock .pa-history__summary { grid-area: summary; display: grid; align-content: start; gap: 10px; }
     .pa-air-dock .pa-air-latest { grid-area: auto; display: grid; gap: 4px; padding: 10px 12px; }
-    .pa-air-dock .pa-air-latest strong { font-size: 22px; }
+    .pa-air-dock .pa-air-latest strong { font-size: var(--pa-text-title); }
     .pa-air-dock .pa-history__overview:not(:has(.pa-history__summary)) { grid-template: 'chart' minmax(0, 1fr) / minmax(0, 1fr); }
 }

@@ -38,9 +38,6 @@ export function useObjectOverlay(
         hiddenMapCategories.value = hiddenMapCategories.value.includes(category)
             ? hiddenMapCategories.value.filter(item => item !== category) : [...hiddenMapCategories.value, category]
     }
-    function setMapCategories(visible: boolean) {
-        hiddenMapCategories.value = visible ? [] : [...categoryOrder]
-    }
     function focusComparisonCategory(category: PoiCategory) {
         comparisonCategory.value = comparisonCategory.value === category ? null : category
         if (comparisonCategory.value) hiddenMapCategories.value = hiddenMapCategories.value.filter(item => item !== category)
@@ -56,7 +53,7 @@ export function useObjectOverlay(
     }))
     return {
         objectOverlay, availableMapCategories, allMapCategoriesVisible, someMapCategoriesVisible,
-        toggleMapCategory, setMapCategories, focusComparisonCategory,
+        toggleMapCategory, focusComparisonCategory,
     }
 }
 

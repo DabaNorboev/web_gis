@@ -23,9 +23,9 @@ export const categoryOrder: PoiCategory[] = [...defaultPoiCategories,
     'post_office', 'library', 'playground', 'food', 'finance', 'medical', 'sport', 'culture', 'mfc']
 export const poiGroups: { label: string; categories: PoiCategory[] }[] = [
     { label: 'Повседневные услуги', categories: ['grocery', 'post_office', 'finance', 'mfc'] },
-    { label: 'Здоровье', categories: ['pharmacy', 'medical'] },
-    { label: 'Образование', categories: ['school', 'kindergarten', 'library'] },
     { label: 'Отдых и спорт', categories: ['park', 'playground', 'sport', 'culture'] },
+    { label: 'Образование', categories: ['school', 'kindergarten', 'library'] },
+    { label: 'Здоровье', categories: ['pharmacy', 'medical'] },
     { label: 'Питание', categories: ['food'] },
     { label: 'Транспорт', categories: ['official_stop'] },
 ]
@@ -112,8 +112,8 @@ export function poiName(poi: { name: string | null; category: PoiCategory; subty
 
 const poiDistanceFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 })
 
-export function formatPoiDistance(metres: number): string {
-    return `${poiDistanceFormat.format(metres)} м по прямой`
+export function formatPoiDistance(metres: number, compact = false): string {
+    return `${poiDistanceFormat.format(metres)} м${compact ? '' : ' по прямой'}`
 }
 
 export function normalizeAnalysisRadius(value: number): number | null {

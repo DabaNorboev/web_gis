@@ -5,10 +5,10 @@
     border: 1px solid var(--pa-border);
     border-radius: var(--pa-control-radius);
     color: var(--pa-ink);
-    font-size: 14px;
+    font-size: var(--pa-text-body);
 }
 .pa-comparison__poi-row .pa-dining { grid-column: 1 / -1; margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.pa-dining summary { cursor: pointer; font-weight: 600; }
+.pa-dining summary { cursor: pointer; font-weight: var(--pa-weight-semibold); }
 .pa-dining__body { display: grid; gap: 10px; margin-top: 10px; }
 .pa-page .pa-dining-popup .maplibregl-popup-content {
     overflow-wrap: anywhere;

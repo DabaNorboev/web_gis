@@ -1,4 +1,4 @@
-import { enableVegetation, openMapLayers, openMapSettings, showAnalysisSheet } from './support/map-controls.mjs'
+import { openMapLayers, openMapSettings, showAnalysisSheet } from './support/map-controls.mjs'
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { addressObject, places, searchResponse } from './fixtures.mjs'
@@ -10,7 +10,6 @@ const pick = page => page.getByRole('button', { name: 'Точка на карт�
 const draft = page => page.getByRole('dialog', { name: 'Подтвердите точку' })
 
 async function setup(page) {
-    await enableVegetation(page)
     const analyses = []
     await page.route('**/api/v1/place-analysis', route => {
         const input = route.request().postDataJSON()

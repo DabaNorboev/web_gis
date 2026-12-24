@@ -1,9 +1,7 @@
-import { enableVegetation } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { switchAddressMode, fixtures, preview } from './support/geocoding.mjs'
 import { candidate, envelope } from '../frontend/fixtures/geocoding.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 test('keyboard candidate preview never selects a first result; Enter confirms only explicit position', async ({ page }) => {
     const f = await fixtures(page); await page.goto('/'); await switchAddressMode(page)

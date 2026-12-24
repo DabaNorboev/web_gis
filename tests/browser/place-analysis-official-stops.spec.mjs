@@ -29,10 +29,10 @@ for(const mode of ['ready','zero','partial','limited','error'])test(`official st
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
     await page.getByRole('tab',{name:'Что рядом',exact:true}).click()
     await expect(page.getByText('Источники данных', { exact: true })).toHaveCount(0)
-    await page.getByRole('button',{name:`Остановки (${mode==='error'?'—':mode==='zero'?'0':mode==='limited'?'7':'2'})`,exact:true}).click()
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: `Остановки (${mode==='error'?'—':mode==='zero'?'0':mode==='limited'?'7':'2'})` })
     if(mode==='ready'||mode==='partial'||mode==='limited'){
         await expect(page.locator('.pa-objects > li')).toHaveCount(2)
-        await expect(page.locator('.pa-stop-found')).toHaveText(mode==='limited' ? 'Остановки · 7 в круге · в списке 2' : 'Остановки · 2 в круге')
+        await expect(page.locator('.pa-stop-found')).toHaveText(mode==='limited' ? '7 объектов в радиусе 500 м · в списке 2' : '2 объекта в радиусе 500 м')
         await expect(page.locator('.pa-stop-unlocated')).toHaveText('В исходном наборе 2 записи без координат. Неизвестно, относятся ли они к этой окрестности')
         await expect(page.locator('.pa-map-marker')).toHaveCount(2)
         const row=page.locator('.pa-objects [data-poi-id="official-stop:3965"] > button');await row.click()
@@ -50,7 +50,7 @@ for(const mode of ['ready','zero','partial','limited','error'])test(`official st
         else {await expect(page.getByRole('status').filter({hasText:'Ошибка категории:'})).toBeVisible();await expect(page.locator('.pa-stop-found')).toHaveCount(0)}
     }
     for(const [label,id] of [['Продукты','osm:node:1'],['Аптеки','osm:node:2']]){
-        await page.getByRole('button',{name:`${label} (1)`,exact:true}).click()
+        await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: `${label} (1)` })
         await expect(page.locator(`.pa-objects [data-poi-id="${id}"]`)).toBeVisible()
     }
 })
@@ -61,14 +61,14 @@ test('official found count follows radius and place; failed category never becom
     await page.goto('/analysis')
     await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     async function choose(center){await startPointSelection(page);if(center)await page.evaluate(async center=>{await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));window.__smokeMapIn('.pa-map').jumpTo({center})},center);await page.keyboard.press('Enter');await page.getByRole('button',{name:'Использовать точку',exact:true}).click();await page.getByRole('tab',{name:'Что рядом',exact:true}).click();await expect(page.locator('.pa-found-summary')).toBeVisible()}
-    await choose();await page.getByRole('button',{name:'Остановки (2)',exact:true}).click()
-    await expect(page.locator('.pa-stop-found')).toHaveText('Остановки · 2 в круге')
+    await choose();await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Остановки (2)' })
+    await expect(page.locator('.pa-stop-found')).toHaveText('2 объекта в радиусе 500 м')
     await page.getByRole('button', { name: 'Радиус 500 м', exact: true }).click()
     await page.locator('#pa-radius-number').fill('1000');await page.locator('#pa-radius-number').press('Tab')
-    await expect(page.locator('.pa-stop-found')).toHaveText('Остановки · 7 в круге · в списке 2')
+    await expect(page.locator('.pa-stop-found')).toHaveText('7 объектов в радиусе 1000 м · в списке 2')
     await expect(page.locator('.pa-objects > li')).toHaveCount(2) // A limited list must not redefine found_count.
     // Pan after entering pick mode: focusing the map can resize/refit its viewport.
-    await choose([93.1,56.1]);await page.getByRole('button',{name:'Остановки (0)',exact:true}).click()
+    await choose([93.1,56.1]);await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Остановки (0)' })
     await expect(page.locator('.pa-stop-found')).toHaveText('В используемых источниках объекты в круге не найдены.');await expect(page.locator('.pa-map-marker')).toHaveCount(0)
     fail=true;await page.getByRole('button',{name:'Обновить объекты',exact:true}).click()
     await expect(page.getByRole('status').filter({hasText:'Ошибка категории:'})).toBeVisible();await expect(page.locator('.pa-stop-found')).toHaveCount(0)

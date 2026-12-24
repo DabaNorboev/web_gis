@@ -1,8 +1,6 @@
-import { enableVegetation } from './support/map-controls.mjs'
 import { expect, test } from '@playwright/test'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 const previewPath = '**/api/v1/place-analysis/selection'
 const analyzePath = '**/api/v1/place-analysis'
@@ -79,7 +77,6 @@ test('draft drag previews the server circle; moving an analyzed point starts onl
     const phone = viewport.width <= 820
     const page = phone ? await browser.newPage({ baseURL, viewport, hasTouch: true, isMobile: true }) : originalPage
     try {
-        if (phone) await enableVegetation(page)
         const validations = [], analyses = []
         let outside = false
         await page.route(previewPath, route => {

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { infrastructureResponse, markSelectedSatelliteUnusable, normalized, recommendLatest, responseFor } from '../frontend/fixtures/place-analysis.mjs'
-import { enablePlaceComparison, enableVegetation, openMapSettings, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
+import { enablePlaceComparison, openMapSettings, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { addressObject, places, searchResponse } from './fixtures.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
 
@@ -48,7 +48,6 @@ async function chooseA(page) {
 
 async function setup(page, { comparisonEnabled = true, recommendDate = false } = {}) {
     if (comparisonEnabled) await enablePlaceComparison(page)
-    await enableVegetation(page)
     await page.route('**/api/v1/addresses/resolve-point', route => route.fulfill({ json: pointReference() }))
     await page.route('**/api/v1/place-analysis/comparison', route => route.fulfill({ json: {
         distance_m: 4400, overlap_fraction: 0, intersection: null,
@@ -160,6 +159,7 @@ test('adds confirmed map points to comparison and swaps the place labels on the 
 
     await compare(page).getByRole('button', { name: 'Закрыть сравнение' }).click()
     await expect(page.getByRole('button', { name: 'Сравнить с другим местом', exact: true })).toBeVisible()
+    await expect.poll(() => calls.length).toBe(4)
     await startPointSelection(page)
     await page.evaluate(() => window.__smokeMapIn('.pa-map').jumpTo({ center: [92.92, 56.017], zoom: 12 }))
     await page.locator('.pa-map').press('Enter')
@@ -360,7 +360,7 @@ test('reuses A, inherits its eligible date, switches map side, and edits B indep
     if (info.project.name === 'phone-320') await page.setViewportSize({ width: 320, height: 500 })
     const calls = await setup(page, { recommendDate: true })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await expect(page.getByLabel('Дата снимка', { exact: true })).toHaveValue('2024-08-15')
     expect(calls.filter(r => r.blocks.includes('satellite'))).toHaveLength(1)
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
@@ -645,7 +645,7 @@ test('comparison shows one map layer independently of sections and keeps A visib
     await page.route('**/api/v1/satellite/**', route => route.fulfill({ contentType: 'image/png', body: comparisonTile }))
     if (info.project.name === 'short-desktop') await page.setViewportSize({ width: 1440, height: 900 })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -866,7 +866,7 @@ test('nearly coincident zones expose the radius control and preserve unknown sta
         return route.fulfill({ json: { distance_m: 11, overlap_fraction: .98, intersection: overlap } })
     })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -939,7 +939,7 @@ test('comparison reports station observations and NDVI differences without bars'
         return route.fulfill({ json: result })
     })
     await chooseA(page)
-    await page.getByRole('tab', { name: 'NDVI — Растительность', exact: true }).click()
+    await page.getByRole('tab', { name: 'Растительность (NDVI)', exact: true }).click()
     await page.getByLabel('Дата снимка', { exact: true }).selectOption('2024-08-15')
     await page.getByRole('tab', { name: 'Обзор', exact: true }).click()
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -1018,7 +1018,7 @@ test('partial POI failure identifies the category and retries only B', async ({ 
     expect(calls).toEqual(['a', 'b', 'b'])
 })
 
-test('disabling vegetation with a shared date stops both analyses before clearing the date', async ({ page }) => {
+test('settings preserve shared satellite results without reloading either place', async ({ page }) => {
     await setup(page)
     await chooseA(page)
     await page.getByRole('button', { name: 'Сравнить с другим местом' }).click()
@@ -1038,14 +1038,12 @@ test('disabling vegetation with a shared date stops both analyses before clearin
             return send(...args)
         }
     })
-    const checkbox = page.getByRole('checkbox', { name: 'Показывать растительность (NDVI)' })
-    await checkbox.uncheck()
-    await expect(toggle(page, 'satellite')).toHaveCount(0)
-    expect(await page.evaluate(() => window.satelliteRequests)).toBe(0)
-    await checkbox.check()
-    await page.keyboard.press('Escape')
+    await expect(page.getByRole('checkbox', { name: /Показывать растительность/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Восстановить настройки' })).toBeDisabled()
+    await page.getByLabel('Радиус по умолчанию').selectOption('700')
+    await page.getByLabel('Радиус по умолчанию').press('Escape')
     await expect(block(page, 'satellite')).toContainText('Без различий по NDVI')
-    expect(await page.evaluate(() => window.satelliteRequests)).toBeGreaterThan(0)
+    expect(await page.evaluate(() => window.satelliteRequests)).toBe(0)
 })
 
 test('editing a place name survives a late result and Escape discards only the draft', async ({ page }) => {
@@ -1128,9 +1126,7 @@ test.describe('mobile map controls', () => {
                             await expect(menu.getByRole('radio', { name: 'Только зоны анализа' })).toBeChecked()
                         } else {
                             const objects = menu.locator('[data-layer-key="objects"]')
-                            await objects.getByRole('button', { name: /^Закрепить/ }).tap()
-                            await objects.getByRole('button', { name: /^По вкладке/ }).tap()
-                            await expect(objects.getByRole('button', { name: /^Закрепить/ })).toBeVisible()
+                            await expect(objects.getByRole('button', { name: /Закрепить|По вкладке/ })).toHaveCount(0)
                             const categories = objects.getByRole('button', { name: 'Категории объектов на карте' })
                             if (await categories.getAttribute('aria-expanded') === 'false') await categories.tap()
                             const order = menu.getByRole('button', { name: 'Порядок слоёв' })

@@ -1,4 +1,4 @@
-import { enablePlaceComparison, enableVegetation, openMapLayers, startPointSelection } from './support/map-controls.mjs'
+import { enablePlaceComparison, openMapLayers, startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { fixtures, point, preview, switchAddressMode } from './support/geocoding.mjs'
 import { pointReference } from '../frontend/fixtures/point-address-reference.mjs'
@@ -6,7 +6,6 @@ import { searchResponse, places, addressObject } from './fixtures.mjs'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 import { envelope } from '../frontend/fixtures/geocoding.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 const mode = page => page.getByRole('button', { name: 'Режим поиска', exact: true })
 const input = page => page.getByRole('combobox', { name: 'Поиск адреса' })
@@ -91,6 +90,8 @@ test('local starts by default; explicit OSM object uses v1 and mode preserves te
     await page.getByRole('button', { name: 'Тестовая улица, 1', exact: true }).click()
     await expect(ready(page)).toHaveText('Готово')
     await openMapLayers(page)
+    await expect(categories).toHaveAttribute('aria-expanded', 'false')
+    await categories.press('Enter')
     await expect(categories).toHaveAttribute('aria-expanded', 'true')
     await categories.press('Enter')
     await expect(page.locator('#pa-map-categories')).toBeHidden()
@@ -399,9 +400,15 @@ test('local keyboard selects a concrete object with a complete compact address',
         return route.fulfill({ json: result })
     })
     await page.goto('/')
+    const header = page.locator('.pa-header')
+    const initialHeight = await header.evaluate(el => el.offsetHeight)
     await input(page).fill('Неоднозначная')
     const group = page.getByRole('group', { name: shortLabel, exact: true })
     await expect(group.getByRole('option')).toHaveCount(response.data[0].objects.length)
+    await expect(group.locator('.pa-address-hint')).toBeVisible()
+    await expect(group.getByRole('button').last()).toBeInViewport()
+    expect(await header.evaluate(el => el.offsetHeight)).toBe(initialHeight)
+    expect(await group.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     for (const [index] of response.data[0].objects.entries()) {
         await expect(group.getByRole('option').nth(index)).toHaveAccessibleName(`${shortLabel} · Здание ${index + 1}`)
     }

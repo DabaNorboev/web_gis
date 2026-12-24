@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import type { CurrentWeather } from '@/api/weather'
 import PoiCategorySettings from './PoiCategorySettings.vue'
-import { categoryIcons } from '@/components/place-analysis/categoryIcons'
+import PlaceAnalysisGuide from './PlaceAnalysisGuide.vue'
 import { computed, ref } from 'vue'
-import { Layers, TriangleAlert } from '@lucide/vue'
+import { RotateCw, TriangleAlert } from '@lucide/vue'
 import type {
     AnalysisBlockKey, PoiCategory, SatelliteData, SatelliteReleaseRef, SatelliteSelected,
 } from '@/types/placeAnalysis'
 import type { AnalysisBlockState } from '@/composables/usePlaceAnalysis'
 import SatelliteRecalculation from './SatelliteRecalculation.vue'
-import SatelliteObservation from './SatelliteObservation.vue'
 import PoiResultList, { type PoiListState } from './PoiResultList.vue'
 import PoiCategoryChart from './PoiCategoryChart.vue'
 import { categoryMeta, foodSource, poiCategoryCount, poiTotal, type PoiPreset } from '@/place-analysis'
@@ -20,12 +19,12 @@ import {
 import AnalysisOverview from './AnalysisOverview.vue'
 import { nearestAirStation } from '@/utils/airObservation'
 
+const plurals = new Intl.PluralRules('ru')
 const props = defineProps<{
     wind?: CurrentWeather
     appliedRadius: number
     canLoad: boolean
     canLoadSatellite: boolean
-    vegetationEnabled: boolean
     satelliteStaleRadius: number | null
     satelliteNeedsRadius: boolean
     tab: 'overview' | 'objects' | 'satellite' | 'air'
@@ -42,7 +41,6 @@ const props = defineProps<{
 const emit = defineEmits<{
     open: [key: AnalysisBlockKey]; load: [key: AnalysisBlockKey]; category: [key: PoiCategory | 'all']; 'toggle-category': [key: PoiCategory]; preset: [PoiPreset]; poi: [id: string]
     'highlight-poi': [id: string | null, origin: 'pointer' | 'focus']
-    'vegetation-settings': []
 }>()
 const airHeading = ref<HTMLHeadingElement | null>(null)
 const categorySettingsOpen = ref(false)
@@ -54,7 +52,7 @@ const failedCategoryLabels = computed(() => [
     ...(diningError.value ? ['Общепит и цены'] : []),
 ].join(', '))
 const names = { poi: 'Что рядом', satellite: 'Растительность', air: 'Воздух' }
-const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? props.vegetationEnabled ? ['poi', 'air', 'satellite'] : ['poi', 'air'] : props.tab === 'objects' && poi.value?.status !== 'READY' ? ['poi'] : [])
+const keys = computed<AnalysisBlockKey[]>(() => props.tab === 'overview' ? ['poi', 'air', 'satellite'] : props.tab === 'objects' && poi.value?.status !== 'READY' ? ['poi'] : [])
 function status(key: AnalysisBlockKey): string {
     const s = props.blocks[key]
     if (key === 'satellite' && props.satelliteNeedsRadius && s.phase !== 'loading') return 'Нужен пересчёт'
@@ -106,7 +104,7 @@ const foundSummary = computed(() => {
     if (poi.value?.status !== 'READY') return ''
     const data = poi.value.data
     const selected = visibleCategories.value
-    if (!selected.length) return 'Все категории скрыты. Включите нужные в настройках категорий.'
+    if (!selected.length) return 'Все категории скрыты. Откройте настройки фильтра.'
     if (selected.some(c => poi.value?.availability_by_category?.[c]?.status === 'ERROR') && selected.length === 1) return 'Не удалось загрузить объекты.'
     if (selected.some(c => poi.value?.availability_by_category?.[c]?.status === 'UNAVAILABLE') && selected.length === 1) return 'Данные этой категории пока недоступны.'
     const count = poiTotal(data, selected)
@@ -114,7 +112,9 @@ const foundSummary = computed(() => {
     if (emptyPoiSummary.value) return emptyPoiSummary.value
     if (count === null) return `${label} · показано ${props.poiList.items.length} в круге. Данные загружены частично.`
     const listed = props.poiList.items.length === count ? '' : ` · в списке ${props.poiList.items.length}`
-    return `${label} · ${count} в круге${listed}`
+    const form = plurals.select(count)
+    const word = form === 'one' ? 'объект' : form === 'few' ? 'объекта' : 'объектов'
+    return `${count} ${word} в радиусе ${props.appliedRadius} м${listed}`
 })
 const satellite = computed(() => props.blocks.satellite.response?.blocks.satellite)
 const satelliteReadFailed = computed(() => satellite.value?.status === 'ERROR' && satellite.value.code === 'SATELLITE_READ_FAILED')
@@ -198,6 +198,7 @@ const cards = computed(() => keys.value.map(key => {
     }
 }))
 
+const airAction = computed(() => props.cancelledBlocks.includes('air') && props.blocks.air.phase === 'idle' ? 'Загрузить воздух' : 'Обновить')
 function reloadAirSummary() {
     airHeading.value?.focus()
     emit('load', 'air')
@@ -205,24 +206,33 @@ function reloadAirSummary() {
 </script>
 
 <template>
-    <div v-if="tab === 'air'" class="pa-air-heading">
+    <div v-if="tab === 'air'" class="pa-nearby-heading">
         <h2 ref="airHeading" class="pa-title" tabindex="-1">{{ names.air }}</h2>
-        <button v-if="!hasFailure('air')" id="pa-load-air" class="pa-outline" type="button" :disabled="!canLoad || blocks.air.phase === 'loading'"
-            @click="reloadAirSummary">{{ cancelledBlocks.includes('air') && blocks.air.phase === 'idle' ? 'Загрузить воздух' : 'Обновить' }}</button>
+        <PlaceAnalysisGuide topic="air" />
+        <button v-if="!hasFailure('air')" id="pa-load-air" class="pa-card__refresh" type="button"
+            :disabled="!canLoad || blocks.air.phase === 'loading'" :aria-label="airAction" :title="airAction"
+            @click="reloadAirSummary"><RotateCw :size="18" aria-hidden="true" /></button>
     </div>
-    <div v-else-if="tab === 'objects'" class="pa-air-heading">
+    <div v-else-if="tab === 'objects'" class="pa-nearby-heading">
         <h2 class="pa-title">{{ names.poi }}</h2>
-        <button v-if="poi?.status === 'READY' && !hasFailure('poi')" id="pa-load-poi" class="pa-outline" type="button" aria-label="Обновить объекты"
-            :disabled="!canLoad || blocks.poi.phase === 'loading'" @click="emit('load', 'poi')">Обновить</button>
+        <PlaceAnalysisGuide topic="objects" />
+        <button v-if="poi?.status === 'READY' && !hasFailure('poi')" id="pa-load-poi" class="pa-card__refresh" type="button"
+            aria-label="Обновить объекты" title="Обновить объекты" :disabled="!canLoad || blocks.poi.phase === 'loading'"
+            @click="emit('load', 'poi')"><RotateCw :size="18" aria-hidden="true" /></button>
     </div>
-    <h2 v-else-if="tab === 'satellite'" class="pa-title">{{ names.satellite }}</h2>
+    <div v-else-if="tab === 'satellite'" class="pa-nearby-heading">
+        <h2 class="pa-title">{{ names.satellite }}</h2>
+        <PlaceAnalysisGuide topic="satellite" :coverage="satelliteNeedsRadius || satelliteStaleRadius !== null ? undefined : selectedSatellite?.coverage" />
+        <button v-if="!satelliteNeedsRadius && !satelliteLoadFailed && !satelliteImageUnavailable && !cancelledBlocks.includes('satellite')"
+            id="pa-load-satellite" class="pa-card__refresh" type="button" aria-label="Обновить растительность" title="Обновить растительность"
+            :disabled="!canLoad || !canLoadSatellite || blocks.satellite.phase === 'loading'" @click="emit('load', 'satellite')">
+            <RotateCw :size="18" aria-hidden="true" />
+        </button>
+    </div>
     <SatelliteRecalculation v-if="tab === 'satellite' && satelliteNeedsRadius" :previous="oldSatelliteSummary" :radius="appliedRadius"
         :loading="blocks.satellite.phase === 'loading'" :failed="blocks.satellite.phase === 'error'"
         :disabled="!canLoad || !canLoadSatellite" @reload="emit('load', 'satellite')" />
     <div v-if="tab === 'satellite'" v-show="!satelliteNeedsRadius">
-        <SatelliteObservation v-if="satelliteData" :selected="satelliteData.selected" :radius="appliedRadius">
-            <slot name="satellite-legend" />
-        </SatelliteObservation>
         <slot name="satellite-controls" :catalog="satelliteInfo" :failed="satelliteLoadFailed" :disabled="!canLoad || !canLoadSatellite" />
         <p v-if="blocks.satellite.phase === 'loading'" class="pa-note" role="status">Загрузка спутниковых данных…</p>
         <button v-if="cancelledBlocks.includes('satellite') && !satelliteLoadFailed && !satelliteImageUnavailable"
@@ -242,9 +252,8 @@ function reloadAirSummary() {
         <p v-if="satelliteInfo && !satelliteDates.length" class="pa-note">В каталоге нет пригодных для этого круга дат.</p>
     </div>
     <AnalysisOverview v-if="keys.length" :cards="cards" :navigable="tab === 'overview'"
-        :vegetation-enabled="vegetationEnabled" :poi="poi" :enabled-categories="enabledCategories"
-        :nearest-station="nearestStation" :wind="wind" :satellite="satelliteData" :bounds="blocks.satellite.response?.analysis_bounds" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)"
-        @vegetation-settings="emit('vegetation-settings')">
+        :poi="poi" :enabled-categories="enabledCategories"
+        :nearest-station="nearestStation" :wind="wind" :satellite="satelliteData" :bounds="blocks.satellite.response?.analysis_bounds" :radius="appliedRadius" @open="emit('open', $event)" @load="emit('load', $event)">
         <template #recalculate>
             <SatelliteRecalculation compact :previous="oldSatelliteSummary" :radius="appliedRadius"
                 :loading="blocks.satellite.phase === 'loading'" :failed="blocks.satellite.phase === 'error'"
@@ -266,24 +275,25 @@ function reloadAirSummary() {
         <p v-else-if="blocks.poi.phase === 'loading'" class="pa-note" role="status">Обновляем объекты…</p>
         <p v-if="foodSource(poi) === 'OSM'" class="pa-note">Общепит по OpenStreetMap · без цен. Выберите «Кафе и рестораны» в категориях.</p>
         <p v-else-if="poi.dining?.status === 'UNAVAILABLE'" class="pa-note">Данные об общепите недоступны.</p>
-        <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
-            :available="availableCategories" :availability="poi.availability_by_category" @preset="emit('preset', $event)"
-            @toggle="emit('toggle-category', $event)">
-            <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
-        </PoiCategorySettings>
-        <div class="pa-chips" role="group" aria-label="Категории объектов">
-            <button class="pa-chip" :class="{ 'is-active': category === 'all' }" :aria-pressed="category === 'all'" type="button" @click="emit('category', 'all')"><Layers :size="14" aria-hidden="true" />Все</button>
-            <button v-for="key in enabledCategories" :key="key" class="pa-chip" :class="{ 'is-active': category === key }" :aria-pressed="category === key" type="button" @click="emit('category', key)"><component :is="categoryIcons[key]" :size="14" aria-hidden="true" />{{ categoryMeta[key].label }} ({{ poiCategoryCount(poi.data, key) ?? '—' }})</button>
-        </div>
+        <p class="pa-found-summary" :class="{ 'pa-stop-found': category === 'official_stop' && stopSummary?.found_count != null && !['ERROR', 'UNAVAILABLE'].includes(poi.availability_by_category?.official_stop?.status ?? '') }" role="status">{{ foundSummary }}</p>
+        <PoiCategoryChart :poi="poi" :enabled-categories="enabledCategories">
+            <PoiCategorySettings v-model:open="categorySettingsOpen" :enabled="enabledCategories"
+                :available="availableCategories" :availability="poi.availability_by_category" @preset="emit('preset', $event)"
+                @toggle="emit('toggle-category', $event)">
+                <div class="pa-nearby-select">
+                    <select class="pa-nearby-filter" aria-label="Категории объектов" :value="category" :disabled="!enabledCategories.length"
+                        @change="emit('category', ($event.target as HTMLSelectElement).value as PoiCategory | 'all')">
+                        <option value="all">{{ !enabledCategories.length ? 'Нет категорий' : enabledCategories.length < availableCategories.length ? 'Все выбранные' : 'Все категории' }}</option>
+                        <option v-for="key in enabledCategories" :key="key" :value="key">{{ categoryMeta[key].label }} ({{ poiCategoryCount(poi.data, key) ?? '—' }})</option>
+                    </select>
+                </div>
+            </PoiCategorySettings>
+        </PoiCategoryChart>
         <slot v-if="category === 'food'" name="dining" />
         <template v-for="categoryKey in visibleCategories" :key="categoryKey">
             <p v-if="poi.availability_by_category?.[categoryKey]?.status !== undefined && poi.availability_by_category[categoryKey].status !== 'READY'" class="pa-note" role="status">{{ categoryMeta[categoryKey].label }}: {{ poi.availability_by_category[categoryKey].status === 'ERROR' ? 'Ошибка категории' : 'Категория недоступна' }}: {{ poi.availability_by_category[categoryKey].message }}</p>
             <p v-if="categoryKey === 'official_stop' && unlocatedStops" class="pa-note pa-stop-unlocated">В исходном наборе {{ unlocatedStops }} {{ unlocatedWord }} без координат. Неизвестно, относятся ли они к этой окрестности</p>
         </template>
-        <section v-if="enabledCategories.length" class="pa-poi-chart-panel" aria-label="Распределение объектов по категориям">
-            <h3>Объекты по категориям</h3>
-            <PoiCategoryChart :poi="poi" :enabled-categories="enabledCategories" />
-        </section>
         <PoiResultList v-bind="poiList" :empty="!!emptyPoiSummary" :all-categories="category === 'all'"
             @poi="emit('poi', $event)" @highlight-poi="(id, origin) => emit('highlight-poi', id, origin)" />
     </template>

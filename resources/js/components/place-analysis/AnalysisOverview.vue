@@ -23,7 +23,6 @@ interface Card {
 const props = defineProps<{
     cards: readonly Card[]
     navigable: boolean
-    vegetationEnabled: boolean
     poi?: AnalysisBlock<'poi'>
     enabledCategories: readonly PoiCategory[]
     nearestStation?: AnalysisStation
@@ -32,7 +31,7 @@ const props = defineProps<{
     bounds?: [number, number, number, number]
     radius: number
 }>()
-const emit = defineEmits<{ open: [AnalysisBlockKey]; load: [AnalysisBlockKey]; 'vegetation-settings': [] }>()
+const emit = defineEmits<{ open: [AnalysisBlockKey]; load: [AnalysisBlockKey] }>()
 
 const cardNames = { poi: 'Объекты рядом', satellite: 'Растительность', air: 'Воздух' }
 const cardIcons = { poi: Layers, satellite: Leaf, air: Wind }
@@ -78,6 +77,4 @@ function cardAction(card: Card) {
             <p v-else class="pa-card__summary">Категории выключены. Выберите нужные во вкладке «Что рядом».</p>
         </template>
     </article>
-    <button v-if="navigable && !vegetationEnabled" class="pa-vegetation-link" type="button"
-        @click="emit('vegetation-settings')">Показать растительность <ChevronRight :size="14" aria-hidden="true" /></button>
 </template>

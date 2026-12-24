@@ -9,8 +9,8 @@
     border-radius: var(--pa-control-radius);
     background: var(--pa-surface);
     color: var(--pa-accent);
-    font-weight: 600;
-    font-size: 12px;
+    font-weight: var(--pa-weight-medium);
+    font-size: var(--pa-text-body);
 }
 .pa-outline:hover { background: var(--pa-control-hover); }
 .pa-primary {
@@ -20,21 +20,6 @@
     border-radius: var(--pa-control-radius);
     background: var(--pa-accent);
     color: var(--pa-on-accent);
-    font-weight: 650;
-    font-size: 13px;
+    font-weight: var(--pa-weight-medium);
+    font-size: var(--pa-text-body);
 }
-
-.pa-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
-.pa-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    min-height: 34px;
-    padding: 5px 10px;
-    border: 1px solid light-dark(#d5e0d7, #40564a);
-    border-radius: 7px;
-    background: var(--pa-surface);
-    color: var(--pa-muted);
-    font-size: 12px;
-}
-.pa-chip.is-active { border-color: var(--pa-accent); background: var(--pa-accent); color: var(--pa-on-accent); }

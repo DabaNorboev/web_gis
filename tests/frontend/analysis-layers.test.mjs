@@ -112,16 +112,19 @@ test('layer menu is mounted on demand and remains mounted when Escape restores e
     const { useMapMenus } = loadModule(file('composables/useMapControls'), {
         vue: { ...vue, useTemplateRef: name => vue.shallowRef({ focus: () => focused.push(name) }) },
     })
-    const controls = useMapMenus()
+    const controls = useMapMenus(() => false)
+    const pinned = useMapMenus(() => true)
+    assert.equal(pinned.layersMounted.value, true)
+    assert.equal(pinned.mapMenu.value, null)
     const escape = { stopPropagation() {} }
     controls.toggleMapMenu('view')
-    assert.equal(controls.layersOpened.value, false)
+    assert.equal(controls.layersMounted.value, false)
     controls.closeMapControls(escape)
     controls.toggleMapMenu('layers')
-    assert.equal(controls.layersOpened.value, true)
+    assert.equal(controls.layersMounted.value, true)
     controls.closeMapControls(escape)
     assert.equal(controls.mapMenu.value, null)
-    assert.equal(controls.layersOpened.value, true)
+    assert.equal(controls.layersMounted.value, true)
     assert.deepEqual(focused, ['mapViewToggle', 'layersToggle'])
 })
 

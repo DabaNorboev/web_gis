@@ -1,12 +1,10 @@
-.pa-building-layer { margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--pa-border); }
-.pa-building-filter { padding-inline-start: 20px; font-size: 13px; }
-.pa-building-filter summary { cursor: pointer; padding: 7px 0; }
+.pa-building-filter i { margin-inline: 3.5px; }
 .pa-building-filter > div { display: flex; flex-wrap: wrap; gap: 4px; }
-.pa-building-filter .pa-outline { font-size: 12px; padding: 4px 7px; }
+.pa-building-filter .pa-outline { font-size: var(--pa-text-secondary); padding: 4px 7px; }
 .pa-building-layer svg { flex: none; }
 .pa-building-preview { margin: 0 0 4px; }
 .pa-start .pa-building-stats h2 { font-size: 15px; }
-.pa-building-stats { display: grid; gap: 6px; font-size: 12px; }
+.pa-building-stats { display: grid; gap: 6px; font-size: var(--pa-text-secondary); }
 .pa-building-stats h2, .pa-building-stats p, .pa-building-stats ul { margin: 0; }
 .pa-building-distribution { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .pa-building-distribution .pa-building-ring { flex: 0 0 60px; width: 60px; font-size: 11px; font-variant-numeric: tabular-nums; }

@@ -6,17 +6,17 @@
     overflow: clip;
     background: var(--pa-canvas);
     color: var(--pa-ink);
-    font-family: 'Instrument Sans', 'Segoe UI', sans-serif;
-    font-size: 14px;
+    font-family: var(--font-sans);
+    font-size: var(--pa-text-body);
+    font-weight: var(--pa-weight-regular);
     line-height: 1.45;
 }
 
 .pa-page *,
 .pa-page *::before,
 .pa-page *::after { box-sizing: border-box; }
-.pa-page button,
-.pa-page input,
-.pa-page select { font: inherit; }
+:where(.pa-page) :where(button, input, select) { font: inherit; }
+.pa-page :where(strong, b) { font-weight: var(--pa-weight-semibold); }
 .pa-page button { cursor: pointer; }
 .pa-page button:disabled { cursor: default; opacity: .62; }
 .pa-page :focus-visible { outline: 3px solid var(--pa-focus); outline-offset: 2px; }

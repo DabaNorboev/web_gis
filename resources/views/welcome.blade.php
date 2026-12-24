@@ -7,7 +7,6 @@
         <meta name="theme-color" content="#2d6450">
         <meta name="description" content="PlaceLens — окружение дома и история территории в Красноярске.">
         <title>PlaceLens — узнайте место ближе</title>
-        @fonts
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body>

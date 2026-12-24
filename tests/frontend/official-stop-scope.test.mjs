@@ -45,6 +45,7 @@ test('UI hides only excluded records; unknown records still warn and found count
     })
     const settings = loadComponent(new URL('place-analysis/PoiCategorySettings.vue', components), {
         '@lucide/vue': icons, '@/place-analysis': placeAnalysis, './PoiCategoryCheckbox.vue': checkbox,
+        '@/components/ui/UiIconButton.vue': loadComponent(new URL('ui/UiIconButton.vue', components)),
     })
     const poiCategoryChart = loadComponent(new URL('place-analysis/PoiCategoryChart.vue', components), {
         './categoryIcons': categoryIcons, '@/place-analysis': placeAnalysis,
@@ -60,7 +61,7 @@ test('UI hides only excluded records; unknown records still warn and found count
             '@/utils/observationDate': loadModule(new URL('../../resources/js/utils/observationDate.ts', import.meta.url)),
         }),
         './PoiCategoryChart.vue': poiCategoryChart,
-        './PoiCategorySettings.vue': settings, '@/components/place-analysis/categoryIcons': categoryIcons,
+        './PoiCategorySettings.vue': settings, './PlaceAnalysisGuide.vue': { render: () => null },
         './AnalysisOverview.vue': loadComponent(new URL('place-analysis/AnalysisOverview.vue', components), {
             './AirNearestReading.vue': {}, './SatelliteOverview.vue': {}, './PoiCategoryChart.vue': poiCategoryChart,
             '@/utils/satellite': satellite,
@@ -76,7 +77,7 @@ test('UI hides only excluded records; unknown records still warn and found count
             canLoad: true, canLoadSatellite: true, tab, blocks, poi: response.blocks.poi, cancelledBlocks: [], failedCategories: [],
             poiList: { selectedPoi: null, highlightedPoi: null, items: response.blocks.poi.data.items,
                 observations: response.blocks.poi.data.items, mappedPois: response.blocks.poi.data.items, inViewPoiIds: null }, category: 'official_stop',
-            vegetationEnabled: false, satelliteStaleRadius: null, satelliteNeedsRadius: false,
+            satelliteStaleRadius: null, satelliteNeedsRadius: false,
             enabledCategories: ['official_stop'], availableCategories: ['official_stop'],
             appliedRadius: input.radius_m,
             satelliteCatalog: null,
@@ -89,7 +90,7 @@ test('UI hides only excluded records; unknown records still warn and found count
     assert.match(await render(2, 'overview', null), /class="pa-poi-ring"[^>]*>\s*<span>—<\/span>/)
     const excluded = await render(2)
     assert.match(excluded, /class="pa-poi-ring"[^>]*>\s*<span>7<\/span>/)
-    assert.ok(excluded.includes('Остановки · 7 в круге'))
+    assert.ok(excluded.includes(`7 объектов в радиусе ${input.radius_m} м`))
     assert.ok(!excluded.includes('pa-stop-unlocated'))
     assert.ok((await render(undefined)).includes('2 записи без координат'))
     assert.ok((await render(1)).includes('1 запись без координат'))

@@ -5,7 +5,7 @@
 
 @media (max-width: 360px) {
     .pa-brand > span { display: none; }
-    .pa-header .pa-header-action { gap: 5px; padding-inline: 8px; font-size: 12px; }
+    .pa-header .pa-header-action { gap: 5px; padding-inline: 8px; font-size: var(--pa-text-caption); }
     .pa-place-controls { column-gap: 6px; }
 }
 
@@ -58,12 +58,12 @@
         border: 0;
         background: var(--pa-surface);
         color: var(--pa-accent);
-        font-weight: 650;
+        font-weight: var(--pa-weight-semibold);
         touch-action: none;
         user-select: none;
     }
     .pa-sheet-handle:focus-visible { outline-offset: -3px; border-radius: 16px 16px 0 0; }
-    .pa-sheet-handle small { display: block; color: var(--pa-muted); font-size: 11px; font-weight: 400; }
+    .pa-sheet-handle small { display: block; color: var(--pa-muted); font-size: 11px; font-weight: var(--pa-weight-regular); }
     .pa-sheet-handle__grip {
         position: absolute;
         top: 7px;
@@ -98,7 +98,13 @@
         top: 62px;
         max-height: calc(100% - 72px);
     }
-    .pa-layers .pa-layer-order-toggle { min-height: 44px; }
+    .pa-layers :is(.pa-layer-order-toggle, .pa-layer-row) { min-height: 44px; }
+    .pa-air-key__pin { width: 44px; height: 44px; }
+    .pa-layers .pa-layer-move { width: 36px; height: 36px; }
+    .pa-layer-sort { width: 44px; height: 44px; }
+    .pa-layer-legend-toggle { min-height: 44px; }
+    .pa-layer-item > .pa-map-categories-toggle + label { padding-left: 22px; }
+    .pa-layer-order { grid-area: auto / 1 / auto / -1; justify-self: end; }
     .pa-air-hour-panel__actions button { min-height: 44px; }
     .pa-map-shell { --pa-map-control-height: 44px; }
     .pa-map-notices { width: min(430px, calc(100% - 28px)); }
@@ -125,7 +131,7 @@
 
 @media (max-width: 820px) and (min-height: 601px) {
     .pa-point-card { padding-inline: 16px; text-align: center; }
-    .pa-point-card__head { font-size: 18px; }
+    .pa-point-card__head { font-size: var(--pa-text-count); }
     .pa-point-card .pa-point-actions > button { flex: 1 0 100%; }
     .pa-point-card .pa-point-compare { width: 100%; justify-content: center; }
 }

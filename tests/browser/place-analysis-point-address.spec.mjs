@@ -1,9 +1,7 @@
-import { enableVegetation } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { switchAddressMode, fixtures, point } from './support/geocoding.mjs'
 import { candidate, envelope } from '../frontend/fixtures/geocoding.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 for (const reason of ['NO_RESULTS', 'OUTSIDE_SCOPE', 'NO_NEARBY_RESULTS']) {
     test(`${reason}: explicit empty reverse preserves point and ready analysis`, async ({ page }) => {

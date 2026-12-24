@@ -15,6 +15,7 @@ export function usePrimarySelection(analysis: ReturnType<typeof usePlaceAnalysis
     clearAddress: () => void
     started: () => void
     radiusChanged: () => void
+    newPlaceRadius?: () => number
 }) {
     const place = ref<PlaceSelection>({ id: null, label: 'Выберите место', ...cityCenter })
     const hasSelection = ref(false)
@@ -55,6 +56,7 @@ export function usePrimarySelection(analysis: ReturnType<typeof usePlaceAnalysis
     }
 
     function commit(next: PlaceSelection, label = '', landmark: string | null = null) {
+        if (actions.newPlaceRadius && !draft.moveMode.value && !pendingPoint.value) requests.radius.value = actions.newPlaceRadius()
         addressLabel.value = label
         // Finish a map drag before notifying synchronous place watchers.
         if (next.id === null) clearPointDraft()

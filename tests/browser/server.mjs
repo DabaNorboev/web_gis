@@ -41,7 +41,7 @@ try {
     const entry = manifest['tests/browser/entry.mjs']
     let html = await readFile(join(root, 'resources/views/welcome.blade.php'), 'utf8')
     const directive = "@vite(['resources/css/app.css', 'resources/js/app.js'])"
-    if (!html.includes('@fonts') || !html.includes(directive)) throw new Error('Update smoke asset handling for the changed Blade shell.')
+    if (!html.includes(directive)) throw new Error('Update smoke asset handling for the changed Blade shell.')
     // Match Laravel's static-import CSS traversal. Shared SFC/MapLibre styles
     // may be emitted on an imported chunk rather than directly on the entry.
     const styles = new Set(), visited = new Set()
@@ -54,7 +54,7 @@ try {
         for (const css of chunk.css ?? []) styles.add(css)
     }
     collectStyles('tests/browser/entry.mjs')
-    html = html.replace('@fonts', '').replace(directive, [...styles].map(css => `<link rel="stylesheet" href="/${css}">`).join('') + `<script type="module" src="/${entry.file}"></script>`)
+    html = html.replace(directive, [...styles].map(css => `<link rel="stylesheet" href="/${css}">`).join('') + `<script type="module" src="/${entry.file}"></script>`)
     const server = createServer(async (req, res) => {
         const pathname = new URL(req.url, 'http://127.0.0.1').pathname
         if (pathname === '/favicon.ico') { res.writeHead(204); res.end(); return }
@@ -74,7 +74,7 @@ try {
         }
         if (pathname.startsWith('/assets/') && !pathname.includes('..')) {
             try {
-                const type = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.geojson': 'application/geo+json' }[extname(pathname)] ?? 'application/octet-stream'
+                const type = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.geojson': 'application/geo+json' }[extname(pathname)] ?? 'application/octet-stream'
                 const body = await readFile(join(output, pathname))
                 res.writeHead(200, { 'Content-Type': type }); res.end(body); return
             } catch { /* Explicit failure below, never fall back to a real backend. */ }

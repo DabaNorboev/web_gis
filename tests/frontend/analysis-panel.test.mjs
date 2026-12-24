@@ -8,14 +8,16 @@ import { responseFor, input } from './fixtures/place-analysis.mjs'
 
 const file = name => new URL('../../resources/js/components/place-analysis/' + name, import.meta.url)
 
-test('the previous selection takes precedence over stale geometry and only resume needs authorization', async () => {
+test('replacing a place hides the stale geometry notice and only resume needs authorization', async () => {
     const progress = loadComponent(file('AnalysisProgress.vue'))
     const render = overrides => renderToString(h(progress, {
         replacingSelection: false, geometryStale: true, mapRadius: 500,
         loading: false, cancelled: true, canResume: false, ...overrides,
     }))
     const loading = await render({ replacingSelection: true, loading: true })
-    assert.match(loading, /Предыдущее место/)
+    assert.doesNotMatch(loading, /Предыдущее место/)
+    const replacing = await render({ replacingSelection: true, cancelled: false })
+    assert.doesNotMatch(replacing, /pa-selection-context/)
     assert.doesNotMatch(loading, /прежний контур|disabled/)
     assert.match(loading, /Отменить загрузку/)
     const cancelled = await render({})

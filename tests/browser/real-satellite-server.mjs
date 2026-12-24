@@ -29,7 +29,7 @@ try {
     const entry = manifest['tests/browser/entry.mjs']
     let html = await readFile(join(root, 'resources/views/welcome.blade.php'), 'utf8')
     const directive = "@vite(['resources/css/app.css', 'resources/js/app.js'])"
-    if (!html.includes('@fonts') || !html.includes(directive)) throw new Error('Update real stand for the changed Blade shell.')
+    if (!html.includes(directive)) throw new Error('Update real stand for the changed Blade shell.')
     const styles = new Set(), visited = new Set()
     function collectStyles(key) {
         if (visited.has(key)) return
@@ -40,7 +40,7 @@ try {
         for (const css of chunk.css ?? []) styles.add(css)
     }
     collectStyles('tests/browser/entry.mjs')
-    html = html.replace('@fonts', '').replace(directive, [...styles].map(css => `<link rel="stylesheet" href="/${css}">`).join('') + `<script type="module" src="/${entry.file}"></script>`)
+    html = html.replace(directive, [...styles].map(css => `<link rel="stylesheet" href="/${css}">`).join('') + `<script type="module" src="/${entry.file}"></script>`)
 
     const server = createServer(async (req, res) => {
         const url = new URL(req.url, `http://127.0.0.1:${port}`)
@@ -78,7 +78,7 @@ try {
             : /^(assets|build)\//.test(relative) ? join(output, relative) : null
         if (publicPath && !publicPath.includes('..')) {
             try {
-                const type = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png',
+                const type = { '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.png': 'image/png',
                     '.json': 'application/json', '.svg': 'image/svg+xml' }[extname(publicPath)] ?? 'application/octet-stream'
                 const body = await readFile(publicPath)
                 res.writeHead(200, { 'Content-Type': type }); res.end(body); return

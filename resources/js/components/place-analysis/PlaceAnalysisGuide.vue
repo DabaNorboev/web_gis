@@ -9,11 +9,11 @@ const reasons = computed(() => coverageReasons(props.coverage ?? null))
 </script>
 
 <template>
-    <AnalysisHelp class="pa-guide" caption>
+    <AnalysisHelp class="pa-guide">
         <div class="pa-guide__body">
             <template v-if="topic === 'objects'">
                 <h3>Как читать список объектов</h3>
-                <p>Выберите строку или метку на карте. Число на общей метке показывает, сколько объектов в группе.</p>
+                <p>Число на общей метке показывает количество объектов в группе.</p>
                 <p>Расстояние измерено по прямой. Для парка оно может вести к границе территории. Вход и пеший маршрут нужно уточнять отдельно.</p>
             </template>
             <template v-else-if="topic === 'air'">
@@ -65,17 +65,17 @@ const reasons = computed(() => coverageReasons(props.coverage ?? null))
 </template>
 
 <style scoped>
-.pa-guide { margin-bottom: 6px; color: var(--pa-ink); font-size: 13px; line-height: 1.5; }
+.pa-guide { margin-bottom: var(--pa-guide-gap, 6px); color: var(--pa-ink); font-size: var(--pa-text-secondary); line-height: 1.5; }
 .pa-guide :deep(summary) {
     display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
-    cursor: pointer; color: var(--pa-accent); font-weight: 650;
+    cursor: pointer; color: var(--pa-accent); font-weight: var(--pa-weight-semibold);
 }
 .pa-guide[open] :deep(summary) { text-decoration: underline; }
 .pa-guide__body { padding: 0 12px 12px; }
 .pa-guide__body :is(h3, p, figure) { margin: 0 0 8px; }
 .pa-guide__body :last-child { margin-bottom: 0; }
 .pa-guide figure { padding: 8px; border-radius: 6px; background: var(--pa-surface); }
-.pa-guide figcaption { color: var(--pa-muted); font-size: 12px; }
+.pa-guide figcaption { color: var(--pa-muted); font-size: var(--pa-text-caption); }
 .pa-guide__example {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

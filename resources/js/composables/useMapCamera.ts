@@ -94,6 +94,14 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
             bounds.extend([stationInFrame.lon, stationInFrame.lat])
         }
         const padding = contextPadding(Boolean(stationInFrame))
+        if (previewBounds && padding) {
+            const list = container.value.closest('.pa-page')?.querySelector('.pa-header .pa-local-options')?.getBoundingClientRect()
+            const area = container.value.getBoundingClientRect()
+            if (list && list.right > area.left && list.bottom > area.top) {
+                const available = area.height - padding.bottom - 88
+                padding.top = Math.max(padding.top, Math.min(available, list.bottom - area.top + 20))
+            }
+        }
         if (padding) map.fitBounds(bounds, { padding, maxZoom: previewBounds ? 16.5 : 15.15, duration: 0 })
     }
 
@@ -106,12 +114,16 @@ export function useMapCamera(getMap: () => MapLibreMap | null, readyMap: () => M
         const bottom = cameraBottomInset(area.height)
         const zoomBottom = frameStation ? shell?.querySelector('.pa-map-zoom')?.getBoundingClientRect().bottom : undefined
         const windWidth = frameStation ? shell?.querySelector('.pa-wind--map')?.getBoundingClientRect().width ?? 0 : 0
-        // Leave room for the station badge below the floating zoom buttons.
-        const top = Math.max(stacked ? 24 : 32, zoomBottom === undefined ? 0 : zoomBottom - area.top + 22)
+        // On mobile the pinned legend occupies the space below the zoom controls.
+        const legendBottom = stacked && frameStation && menu?.matches('.pa-air-key')
+            ? menu.getBoundingClientRect().bottom : undefined
+        const controlsBottom = legendBottom ?? zoomBottom
+        const bottomPadding = (stacked ? 16 : 32) + bottom
+        const top = Math.max(stacked ? 24 : 32, controlsBottom === undefined ? 0 : controlsBottom - area.top + 22)
         return {
-            top,
+            top: legendBottom ? Math.min(top, Math.max(0, area.height - bottomPadding - 32)) : top,
             left: stacked ? 16 : 32,
-            bottom: (stacked ? 16 : 32) + bottom,
+            bottom: bottomPadding,
             right: stacked ? 60 : Math.min(Math.max((menu?.clientWidth ?? 0) + 32, windWidth ? windWidth + 48 : 0), area.width - 120),
         }
     }

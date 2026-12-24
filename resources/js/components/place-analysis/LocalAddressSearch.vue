@@ -28,6 +28,7 @@ const groups = computed(() => {
         return {
             result,
             title: commonAddress ?? result.label,
+            numbered: !!commonAddress && result.objects.every(object => object.object_type === 'building'),
             options: result.objects.map((object, position) => {
                 const address = addresses[position]!
                 const number = position + 1
@@ -145,17 +146,18 @@ function key(event: KeyboardEvent) {
             <Search class="pa-search__icon" :size="16" aria-hidden="true" />
             <input :id="`${idPrefix}-query`" ref="queryInput" v-model="query" class="pa-search__input" type="search" maxlength="160" role="combobox" :aria-label="label" aria-autocomplete="list" :aria-controls="`${idPrefix}-options`" :aria-expanded="open && !!options.length" :aria-activedescendant="open && activeIndex >= 0 ? `${idPrefix}-${activeIndex}` : undefined" placeholder="Поиск адреса" @keydown="key" @focus="open = true">
             <button v-if="query" class="pa-search__clear" type="button" aria-label="Очистить поиск" @click="query = ''; clearDraft()">×</button>
-            <div v-if="open && options.length" :id="`${idPrefix}-options`" class="pa-suggestions" role="listbox" aria-label="Локальные адреса">
-                <div v-for="group in groups" :key="group.result.id" class="pa-address-group" role="group" :aria-label="group.title">
+            <div v-if="open && options.length" :id="`${idPrefix}-options`" class="pa-suggestions pa-local-options" role="listbox" aria-label="Локальные адреса">
+                <div v-for="group in groups" :key="group.result.id" class="pa-address-group" :class="{ 'is-numbered': group.numbered }" role="group" :aria-label="group.title">
                     <p v-if="group.options.length > 1 || group.result.match_type === 'approximate'" class="pa-address-group__title">
                         <strong v-if="group.options.length > 1">{{ group.title }}</strong>
+                        <span v-if="group.numbered" class="pa-address-hint">Выберите здание по номеру на карте</span>
                         <small v-if="group.result.match_type === 'approximate'">Приблизительное совпадение</small>
                     </p>
                     <div v-for="option in group.options" :key="option.id" :id="`${idPrefix}-${option.index}`" role="option" :aria-label="option.label" :aria-selected="activeIndex === option.index">
                         <button class="pa-suggestion" :class="{ 'is-active': highlighted === option }" type="button" :aria-label="option.label" :aria-disabled="pending"
                             @pointermove="listHover = option.index" @pointerleave="listHover = null" @focus="focusOption(option.index)" @click="choose(option.id)">
                             <span v-if="group.options.length > 1" class="pa-address-number" aria-hidden="true">{{ option.number }}</span>
-                            <span class="pa-suggestion__body">
+                            <span v-if="!group.numbered" class="pa-suggestion__body">
                                 <strong v-if="group.options.length === 1">{{ option.text }}</strong>
                                 <span v-else>{{ option.text }}</span>
                                 <small v-if="option.detail">{{ option.detail }}</small>

@@ -98,8 +98,8 @@ function dayAt(event: MouseEvent) {
 .pa-daily-air__header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 .pa-daily-air__header select { margin: 0; }
 .pa-daily-air__chart { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: minmax(96px, 1fr) auto; gap: 4px 6px; }
-.pa-daily-air__scale { display: flex; flex-direction: column; justify-content: space-between; color: var(--pa-muted); font-size: 11px; }
-.pa-daily-air__dates { grid-column: 2; display: flex; justify-content: space-between; color: var(--pa-muted); font-size: 11px; }
+.pa-daily-air__scale { display: flex; flex-direction: column; justify-content: space-between; color: var(--pa-muted); font-size: var(--pa-text-caption); }
+.pa-daily-air__dates { grid-column: 2; display: flex; justify-content: space-between; color: var(--pa-muted); font-size: var(--pa-text-caption); }
 .pa-daily-air__plot { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); position: relative; border-top: 1px solid var(--pa-border); }
 .pa-daily-air__baseline { position: absolute; width: 100%; border-top: 1px solid var(--pa-border); }
 .pa-daily-air__column { position: relative; }

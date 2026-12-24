@@ -8,23 +8,7 @@ import { linkMarkerHighlight } from './useMarkerHighlight'
 import { airReadingLabel, airStationDistanceLabel } from '@/utils/airObservation'
 import { markerRank, useMapMarkerSet } from './useMapMarkerSet'
 
-// EEA hourly PM2.5 bands, not the combined air quality index.
-const pmBands = [
-    [5, 'good', 'низкая'], [15, 'fair', 'умеренно низкая'],
-    [50, 'moderate', 'умеренная'], [90, 'poor', 'высокая'],
-    [140, 'very-poor', 'очень высокая'], [Infinity, 'extreme', 'крайне высокая'],
-] as const
-
-const pmColors = ['#08743b', '#537311', '#916600', '#b3400b', '#b11920', '#720524']
-
-function stationColor(value: number) {
-    const index = pmBands.findIndex(([max]) => value <= max)
-    const next = pmColors[index + 1]
-    if (!next) return pmColors[index]!
-    const start = pmBands[index - 1]?.[0] ?? 0
-    const weight = 100 * (value - start) / (pmBands[index]![0] - start)
-    return `color-mix(in srgb, ${pmColors[index]}, ${next} ${weight}%)`
-}
+import { pmBands, stationColor } from '@/utils/airScale'
 
 export type MapStation = AnalysisPoint & { id: string; name: string; distance_m?: number | null }
 
@@ -92,8 +76,9 @@ export function useMapAir(readyMap: () => MapLibreMap | null, props: AirLayer, a
             const value = row?.value
             const band = value != null && value >= 0 ? pmBands.find(([max]) => Math.round(value) <= max) : undefined
             element.dataset.pmBand = band?.[1] ?? 'unknown'
-            if (band) element.style.setProperty('--station-color', stationColor(value!))
-            else element.style.removeProperty('--station-color')
+            element.style.setProperty('--station-color', stationColor(value) ?? '')
+            // Black and white reach equal contrast near 107 µg/m³ on this gradient.
+            element.style.setProperty('--station-ink', value != null && value > 107 ? 'white' : 'black')
             element.title = band ? `PM2,5 · ${reading} мкг/м³ · ${band[2]} концентрация` : reading
             caption.hidden = !row
             caption.textContent = row?.missing_reason === 'SOURCE_ROW_MISSING' ? '—'

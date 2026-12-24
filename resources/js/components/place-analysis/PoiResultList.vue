@@ -42,8 +42,9 @@ const offscreenOnMap = computed(() => {
     <p v-if="hiddenOnMap" class="pa-note">Скрыто на карте в меню «Слои карты» · {{ hiddenOnMap }}</p>
     <p v-if="offscreenOnMap" class="pa-note">За пределами видимой карты · {{ offscreenOnMap }}. Нажмите строку, чтобы показать объект.</p>
     <p v-if="empty" class="pa-note">
-        {{ allCategories ? 'Попробуйте изменить радиус или выбрать другое место.' : 'Выберите «Все», чтобы проверить другие категории.' }}
+        {{ allCategories ? 'Попробуйте изменить радиус или выбрать другое место.' : 'Проверьте другие категории в фильтре.' }}
     </p>
+    <div v-if="items.length" class="pa-nearby-columns" aria-hidden="true"><span>Объект</span><span>По прямой ↓</span></div>
     <ul v-if="items.length" class="pa-objects">
         <li v-for="(item, index) in items" :key="item.id" :data-poi-id="item.id">
             <button class="pa-object" type="button" :aria-pressed="selectedPoi === item.id"
@@ -54,7 +55,7 @@ const offscreenOnMap = computed(() => {
                 <span class="pa-object__body">
                     <strong><component :is="categoryIcons[item.category]" :class="`pa-summary-icon--${item.category}`" :size="14" aria-hidden="true" />{{ poiName(item) }}</strong>
                     <small v-if="item.diningDetails">{{ item.diningDetails }}</small>
-                    <small>{{ formatPoiDistance(item.distance_m) }}<span v-if="item.address"> · {{ item.address }}</span></small>
+                    <small v-if="item.address">{{ item.address }}</small>
                     <template v-for="purpose in purposes.get(item.id)" :key="purpose.category">
                         <small v-if="(purposes.get(item.id)?.length ?? 0) > 1 || (poiSubtype(purpose.subtype) && purpose.name)">
                             {{ poiSubtype(purpose.subtype) ?? categoryMeta[purpose.category].label }}
@@ -67,6 +68,7 @@ const offscreenOnMap = computed(() => {
                     </template>
                     <small v-if="item.category === 'park' && item.geometry.type === 'Point'">Отметка: границы неизвестны</small>
                 </span>
+                <span class="pa-object__distance">{{ formatPoiDistance(item.distance_m, true) }}<span class="sr-only"> по прямой</span></span>
             </button>
         </li>
     </ul>

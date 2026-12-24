@@ -23,7 +23,7 @@ for(const mode of ['ready','zero','partial','error','unavailable'])test(`park ${
     await page.goto('/analysis');await expect.poll(()=>page.evaluate(()=>!!window.__smokeMapIn('.pa-map')?.isStyleLoaded())).toBe(true)
     await page.getByRole('button',{name:'Точка на карте',exact:true}).focus();await page.keyboard.press('Enter');await page.keyboard.press('Enter');await page.getByRole('button',{name:'Использовать точку',exact:true}).click()
     await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово');await page.getByRole('tab',{name:'Что рядом',exact:true}).click()
-    await page.getByRole('button',{name:`Парки и скверы (${mode==='ready'?'2':mode==='zero'?'0':'—'})`,exact:true}).click()
+    await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: `Парки и скверы (${mode==='ready'?'2':mode==='zero'?'0':'—'})` })
     if(mode==='ready'||mode==='partial'){
         await expect(page.locator('.pa-objects > li')).toHaveCount(2)
         await expect(page.getByText('Отметка: границы неизвестны',{exact:true})).toBeVisible()
@@ -41,6 +41,6 @@ for(const mode of ['ready','zero','partial','error','unavailable'])test(`park ${
         else await expect(page.getByRole('status').filter({hasText:mode==='error'?'Ошибка категории:':'Категория недоступна:'})).toBeVisible()
     }
     for(const [label,id,count] of [['Продукты','osm:node:1','1'],['Аптеки','osm:node:2','1'],['Остановки','official-stop:3','—']]){
-        await page.getByRole('button',{name:`${label} (${count})`,exact:true}).click();await expect(page.locator(`.pa-objects [data-poi-id="${id}"]`)).toBeVisible()
+        await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: `${label} (${count})` });await expect(page.locator(`.pa-objects [data-poi-id="${id}"]`)).toBeVisible()
     }
 })

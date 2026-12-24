@@ -1,4 +1,18 @@
 .pa-page {
+    --pa-text-caption: 12px;
+    --pa-text-secondary: 13px;
+    --pa-text-body: 14px;
+    --pa-text-card-title: 16px;
+    --pa-text-menu-title: 17px;
+    --pa-text-count: 18px;
+    --pa-text-title: 22px;
+    --pa-text-metric: 36px;
+    --pa-weight-regular: 400;
+    --pa-weight-medium: 500;
+    --pa-weight-semibold: 600;
+    --pa-weight-bold: 700;
+
+    --pa-station-missing: #cbd1d6;
     --pa-ink: light-dark(#102923, #eaf5ee);
     --pa-muted: light-dark(#4e645d, #b3c9c0);
     --pa-soft: light-dark(#536e64, #a4bdb2);

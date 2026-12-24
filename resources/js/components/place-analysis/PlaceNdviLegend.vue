@@ -14,11 +14,11 @@ function describe(index: number) {
     return `${band.label} NDVI · ${number(band.min)}–${number(band.max)} · ${share(index)}`
 }
 const marker = computed(() => props.observation?.mean_ndvi == null ? null : ndviMarker(props.observation.mean_ndvi, bands.value))
-function share(index: number) {
+function share(index: number, compact = false) {
     const coverage = props.observation?.coverage
     const count = coverage?.ndvi_band_pixels?.[index]
     return coverage?.usable_pixels && count !== undefined
-        ? formatCircleFraction(count / coverage.usable_pixels) + ' пригодной площади' : 'Доля неизвестна'
+        ? formatCircleFraction(count / coverage.usable_pixels) + (compact ? '' : ' пригодной площади') : 'Доля неизвестна'
 }
 function toggle(index: number) {
     selected.value = selected.value.includes(index)
@@ -42,7 +42,13 @@ const number = (value: number) => value.toLocaleString('ru-RU').replace('-', '�
             <div class="pa-band-scale__edges" aria-hidden="true">
                 <span v-for="band in bands" :key="band.min">{{ number(band.min) }}</span><span>1</span>
             </div>
-            <p role="status">{{ detail !== undefined && bands[detail] ? describe(detail) : '' }}</p>
+            <p role="status">
+                <template v-if="detail !== undefined && bands[detail]">
+                    <i :style="{ background: bands[detail].background }" aria-hidden="true"></i>
+                    <span>{{ bands[detail].label }} NDVI · {{ number(bands[detail].min) }}–{{ number(bands[detail].max) }}</span>
+                    <strong>{{ share(detail, true) }}</strong>
+                </template>
+            </p>
             <button v-if="selected.length" type="button" class="pa-outline" @click="selected = []">Сбросить выделение</button>
         </div>
         <template v-else>

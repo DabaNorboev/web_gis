@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { observationDate } from '@/utils/observationDate'
 import { computed } from 'vue'
-import { Info, TriangleAlert } from '@lucide/vue'
+import { Info, Leaf, TriangleAlert } from '@lucide/vue'
 import type { SatelliteSelected } from '@/types/placeAnalysis'
 import {
     formatCircleFraction, formatMeanNdvi, formatObservationDate,
@@ -39,24 +39,23 @@ const selectedWarningList = computed(() => satelliteWarningMessages(props.select
                 <dd>{{ formatMeanNdvi(selected.mean_ndvi) }}</dd>
             </div>
             <div v-if="greenShare" class="pa-sat-green">
-                <dt>Озеленение</dt>
+                <dt><Leaf :size="15" aria-hidden="true" />Озеленение</dt>
                 <dd>{{ greenShare }}</dd>
             </div>
         </dl>
         <details class="pa-sat-context" @keydown.esc="closeDetails">
             <summary>
-                <span><time :datetime="selected.date ?? undefined">{{ observationDate(selected.date) }}</time> · {{ radius }} м<template
+                <span>Радиус {{ radius }} м<template
                     v-if="selectedCoverage && selectedCoverage.usable_fraction < 1"> · <span data-satellite-coverage>Покрытие {{ formatCircleFraction(selectedCoverage.usable_fraction) }}</span></template></span>
                 <Info :size="16" aria-hidden="true" />
                 <span class="sr-only">Источник и метод расчёта NDVI</span>
             </summary>
-            <p>Снимок Copernicus Sentinel-2 L2A. Покрытие показывает, какая часть круга пригодна для расчёта NDVI.</p>
+            <p><time :datetime="selected.date ?? undefined">{{ observationDate(selected.date) }}</time> · Снимок Copernicus Sentinel-2 L2A. Покрытие показывает, какая часть круга пригодна для расчёта NDVI.</p>
             <p v-if="greenShare">Озеленение — оценка по снимку. Это доля пригодной площади с NDVI ≥ 0,4.</p>
         </details>
         <div v-if="selectedWarningList.length" class="pa-alert pa-alert--warning" role="status">
             <TriangleAlert :size="16" aria-hidden="true" />
             <div><p v-for="message in selectedWarningList" :key="message">{{ message }}</p></div>
         </div>
-        <slot />
     </template>
 </template>

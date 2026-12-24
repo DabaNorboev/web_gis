@@ -31,8 +31,8 @@ for (const pharmacyStatus of ['READY','UNAVAILABLE','ERROR']) {
         await page.getByRole('button', { name: 'Использовать точку', exact: true }).click()
         await expect(page.locator('[data-analysis-block="poi"] [role="status"]')).toHaveText('Готово')
         await page.getByRole('tab', { name: 'Что рядом', exact: true }).click()
-        await expect(page.getByRole('button', { name: 'Продукты (1)', exact: true })).toBeVisible()
-        await page.getByRole('button', { name: pharmacyStatus === 'READY' ? 'Аптеки (1)' : 'Аптеки (—)', exact: true }).click()
+        await expect(page.getByRole('option', { name: 'Продукты (1)', exact: true })).toHaveCount(1)
+        await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: pharmacyStatus === 'READY' ? 'Аптеки (1)' : 'Аптеки (—)' })
         if (pharmacyStatus === 'READY') {
             const row = page.locator('.pa-objects [data-poi-id="osm:way:200"] > button')
             await row.click(); await expect(page.locator('.pa-map-marker[data-poi-id="osm:way:200"]')).toHaveAttribute('aria-pressed','true')
@@ -45,7 +45,7 @@ for (const pharmacyStatus of ['READY','UNAVAILABLE','ERROR']) {
             await expect(page.getByRole('status').filter({ hasText: pharmacyStatus === 'ERROR' ? 'Ошибка категории:' : 'Категория недоступна:' })).toBeVisible()
             await expect(page.locator('.pa-map-marker')).toHaveCount(0)
         }
-        await page.getByRole('button', { name: 'Продукты (1)', exact: true }).click()
+        await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Продукты (1)' })
         await expect(page.locator('.pa-objects [data-poi-id="osm:node:100"]')).toBeVisible()
         await expect(page.locator('.pa-map-marker[data-poi-id="osm:node:100"]')).toHaveCount(1)
     })

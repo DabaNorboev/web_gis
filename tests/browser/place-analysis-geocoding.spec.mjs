@@ -1,11 +1,9 @@
-import { enableVegetation, startPointSelection } from './support/map-controls.mjs'
+import { startPointSelection } from './support/map-controls.mjs'
 import { test, expect } from '@playwright/test'
 import { candidate, selection, envelope, iso, id } from '../frontend/fixtures/geocoding.mjs'
 import { responseFor } from '../frontend/fixtures/place-analysis.mjs'
 
 import { switchAddressMode, fixtures, point, preview } from './support/geocoding.mjs'
-
-test.beforeEach(async ({ page }) => enableVegetation(page))
 
 test('address preview is separate from selection; confirm uses v2 and shows attribution', async ({ page }, info) => {
     const errors = []; page.on('pageerror', e => errors.push(e.message))
@@ -164,27 +162,21 @@ test('Geoapify retry reopens suggestions and distinguishes a weak duplicate', as
     expect(lookups).toBe(2)
 })
 
-test('vegetation requested after expiry uses only the explicitly renewed address', async ({ page }) => {
+test('automatic vegetation retries an expired address only after explicit renewal', async ({ page }) => {
     const f = await fixtures(page, { expired: true })
     await page.goto('/')
-    const settings = page.getByRole('button', { name: 'Настройки', exact: true })
-    const vegetation = page.getByRole('checkbox', { name: 'Показывать растительность (NDVI)' })
-    await settings.click()
-    await vegetation.uncheck()
-    await vegetation.press('Escape')
     await switchAddressMode(page)
     await preview(page)
     await page.getByRole('button', { name: 'Подтвердить адрес', exact: true }).click()
     const renew = page.getByRole('button', { name: 'Переподтвердить положение', exact: true })
     await expect(renew).toBeVisible()
-    await settings.click()
-    await vegetation.check()
-    await vegetation.press('Escape')
+    await expect(page.locator('[data-analysis-block="satellite"]')).toBeVisible()
     const satellites = () => f.requests.filter(request => request.blocks.includes('satellite'))
-    expect(satellites()).toHaveLength(0)
+    const initial = satellites().length
+    expect(initial).toBe(1)
     await renew.click()
-    await expect.poll(() => satellites().length).toBe(1)
-    expect(satellites()[0].place.selection_token).toBe('SYNTHETIC_RENEWED')
+    await expect.poll(() => satellites().length).toBe(initial + 1)
+    expect(satellites()[initial].place.selection_token).toBe('SYNTHETIC_RENEWED')
     await expect(page.locator('[data-analysis-block="poi"]').getByRole('status')).toHaveText('Готово')
-    expect(satellites()).toHaveLength(1)
+    expect(satellites()).toHaveLength(initial + 1)
 })

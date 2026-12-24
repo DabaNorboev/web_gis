@@ -29,11 +29,13 @@ const poiRingBackground = computed(() => categoryRingBackground(knownPoiCounts.v
 </script>
 
 <template>
-    <div class="pa-poi-overview">
+    <div :class="$slots.default ? 'pa-nearby-tools' : 'pa-poi-overview'"
+        :role="$slots.default ? 'region' : undefined" :aria-label="$slots.default ? 'Распределение объектов по категориям' : undefined">
         <div class="pa-poi-ring" :style="{ background: poiRingBackground }" aria-hidden="true">
             <span>{{ knownPoiCounts.length ? knownPoiTotal : '—' }}</span>
         </div>
-        <dl class="pa-card__counts" aria-label="Объекты по выбранным категориям">
+        <slot v-if="$slots.default" />
+        <dl v-else class="pa-card__counts" aria-label="Объекты по выбранным категориям">
             <div v-for="row in poiOverview" :key="row.key"><dt><component :is="categoryIcons[row.key]" :class="`pa-summary-icon--${row.key}`" :size="16" aria-hidden="true" />{{ categoryMeta[row.key].label }}</dt>
                 <dd :class="{ 'pa-count-value': typeof row.count === 'number' }">{{ row.count }}</dd></div>
         </dl>

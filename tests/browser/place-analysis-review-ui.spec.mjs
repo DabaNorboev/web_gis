@@ -1,10 +1,9 @@
-import { enableVegetation, showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
+import { showAnalysisSheet, startPointSelection } from './support/map-controls.mjs'
 import { switchAddressMode } from './support/geocoding.mjs'
 import {test,expect} from '@playwright/test'
 import {responseFor} from '../frontend/fixtures/place-analysis.mjs'
 import {pointReference} from '../frontend/fixtures/point-address-reference.mjs'
 
-test.beforeEach(async ({ page }) => enableVegetation(page))
 async function setup(page,partial=false){
  const calls=[]
  await page.route('**/api/v1/addresses/resolve-point',r=>r.fulfill({json:pointReference()}))
@@ -113,7 +112,7 @@ test('pending card stays above markers; selected marker stays at its geographic 
  await expect(page.getByRole('banner').getByRole('button', { name: 'Точка на карте', exact: true })).toBeVisible()
  await expect(page.locator('[data-geocoding] button').filter({hasText:'Найти адрес поблизости'})).toHaveCount(1)
  await expect(page.locator('.pa-point-reference')).toHaveCount(1)
- await page.getByRole('tab',{name:'Что рядом',exact:true}).click();await page.getByRole('button',{name:'Аптеки (1)',exact:true}).click()
+ await page.getByRole('tab',{name:'Что рядом',exact:true}).click();await page.getByRole('combobox', { name: 'Категории объектов' }).selectOption({ label: 'Аптеки (1)' })
  const marker=page.locator('.pa-map-marker[data-poi-id="osm:node:1"]')
  const center=()=>marker.evaluate(el=>{const r=el.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})
  await page.locator('.pa-objects [data-poi-id="osm:node:1"] > button').click()
@@ -162,7 +161,7 @@ test('overview shows real counts and independent states; refresh and details are
  await expect(pharmacy).toBeVisible()
  await retry.fulfill({ json: responseFor(calls.at(-1), { poi: 'READY' }) })
  await expect(objectsTab.locator('.pa-problem-tag')).toHaveCount(0)
- await page.getByRole('tab',{name:'Обзор',exact:true}).click();await sat.getByRole('button',{name:'Открыть растительность',exact:true}).click();await expect(page.getByRole('tab',{name:'NDVI — Растительность',exact:true})).toHaveAttribute('aria-selected','true')
+ await page.getByRole('tab',{name:'Обзор',exact:true}).click();await sat.getByRole('button',{name:'Открыть растительность',exact:true}).click();await expect(page.getByRole('tab',{name:'Растительность (NDVI)',exact:true})).toHaveAttribute('aria-selected','true')
  await page.getByRole('tab',{name:'Обзор',exact:true}).click();await air.getByRole('button',{name:'Открыть воздух',exact:true}).press('Enter');await expect(page.getByRole('tab',{name:'Воздух',exact:true})).toHaveAttribute('aria-selected','true')
  expect(calls.length).toBe(old+1)
 })
