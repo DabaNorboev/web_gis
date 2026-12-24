@@ -1,6 +1,6 @@
 ---
 status: current
-updated: 2026-12-22
+updated: 2026-12-23
 verified: not verified
 ---
 
@@ -11,7 +11,7 @@ verified: not verified
 | Вопрос | Документ |
 |---|---|
 | Что делает проект и что ещё разрабатывается | [Продукт](product.md) |
-| Что делать дальше | [Условия распространения данных](plans/roadmap.md#ревью-ветки-перед-приёмкой) и [проверки на устройствах](plans/roadmap.md#vii-приёмка) |
+| Что делать дальше | [Ответ по SensorHub и установка на втором ПК](plans/roadmap.md#ближайшая-очередь) |
 | Как запустить | [Локальное окружение](runbook-local.md), [данные после клонирования](data/README.md#данные-после-клонирования) |
 | По каким макетам создавать UI | [Визуальный референс владельца](plans/place-analysis-ui-reference.md) |
 | Как устроен код | [Архитектура](architecture.md), [frontend](frontend-structure.md) |
